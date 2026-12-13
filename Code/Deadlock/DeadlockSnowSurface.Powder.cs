@@ -8,7 +8,8 @@ public sealed partial class DeadlockSnowSurface
 {
 	// Camera-local, non-colliding geometry. Keep static samples and change only
 	// the vertex colours on tiles with recent footprints. No atlas per map.
-	private const int Cell = 6, Grid = Side * 3, Pitch = Grid + 1, TileSize = Grid * Cell, Radius = 3, Horizon = 10;
+	private const int Cell = 4, Grid = 72, Pitch = Grid + 1, TileSize = Grid * Cell, Radius = 3, Horizon = 10;
+	private const int FarGrid = 9, FarVertices = (FarGrid + 1) * (FarGrid + 1);
 	private readonly Stack<Tile> farPool = [];
 	private readonly Dictionary<(int X, int Y), Tile> tiles = [];
 	private readonly List<(int X, int Y)> retired = [];
@@ -25,10 +26,10 @@ public sealed partial class DeadlockSnowSurface
 
 	private sealed class Tile( bool distant )
 	{
-		internal readonly DeadlockParticleVertex[] Vertices = new DeadlockParticleVertex[distant ? 81 : Pitch * Pitch];
-		internal readonly float[] Cover = new float[distant ? 81 : Pitch * Pitch];
-		internal readonly float[] Cleared = new float[distant ? 81 : Pitch * Pitch];
-		internal readonly float[] Depth = new float[distant ? 81 : Pitch * Pitch];
+		internal readonly DeadlockParticleVertex[] Vertices = new DeadlockParticleVertex[distant ? FarVertices : Pitch * Pitch];
+		internal readonly float[] Cover = new float[distant ? FarVertices : Pitch * Pitch];
+		internal readonly float[] Cleared = new float[distant ? FarVertices : Pitch * Pitch];
+		internal readonly float[] Depth = new float[distant ? FarVertices : Pitch * Pitch];
 		internal float RefillUntil;
 		internal SceneCustomObject Object;
 		internal GpuBuffer<DeadlockParticleVertex> Buffer;
@@ -87,7 +88,7 @@ public sealed partial class DeadlockSnowSurface
 			previousCenter = center;
 			retired.Clear();
 			foreach ( var key in tiles.Keys )
-				if ( Ring( key ) > range || tiles[key].Distant != (Ring( key ) > Radius) ) retired.Add( key );
+				if ( Ring( key ) > range ) retired.Add( key );
 			foreach ( var key in retired )
 			{
 				var tile = tiles[key];
@@ -96,13 +97,29 @@ public sealed partial class DeadlockSnowSurface
 				(tile.Distant ? farPool : reusable).Push( tile );
 			}
 			pending.Clear();
+			int detailed = 0;
+			foreach ( var tile in tiles.Values )
+				if ( !tile.Distant ) detailed++;
 			for ( int ring = range; ring >= 0; ring-- )
 			for ( int y = -ring; y <= ring; y++ )
 			for ( int x = -ring; x <= ring; x++ )
 			{
 				if ( Math.Max( Math.Abs( x ), Math.Abs( y ) ) != ring ) continue;
 				var key = (center.X + x, center.Y + y);
-				if ( !tiles.ContainsKey( key ) ) pending.Add( key );
+				if ( !tiles.TryGetValue( key, out var current ) || current.Distant != (ring > Radius) ) pending.Add( key );
+			}
+			// Fast camera movement can repeatedly interrupt the upgrade queue.
+			// Free excess fine meshes before allocating more of them.
+			if ( detailed > 63 )
+			{
+				retired.Clear();
+				foreach ( var key in tiles.Keys )
+					if ( !tiles[key].Distant && Ring( key ) > Radius ) retired.Add( key );
+				foreach ( var key in retired )
+				{
+					pending.Remove( key );
+					pending.Add( key );
+				}
 			}
 		}
 
@@ -114,8 +131,15 @@ public sealed partial class DeadlockSnowSurface
 			bool distant = Ring( key ) > Radius;
 			var pool = distant ? farPool : reusable;
 			var tile = pool.Count > 0 ? pool.Pop() : new Tile( distant );
-			tiles.Add( key, tile );
+			// Keep the old surface visible until its replacement is ready. Removing
+			// a whole ring first left bare strips whenever the camera crossed a tile.
 			BuildTile( key.X, key.Y, tile );
+			if ( tiles.TryGetValue( key, out var old ) )
+			{
+				if ( old.Object != null ) old.Object.RenderingEnabled = false;
+				(old.Distant ? farPool : reusable).Push( old );
+			}
+			tiles[key] = tile;
 			if ( !distant ) break;
 		}
 		if ( Time.Now < nextTracks ) return;
@@ -301,8 +325,8 @@ public sealed partial class DeadlockSnowSurface
 			bottom = center.z - bounds.Size.z * .5f - 8;
 		}
 		float low = float.MaxValue, high = float.MinValue;
-		int cells = tile.Distant ? 8 : Grid, pitch = cells + 1;
-		int spacing = TileSize / cells, step = tile.Distant ? 1 : 3;
+		int cells = tile.Distant ? FarGrid : Grid, pitch = cells + 1;
+		int spacing = TileSize / cells, step = tile.Distant ? 1 : 4;
 		for ( int row = 0; row <= cells; row += step )
 		for ( int col = 0; col <= cells; col += step )
 		{
@@ -371,6 +395,7 @@ public sealed partial class DeadlockSnowSurface
 			powder = Material.FromShader( ParticleFunctionRenderer.ShaderPath );
 			parameters = new RenderAttributes();
 			parameters.Set( "LayerCount", 0 );
+			parameters.Set( "SnowRange", (float)(TileSize * (Outdoor ? Horizon : Radius)) );
 			parameters.Set( "GammaCorrectVertexColors", 0 );
 			parameters.Set( "BlendMode", 0 );
 			parameters.Set( "DiffuseAmount", 1f );

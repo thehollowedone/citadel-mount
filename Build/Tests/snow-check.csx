@@ -193,6 +193,11 @@ try
     Light(distant);
     Advance(610);
     var distantCount=fieldTiles.Count;
+    // Cross one tile boundary. All overlapping tiles must stay present while
+    // the inner and outer rings exchange their meshes over several frames.
+    camera.WorldPosition+=Vector3.Forward*288;
+    Advance(1);
+    bool seamless=fieldTiles.Count>=distantCount-21;
     var partialCover=Light(spot);
     Advance(330);
     var refilled=Light(spot);
@@ -201,7 +206,7 @@ try
     field.Enabled=false;
     var gone=Light(probe);
     bool powder=covered>.05f&&indoor<.02f&&grounded&&swept<covered*.3f&&fresh>.05f&&rolled<fresh*.3f&&tileCount>0&&distantCount>49&&distantCount<=441&&fieldTiles.Count==0&&gone<.02f;
-    persisted &= history.Count==0;
+    persisted &= history.Count==0 && seamless;
     return new {Ready=true,Passed=carved&&persisted&&powder&&wired&&landed&&idle==0&&flakes>0&&mist>0&&sound&&follows&&left&&returned&&native&&clean,
         carved,original,original2,markLight,markLight2,stillClear,
         persisted,revisited,revisitedBall,partialCover,refilled,

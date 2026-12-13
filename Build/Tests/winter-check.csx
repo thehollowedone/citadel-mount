@@ -27,7 +27,12 @@ foreach ( var name in new[] { "dl_hideout", "dl_midtown" } )
         passed &= start && clean && effects > 0 && show.Bursts > 0 &&
             // Midtown also has one zero-interval dummy and a choreography controller.
             (name == "dl_hideout" ? emitters == 11 && buttons > 0 : emitters == 23 && clips == 9);
-        rows.Add( new { name, emitters, clips, buttons, start, clean, effects, show.Bursts } );
+        var weather=scene.GetAllComponents<Deadlock.DeadlockEntity>()
+            .SelectMany(e=>e.KeyValues.Values.Append(e.Classname))
+            .Where(v=>v!=null && (v.Contains("precipitation",StringComparison.OrdinalIgnoreCase) ||
+                v.Contains("snow",StringComparison.OrdinalIgnoreCase) && v.Contains(".vpcf",StringComparison.OrdinalIgnoreCase)))
+            .Distinct().Take(32).ToArray();
+        rows.Add( new { name, weather, emitters, clips, buttons, start, clean, effects, show.Bursts } );
     }
     finally { scene.Destroy(); }
 }

@@ -189,6 +189,7 @@ PS
 	float2 g_vMotionVectorScale < Attribute( "MotionVectorScale" ); Default2( 0, 0 ); >;
 
 	int g_nLayerCount < Attribute( "LayerCount" ); Default( 1 ); >;
+	float g_flSnowRange < Attribute( "SnowRange" ); Default( 0 ); >;
 
 	// Bindless texture indices, already pointing at the sRGB view where the layer is colour.
 	int g_nLayer0Texture < Attribute( "Layer0Texture" ); Default( 0 ); >;
@@ -457,6 +458,22 @@ PS
 		return ambient + direct;
 	}
 
+	float SnowGrain( float2 cell )
+	{
+		float3 p = frac( float3( cell.xyx ) * float3( .1031, .1030, .0973 ) );
+		p += dot( p, p.yzx + 33.33 );
+		return frac( (p.x + p.y) * p.z );
+	}
+
+	float SnowNoise( float2 p )
+	{
+		float2 cell = floor( p );
+		float2 t = frac( p );
+		t = t * t * (3.0 - 2.0 * t);
+		return lerp( lerp( SnowGrain( cell ), SnowGrain( cell + float2(1,0) ), t.x ),
+			lerp( SnowGrain( cell + float2(0,1) ), SnowGrain( cell + float2(1,1) ), t.x ), t.y );
+	}
+
 	float4 MainPs( PixelInput i ) : SV_Target0
 	{
 		float frameBlend = i.vCard.x;
@@ -579,6 +596,19 @@ PS
 
 		color = lerp( color, dot( color, ParticleLuma ), g_flDesaturation );
 		alpha *= i.vVertexColor.a;
+		[branch]
+		if ( g_flSnowRange > 0.0 )
+		{
+			// World coordinates keep the powder stationary when the grid streams.
+			float2 ground = positionWs.xy;
+			float distanceXY = length( ground - g_vCameraPositionWs.xy );
+			float detail = 1.0 - smoothstep( 140.0, 580.0, distanceXY );
+			float grains = (SnowNoise( ground * 0.83 ) - 0.5) * detail;
+			float drift = SnowNoise( ground * 0.086 ) - 0.5;
+			float coverage = saturate( alpha * (1.0 + 0.32 * drift + 0.42 * grains) );
+			color *= 1.0 + 0.13 * drift + 0.24 * grains;
+			alpha = coverage * (1.0 - smoothstep( 0.74, 1.0, distanceXY / g_flSnowRange ));
+		}
 
 		// A decreasing range fades with depth behind the surface. Equal endpoints disable feathering.
 		if ( g_vFeatheringRange.y != g_vFeatheringRange.x )
