@@ -4,14 +4,14 @@ Citadel Mount for s&box
 Install Deadlock and s&box through Steam. Close s&box before installing or updating.
 
 1. In Steam, right-click s&box and choose Manage > Browse local files.
-2. Extract the release ZIP. Drag its mounts folder into the folder containing
-   sbox.exe. Merge folders if Windows asks. Leave other mounts in place.
+2. Copy the deadlock folder from Build/mount into the mounts folder next to
+   sbox.exe. Create mounts if needed.
 3. Check that mounts/deadlock/package.local.deadlockmount.dll sits under the
    s&box folder. Avoid nesting one mounts folder inside another.
-4. Launch s&box and enable the Deadlock mount. Search for dl_hideout or
+4. Launch s&box and enable Deadlock under Mounted Games. Search for dl_hideout or
    dl_midtown in the map browser.
 
-The ZIP includes compiled mount shaders. Players need no compiler or SDK.
+Run Build\build-mount.cmd from the repository root to compile the shaders and mount.
 s&box locates Deadlock through Steam and reads its files locally. If the mount
 is missing, verify Deadlock's installation in Steam and restart s&box.
 

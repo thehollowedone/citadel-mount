@@ -2,14 +2,42 @@
 
 Play Deadlock's Hideout and Midtown in s&box with your Sandbox tools, props and vehicles. The mount reads maps, models, animations, materials, sounds and effects from your local copy of Deadlock.
 
-## Installation
+## Install on Windows
 
-You need both games installed through Steam on Windows. Close s&box and open **Manage → Browse local files** on its Steam page. If you're updating, move the old `mounts/deadlock` folder outside `mounts` first.
+Install Deadlock and s&box through Steam, then install the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0). Close s&box. In your Steam library, right-click s&box and select **Manage → Browse local files**. Keep that folder open.
 
-- If you have a **packaged ZIP**, extract it and drag its `mounts` folder next to `sbox.exe`. Merge the folders if Windows asks. The shaders are already compiled.
-- If you downloaded the **source from GitHub**, [build the mount](#building-from-source) and copy `Build/mount/deadlock` into the s&box `mounts` folder.
+### 1. Compile the mount and shaders
 
-You should now have `mounts/deadlock/package.local.deadlockmount.dll` under your s&box folder. Launch s&box, enable the Deadlock mount and search for `dl_hideout` or `dl_midtown` in the map browser.
+Open PowerShell in the folder where you want to keep the source. If you already have the repository, open PowerShell at its root and run just the last command.
+
+```powershell
+git clone https://github.com/thehollowedone/citadel-mount.git
+cd citadel-mount
+.\Build\build-mount.cmd
+```
+
+The script looks for s&box in `FACEPUNCH_ENGINE` or the default Steam library. If you installed it elsewhere, pass the folder containing `sbox.exe` to the build command.
+
+```powershell
+.\Build\build-mount.cmd "D:\SteamLibrary\steamapps\common\sbox"
+```
+
+The script runs the shader compiler that ships with s&box, then builds the mount with .NET. Wait for the `Built` message before copying any files.
+
+### 2. Copy the mount into s&box
+
+Open `Build\mount` in the repository. Copy the entire `deadlock` folder into the `mounts` folder next to `sbox.exe`. Create `mounts` if it's missing. When updating, move the old `deadlock` folder outside `mounts` first.
+
+Check that the DLL and shaders are in these locations relative to `sbox.exe`.
+
+```text
+mounts\deadlock\package.local.deadlockmount.dll
+mounts\deadlock\Assets\shaders\
+```
+
+### 3. Enable Deadlock
+
+Launch s&box and open [Mounted Games](https://sbox.game/news/update-26-06-17) on the main menu. Enable **Deadlock**, then open the Sandbox map picker and search for `dl_hideout` or `dl_midtown`. The mount finds your Deadlock installation through Steam.
 
 ## Hideout
 
@@ -43,21 +71,7 @@ Sandbox players keep their usual controls and can ride ropes and transit lines. 
 
 Hero abilities, item effects, AI and map rules are incomplete. Animations, particles, sound and lighting can differ from Deadlock. Large maps can use a lot of memory while loading. Deadlock updates sometimes change file formats. Multiplayer and saved games are unverified.
 
-## Building from source
-
-Install the .NET 11 SDK and the s&box shader compiler. Run this command in PowerShell from the repository folder.
-
-```powershell
-.\Build\build-mount.cmd
-```
-
-The script checks `FACEPUNCH_ENGINE` and falls back to Steam's default library. For a different library, pass the s&box folder directly.
-
-```powershell
-.\Build\build-mount.cmd "D:\SteamLibrary\steamapps\common\sbox"
-```
-
-The build script writes the mount to `Build/mount/deadlock`. To create a versioned ZIP in `Build/mount`, run `.\Build\package-mount.ps1`.
+## Development
 
 ### Editor
 
@@ -84,4 +98,4 @@ For bug reports, include the map, build versions and steps to reproduce the prob
 - [meshoptimizer](https://github.com/zeux/meshoptimizer) by Arseny Kapoulkine (MIT), for the vertex and index decoding, ported via ValveResourceFormat.
 - [LZ4](https://github.com/lz4/lz4) and [Zstandard](https://github.com/facebook/zstd), the compression formats the mount decodes.
 
-This unofficial, noncommercial project has no affiliation with Valve or Facepunch. Valve owns Deadlock and Source, and Facepunch owns s&box. The mount grants no rights to game content. Keep extracted assets, game archives, compiled game resources and captures out of the repository and packages.
+This unofficial, noncommercial project has no affiliation with Valve or Facepunch. Valve owns Deadlock and Source, and Facepunch owns s&box. The mount grants no rights to game content. Keep extracted assets, game archives, compiled game resources and captures out of the repository.
