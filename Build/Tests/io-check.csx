@@ -119,7 +119,9 @@ try
     SetWindow(0,0);
     var reset=await Panel("reset");
     int brighter=Enumerable.Range(0,home.Length).Count(i=>bright[i]-Math.Max(home[i],reset[i])>.1f);
-    var panel=new{joints=machine.SoulJoints.Length,renderedSouls,brighter,home=home.Average(),lit=bright.Average(),reset=reset.Average(),
+    var lights=new[]{181,205,230,256,281,306,331}.Select(x=>Enumerable.Range(0,home.Length)
+        .Count(i=>Math.Abs(i%208+152-x)<8 && bright[i]-Math.Max(home[i],reset[i])>.1f)).ToArray();
+    var panel=new{lights,machine.LightRate,joints=machine.SoulJoints.Length,renderedSouls,brighter,home=home.Average(),lit=bright.Average(),reset=reset.Average(),
         view=observer.WorldPosition.ToString(),focus=display.ToString(),bounds=cabinet.Body.SceneObject?.Bounds.ToString()};
     var floor = new GameObject( true, "Practice floor" ).Components.Create<BoxCollider>();
     floor.Static = true;
