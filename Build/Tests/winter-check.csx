@@ -32,7 +32,18 @@ foreach ( var name in new[] { "dl_hideout", "dl_midtown" } )
             .Where(v=>v!=null && (v.Contains("precipitation",StringComparison.OrdinalIgnoreCase) ||
                 v.Contains("snow",StringComparison.OrdinalIgnoreCase) && v.Contains(".vpcf",StringComparison.OrdinalIgnoreCase)))
             .Distinct().Take(32).ToArray();
-        rows.Add( new { name, weather, emitters, clips, buttons, start, clean, effects, show.Bursts } );
+        int falling=0;
+        var field=scene.GetAllComponents<Deadlock.DeadlockSnowSurface>().FirstOrDefault(s=>s.Outdoor);
+        if(name=="dl_midtown" && field!=null){
+            var guardian=scene.GetAllComponents<Deadlock.DeadlockEntity>().First(e=>e.Classname=="info_super_trooper_spawn");
+            var lens=new GameObject(true,"Winter camera").Components.Create<CameraComponent>();
+            lens.WorldPosition=guardian.WorldPosition+Vector3.Up*80;
+            lens.WorldRotation=Rotation.FromPitch(-45);
+            for(int i=0;i<15;i++)scene.GameTick(1f/30);
+            falling=(int)field.GetType().GetField("fallCount",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(field);
+        }
+        passed &= name=="dl_midtown" ? falling>0 : field==null;
+        rows.Add( new { name, weather, falling, emitters, clips, buttons, start, clean, effects, show.Bursts } );
     }
     finally { scene.Destroy(); }
 }

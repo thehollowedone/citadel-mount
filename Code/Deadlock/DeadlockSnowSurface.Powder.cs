@@ -47,6 +47,7 @@ public sealed partial class DeadlockSnowSurface
 
 	private void ReleasePowder()
 	{
+		ReleaseFall();
 		foreach ( var tile in tiles.Values ) tile.Dispose();
 		foreach ( var tile in reusable ) tile.Dispose();
 		foreach ( var tile in farPool ) tile.Dispose();
@@ -75,6 +76,8 @@ public sealed partial class DeadlockSnowSurface
 			return;
 		}
 		UpdateField( Scene.Camera.WorldPosition );
+		if ( Outdoor ) UpdateFall( Scene.Camera.WorldPosition, Scene.Camera.WorldRotation );
+		else if ( fallObject != null ) ReleaseFall();
 	}
 
 	private void UpdateField( Vector3 eye )

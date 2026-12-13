@@ -109,8 +109,8 @@ try
     var canopy=new GameObject(true,"Roof").Components.Create<BoxCollider>();
     canopy.Static=true;
     canopy.GameObject.Tags.Add("dlterrain");
-    canopy.Scale=new Vector3(80,80,16);
-    canopy.Center=new Vector3(234,126,200);
+    canopy.Scale=new Vector3(320,384,16);
+    canopy.Center=new Vector3(354,126,200);
     var camera=new GameObject(true,"Powder probe").Components.Create<CameraComponent>();
     camera.ClearFlags=ClearFlags.Color|ClearFlags.Depth;
     camera.BackgroundColor=Color.Black;
@@ -203,12 +203,39 @@ try
     var refilled=Light(spot);
     bool persisted=history.Count>0 && history.Count<=128 && revisited<covered*.3f && revisitedBall<fresh*.3f &&
         partialCover>fresh*.2f && partialCover<fresh*.85f && Math.Abs(refilled-fresh)<.02f;
+    camera.WorldPosition=probe+Vector3.Up*80;
+    camera.WorldRotation=Rotation.FromPitch(-90);
+    Advance(5);
+    var countField=field.GetType().GetField("fallCount",flags);
+    var dataField=field.GetType().GetField("fallData",flags);
+    int falling=(int)countField.GetValue(field);
+    var vertices=(Deadlock.Particles.Renderers.DeadlockParticleVertex[])dataField.GetValue(field);
+    int leaks=0,roofSamples=0,lit=0,moved=0;
+    var previous=new bool[128*128];
+    for(int n=0;n<12;n++){
+        Advance(3);
+        for(int k=0;k<(int)countField.GetValue(field);k++){
+            var p=vertices[5*k].Position;
+            if(Math.Abs(p.x-354)>151||Math.Abs(p.y-126)>183)continue;
+            roofSamples++;
+            if(p.z<208) leaks++;
+        }
+        camera.RenderToBitmap(bitmap,false);
+        for(int y=0;y<128;y++)for(int x=0;x<128;x++){
+            bool bright=bitmap.GetPixel(x,y).b>.04f;
+            if(bright)lit++;
+            if(n>0&&bright!=previous[y*128+x])moved++;
+            previous[y*128+x]=bright;
+        }
+    }
     field.Enabled=false;
+    bool snowfall=falling>0&&lit>0&&moved>0&&leaks==0&&roofSamples>0&&dataField.GetValue(field)==null;
+    camera.WorldRotation=Rotation.FromPitch(90);
     var gone=Light(probe);
     bool powder=covered>.05f&&indoor<.02f&&grounded&&swept<covered*.3f&&fresh>.05f&&rolled<fresh*.3f&&tileCount>0&&distantCount>49&&distantCount<=441&&fieldTiles.Count==0&&gone<.02f;
     persisted &= history.Count==0 && seamless;
-    return new {Ready=true,Passed=carved&&persisted&&powder&&wired&&landed&&idle==0&&flakes>0&&mist>0&&sound&&follows&&left&&returned&&native&&clean,
-        carved,original,original2,markLight,markLight2,stillClear,
+    return new {Ready=true,Passed=snowfall&&carved&&persisted&&powder&&wired&&landed&&idle==0&&flakes>0&&mist>0&&sound&&follows&&left&&returned&&native&&clean,
+        snowfall,falling,lit,moved,leaks,roofSamples,carved,original,original2,markLight,markLight2,stillClear,
         persisted,revisited,revisitedBall,partialCover,refilled,
         powder,covered,indoor,grounded,swept,fresh,rolled,tileCount,distantCount,gone,contact,ballAt,
         wired,tracks,landed,actual=actual.ToString(),bounds=bounds.ToString(),idle,flakes,mist,sound,follows,left,returned,native,clean,
