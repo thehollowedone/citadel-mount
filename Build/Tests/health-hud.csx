@@ -50,6 +50,7 @@ try
         if(p.r>.86f && p.g<.14f && p.b<.14f)red++;
     }
     var geometry=new List<object>();
+    bool grounded=true;
     foreach(var actor in actors)
     {
         var center=actor.Renderer.SceneObject.Bounds.Center;
@@ -57,7 +58,13 @@ try
         camera.WorldRotation=Rotation.LookAt(-facing);
         for(int i=0;i<8;i++){scene.GameTick(1f/60);camera.RenderToBitmap(image,false);await Task.Delay(70);}
         System.IO.File.WriteAllBytes(System.IO.Path.Combine(__CAPTURE_DIR__,actor.DisplayName.Split(' ')[0]+"-practice.png"),image.ToPng());
-        geometry.Add(new {center=center.ToString(),skin=actor.Renderer.SceneObject.GetType().Name,actor.Renderer.Enabled});
+        var origin=actor.WorldPosition;
+        var floor=scene.Trace.Ray(origin+Vector3.Up*12,origin-Vector3.Up*96)
+            .IgnoreGameObjectHierarchy(actor.GameObject).WithoutTags("trigger").Run();
+        grounded &= floor.Hit && MathF.Abs(origin.z-floor.EndPosition.z)<1;
+        geometry.Add(new {center=center.ToString(),skin=actor.Renderer.SceneObject.GetType().Name,actor.Renderer.Enabled,
+            floor.Hit,ground=floor.GameObject?.Name,gap=origin.z-floor.EndPosition.z,
+            facing=actor.Renderer.WorldRotation.Forward.ToString()});
     }
     camera.WorldPosition=focus+facing*distance;
     camera.WorldRotation=Rotation.LookAt(-facing);
@@ -70,7 +77,7 @@ try
     for(int i=0;i<6;i++)scene.GameTick(1f/60);
     var check=scene.Trace.Ray(camera.WorldPosition,focus).Run();
     int hidden=Draw();
-    return new{Ready=true,Passed=visible==2 && hidden==0 && ivory>100 && red>100,visible,hidden,ivory,red,geometry,hit=check.GameObject?.Name,eye=camera.WorldPosition.ToString(),barrier=wall.WorldPosition.ToString(),
+    return new{Ready=true,Passed=grounded && visible==2 && hidden==0 && ivory>100 && red>100,grounded,visible,hidden,ivory,red,geometry,hit=check.GameObject?.Name,eye=camera.WorldPosition.ToString(),barrier=wall.WorldPosition.ToString(),
         actors=actors.Select(x=>new{x.DisplayName,x.Health,x.MaxHealth,tint=x.Renderer.Tint.ToString(),groups=x.Renderer.BodyGroups.ToString(),render=x.Renderer.SceneObject?.Bounds.ToString(),model=x.Renderer.Model.Name,body=x.Renderer.WorldPosition.ToString(),size=x.Renderer.Model.Bounds.Size.ToString(),pos=x.WorldPosition.ToString()}).ToArray()};
 }
 finally{scene.Destroy();}

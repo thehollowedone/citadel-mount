@@ -214,6 +214,14 @@ public sealed partial class DeadlockEncounters : Component
 			return false;
 		}
 		var transform = spot.Anchor.WorldTransform;
+		if ( Training && spot.Camp == "practice" )
+		{
+			// Bot anchors can sit above the floor. Ignore props and players on respawn.
+			var floor = Scene.Trace.Ray( transform.Position + Vector3.Up * 2, transform.Position - Vector3.Up * 64 )
+				.WithTag( "dlterrain" ).WithoutTags( "trigger" ).Run();
+			if ( floor.Hit && floor.Normal.z > 0.7f )
+				transform.Position = floor.EndPosition;
+		}
 		transform.Scale *= Math.Clamp( spot.Scale, 0.25f, 4f );
 		var actor = GameObject.Clone( prefab, new CloneConfig { Transform = transform, StartEnabled = false } );
 		if ( actor.IsValid() && actor.GetComponent<MountedPlantNpc>( true ) is { } creature )
