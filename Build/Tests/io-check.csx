@@ -82,7 +82,7 @@ try
         .Any(f=>f.GameObject.Name=="Vault feedback" && f.Particle?.Definition!=null && f.Particle==Deadlock.DeadlockParticleSystem.Load(path));
     var sounds=machine.Sounds.Select(x=>x.Tracks?.Length??0).ToArray();
     // Inspect the original placement before the melee fixture relocates it. Keep
-    // pose, lighting and exposure fixed while toggling only the bulb materials.
+    // camera and exposure fixed through the jackpot window and reset.
     var lens=observer.GetComponent<CameraComponent>();
     var display=cabinet.Body.WorldTransform.PointToWorld(cabinet.Body.Model.Bounds.Center);
     var axis=cabinet.Body.WorldRotation.Forward;
@@ -92,12 +92,12 @@ try
     lens.FieldOfView=56;
     lens.EnablePostProcessing=false;
     using var photo=new Sandbox.Bitmap(512,512);
-    float[] Panel(string stage)
+    async Task<float[]> Panel(string stage)
     {
-        for(int i=0;i<6;i++){scene.GameTick(.000001f);if(cabinet.Body.SceneObject is SceneModel skinModel)skinModel.Update(0);lens.RenderToBitmap(photo,false);}
+        for(int i=0;i<6;i++){scene.GameTick(1f/60);if(cabinet.Body.SceneObject is SceneModel skinModel)skinModel.Update(0);lens.RenderToBitmap(photo,false);await Task.Delay(70);}
         System.IO.File.WriteAllBytes(System.IO.Path.Combine(__CAPTURE_DIR__,"cabinet-"+stage+".png"),photo.ToPng());
         var values=new List<float>();
-        for(int y=140;y<350;y++)for(int x=134;x<378;x++)
+        for(int y=33;y<79;y++)for(int x=152;x<360;x++)
         {
             var p=photo.GetPixel(x,y);
             values.Add(p.r*.2126f+p.g*.7152f+p.b*.0722f);
@@ -105,15 +105,19 @@ try
         return values.ToArray();
     }
     for(int i=0;i<16;i++)scene.GameTick(1f/60);
-    var home=Panel("home");
+    var home=await Panel("home");
     var souls=(Deadlock.Particles.ParticleSystemSimulation)machine.GetType().GetField("orbs",flags).GetValue(machine);
     int renderedSouls=souls?.Particles.Count??0;
-    machine.GetType().GetMethod("BindBulbs",flags).Invoke(machine,new object[]{cabinet.Body});
-    for(int i=0;i<cabinet.Body.Materials.Count;i++)
-        if(cabinet.Body.Materials.GetOverride(i) is {} bulb && bulb.Name.Contains("Vault_"))bulb.Set("g_flSelfIllumScale",10f);
-    var bright=Panel("lit");
-    machine.GetType().GetMethod("ReleaseBulbs",flags).Invoke(machine,null);
-    var reset=Panel("reset");
+    void SetWindow(int hits,float deadline)
+    {
+        machine.GetType().GetProperty("Hits").SetValue(machine,hits);
+        machine.GetType().GetProperty("Deadline").SetValue(machine,deadline);
+    }
+    float[] bright;
+    using(var setup=scene.AddHook(GameObjectSystem.Stage.StartUpdate,-100,()=>SetWindow(7,Time.Now+machine.Window*.5f),"Cabinet test","Capture window"))
+        bright=await Panel("lit");
+    SetWindow(0,0);
+    var reset=await Panel("reset");
     int brighter=Enumerable.Range(0,home.Length).Count(i=>bright[i]-Math.Max(home[i],reset[i])>.1f);
     var panel=new{joints=machine.SoulJoints.Length,renderedSouls,brighter,home=home.Average(),lit=bright.Average(),reset=reset.Average(),
         view=observer.WorldPosition.ToString(),focus=display.ToString(),bounds=cabinet.Body.SceneObject?.Bounds.ToString()};
