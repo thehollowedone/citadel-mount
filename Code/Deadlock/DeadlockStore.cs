@@ -94,6 +94,7 @@ public sealed partial class DeadlockStore : Component
 
 	private void ResetGear()
 	{
+		refundable.Clear();
 		SetDealers( false );
 		foreach ( var gear in equipped.Values ) gear.Remove();
 		equipped.Clear();
@@ -186,13 +187,28 @@ public sealed partial class DeadlockStore : Component
 		var item = Catalog.Find( x => x.Key == itemKey );
 		if ( item == null || (item.MountedOnly && !pawn.GetComponent<DeadlockHero>().IsValid()) ||
 			!ledger.Purchase( pawn, item.Key, item.Price ) ) return false;
+		refundable[(pawn, item.Key)] = shop;
 		Equip( pawn, item.Key );
 		return true;
 	}
 
+	private readonly Dictionary<(GameObject Pawn, string Key), DeadlockMapTrigger> refundable = [];
+	private readonly List<(GameObject Pawn, string Key)> expired = [];
+
+	private int Refund( GameObject pawn, string key )
+	{
+		if ( IsHideout || key == DealerKey || Resolve( key ) is not { } item ) return 0;
+		return refundable.TryGetValue( (pawn, key), out var source ) && Eligible( source, pawn )
+			? item.Price : item.Price / 2;
+	}
+
 	public bool TrySell( DeadlockMapTrigger shop, GameObject pawn, string itemKey )
 	{
-		if ( !IsHideout || !Eligible( shop, pawn, true ) || !ledger.SetPracticeItem( pawn, itemKey, false ) ) return false;
+		if ( string.IsNullOrEmpty( itemKey ) || !Eligible( shop, pawn, true ) ||
+			(ledger.InRound && GetComponent<DeadlockLaneRoutes>() is { Winner: > 0 }) ) return false;
+		if ( IsHideout ? !ledger.SetPracticeItem( pawn, itemKey, false ) :
+			!ledger.Sell( pawn, itemKey, Refund( pawn, itemKey ) ) ) return false;
+		refundable.Remove( (pawn, itemKey) );
 		var account = DeadlockSoulLedger.Account( pawn );
 		foreach ( var (owner, gear) in equipped )
 			if ( owner.IsValid() && DeadlockSoulLedger.Account( owner ) == account ) gear.Unequip( itemKey );
@@ -216,6 +232,13 @@ public sealed partial class DeadlockStore : Component
 	{
 		if ( ledger == null || !Networking.IsHost || Scene.IsEditor ) return;
 		bool available = DealerWindow;
+		// Closing the menu keeps the refund. Leaving the volume ends it for this purchase.
+		expired.Clear();
+		foreach ( var (purchase, source) in refundable )
+			if ( !source.IsValid() || source.Volume is not { Active: true } volume ||
+				!purchase.Pawn.IsValid() || !purchase.Pawn.Enabled || !Touching( purchase.Pawn, volume ) )
+				expired.Add( purchase );
+		foreach ( var purchase in expired ) refundable.Remove( purchase );
 		if ( dealersOpen != available ) SetDealers( available );
 		if ( Time.Now >= nextScan )
 		{

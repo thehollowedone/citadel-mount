@@ -105,9 +105,9 @@ public sealed partial class DeadlockStore
 		Rect Slot(int i) => new Rect(42+i%6*59,615+i/6*58,53,53);
 		var slots=ledger.Slots(pawn);
 		int hoveredSlot=-1;
-		if(practice && shop.IsValid())
+		if(shop.IsValid())
 			for(int i=0;i<slots.Count;i++)
-				if(Slot(i).IsInside(pointer)){hoveredSlot=i; break;}
+				if(slots[i]!=DealerKey && Slot(i).IsInside(pointer)){hoveredSlot=i; break;}
 		if(click && hoveredSlot>=0)
 		{
 			TrySell(shop,pawn,slots[hoveredSlot]);
@@ -115,7 +115,7 @@ public sealed partial class DeadlockStore
 		}
 		else if(shop.IsValid() && (click ? hover>=0 : menuEnter && !menuTab))
 		{
-			if(practice && slots.Contains(focus.Key))
+			if(slots.Contains(focus.Key))
 			{
 				if(!click) TrySell(shop,pawn,focus.Key);
 			}
@@ -209,7 +209,7 @@ public sealed partial class DeadlockStore
 		string status=practice ? slots.Contains(focus.Key) ? "[Enter]  Sell" :
 			slots.Count>=Capacity ? "Inventory full" :
 			offer==null || offer.MountedOnly&&!mounted ? "[Enter]  Equip • Preview only" : "[Enter]  Equip free" :
-			slots.Contains(focus.Key)?OwnedLabel:offer==null?"Browse only":Owned(slots,focus.Key)?"Health slot in use":
+			slots.Contains(focus.Key)?$"[Enter]  Sell for {Refund(pawn,focus.Key):N0} {SoulsLabel}":offer==null?"Browse only":Owned(slots,focus.Key)?"Health slot in use":
 			offer.MountedOnly&&!mounted?"Requires a mounted hero":slots.Count>=Capacity?"Inventory full":
 			balance<offer.Price?$"Need {offer.Price-balance:N0} more {SoulsLabel}":$"[Enter]  {BuyLabel}";
 		Box(52,485,340,42,ink);
@@ -226,10 +226,10 @@ public sealed partial class DeadlockStore
 			if(i==hoveredSlot)
 			{
 				Box(x,y+31,53,22,ink);
-				Text("Sell",x+26,y+42,14,paper,true);
+				Text(practice?"Sell":$"+{Refund(pawn,slots[i]):N0}",x+26,y+42,14,paper,true);
 			}
 		}
-		if(practice) Text("Click an equipped item to sell",42,746,14,paper);
+		Text("Click an equipped item to sell",42,746,14,paper);
 		Text("[Tab]  Category       Arrow keys to browse       [B]  Back",510,859,17,paper);
 	}
 }

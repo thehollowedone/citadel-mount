@@ -94,6 +94,7 @@ public sealed partial class DeadlockStore
 		if ( menuEnter )
 		{
 			if ( dealer.IsValid() ) TryClaim( dealer, pawn );
+			else if ( ledger.Slots( pawn ).Contains( item.Key ) ) TrySell( shop, pawn, item.Key );
 			else if ( mounted || !item.MountedOnly ) TryBuy( shop, pawn, item.Key );
 		}
 		DrawMenu( pawn, mounted, dealer.IsValid(), item, new Vector2( Screen.Width, Screen.Height ) );
@@ -175,7 +176,7 @@ public sealed partial class DeadlockStore
 		Text( dealer ? "Once per round" : $"{item.Category}    /    {item.Price:N0} {SoulsLabel}",506,159,16,mint );
 		Text( item.Detail,437,203,16,accent );
 		if ( item.Description( mounted ) is { Length: > 0 } description ) Text( description,437,233,15,paper );
-		string action = slots.Contains( item.Key ) ? "Equipped" : Owned( slots, item.Key ) ? "Health slot in use" :
+		string action = slots.Contains( item.Key ) ? dealer ? "Equipped" : IsHideout ? "Sell" : $"Sell for {Refund( pawn, item.Key ):N0}" : Owned( slots, item.Key ) ? "Health slot in use" :
 			item.MountedOnly && !mounted ? "Requires a mounted hero" :
 			slots.Count >= Capacity ? "Inventory full" : balance < item.Price ? $"Need {item.Price - balance:N0} more souls" :
 			dealer ? "[Enter]  Claim" : $"[Enter]  {BuyLabel}";

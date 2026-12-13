@@ -30,6 +30,17 @@ public sealed class DeadlockSoulLedger : GameObjectSystem<DeadlockSoulLedger>
 		return true;
 	}
 
+	internal bool Sell( GameObject player, string key, int refund )
+	{
+		if ( !Networking.IsHost || (!InRound && !Midtown.IsValid()) || !player.IsValid() ||
+			player.Scene != Scene || key == DeadlockStore.DealerKey || refund <= 0 ) return false;
+		var id = Account( player );
+		if ( !Inventory.TryGetValue( id, out var slots ) || !slots.Remove( key ) ) return false;
+		if ( slots.Count == 0 ) Inventory.Remove( id );
+		Credit( id, refund );
+		return true;
+	}
+
 	// Hideout borrows items. Never credit a sale or debit a player's practice souls.
 	internal bool SetPracticeItem( GameObject player, string key, bool equip )
 	{

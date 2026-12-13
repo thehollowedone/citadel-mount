@@ -100,7 +100,19 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
             shop.ShopTeam=team;
             trading &= Sell(boots) && Max()==310 && Math.Abs(pc.RunSpeed-speed)<.01f && store.ItemValue(player)==800 && Buy(boots);
         }
-        else trading &= !Sell(health) && Max()==310 && ledger.Balance(player)==remaining;
+        else
+        {
+            Tick(2);
+            trading &= Sell(boots) && !Sell(boots) && ledger.Balance(player)==remaining+800 &&
+                Math.Abs(pc.RunSpeed-speed)<.01f && Buy(boots);
+            player.WorldPosition=at+Vector3.Up*2000;
+            Tick(5);
+            trading &= !Sell(boots) && ledger.Balance(player)==remaining;
+            player.WorldPosition=at;
+            Tick(5);
+            trading &= Sell(boots) && ledger.Balance(player)==remaining+400 && !Sell(boots) && Buy(boots);
+            remaining-=400;
+        }
         var labels=catalog.Select(i=>i.Title).SequenceEqual(new[]{"Extra Health","Sprint Boots","Extra Stamina","Extended Magazine"});
         var icons=catalog.Select(i=>i.IconPath).Distinct().Count()==4 && catalog.All(i=>
             i.IconPath?.StartsWith("mount://deadlock/panorama/images/items/")==true &&

@@ -49,7 +49,7 @@ You can try any shop item for free. The shop shows the total value of your 12 in
 
 Start with 800 souls in free play or at the beginning of each practice round. The host can hold **Use + Reload** for two seconds to start or end a round.
 
-Push lanes with the troopers, clear camps and fight the midboss. The round tracks the clock, waves and winner. You can only buy items with effects your character supports.
+Push lanes with the troopers, clear camps and fight the midboss. The round tracks the clock, waves and winner. You can only buy items with effects your character supports. Sell an item before leaving the shop area for a full refund. Once you leave, it sells for half price. Hideout sales always return zero souls.
 
 ## Shop controls
 
@@ -60,7 +60,7 @@ Push lanes with the troopers, clear camps and fight the midboss. The round track
 | Tab | Switch categories |
 | Arrow keys | Browse items |
 | Click or Enter | Select an item |
-| Click a filled slot or press Enter on an equipped card | Sell in Hideout |
+| Click a filled slot or press Enter on an equipped card | Sell an item |
 | Esc | Close the shop |
 
 ## Movement
