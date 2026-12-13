@@ -92,16 +92,35 @@ try
     lens.FieldOfView=56;
     lens.EnablePostProcessing=false;
     using var photo=new Sandbox.Bitmap(512,512);
+    var strips=new List<float[]>();
+    var contrast=new Dictionary<string,float[]>();
     async Task<float[]> Panel(string stage)
     {
         for(int i=0;i<6;i++){scene.GameTick(1f/60);if(cabinet.Body.SceneObject is SceneModel skinModel)skinModel.Update(0);lens.RenderToBitmap(photo,false);await Task.Delay(70);}
         System.IO.File.WriteAllBytes(System.IO.Path.Combine(__CAPTURE_DIR__,"cabinet-"+stage+".png"),photo.ToPng());
+        var pixels=new List<float>();
+        for(int y=329;y<349;y++)for(int x=229;x<283;x++)
+        {
+            var p=photo.GetPixel(x,y);
+            pixels.Add(p.r*.2126f+p.g*.7152f+p.b*.0722f);
+        }
+        strips.Add(pixels.ToArray());
         var values=new List<float>();
+        var edges=new List<float>();
         for(int y=33;y<79;y++)for(int x=152;x<360;x++)
         {
             var p=photo.GetPixel(x,y);
+            // The moving red sign can pass behind a lamp. Compare both sides
+            // in RGB so an equally bright red background doesn't hide a dark shell.
+            float Difference(int dx)
+            {
+                var q=photo.GetPixel(x+dx,y);
+                return Math.Max(Math.Abs(p.r-q.r),Math.Max(Math.Abs(p.g-q.g),Math.Abs(p.b-q.b)));
+            }
+            edges.Add(Math.Max(Difference(-10),Difference(10)));
             values.Add(p.r*.2126f+p.g*.7152f+p.b*.0722f);
         }
+        contrast[stage]=edges.ToArray();
         return values.ToArray();
     }
     for(int i=0;i<16;i++)scene.GameTick(1f/60);
@@ -117,6 +136,11 @@ try
     float phase=.01f;
     using(var setup=scene.AddHook(GameObjectSystem.Stage.StartUpdate,-100,()=>SetWindow(7,Time.Now+phase),"Cabinet test","Capture window"))
     {
+        phase=machine.Window+(machine.Duration-machine.Window)*.67f;
+        await Panel("spin");
+        phase=machine.Window+(machine.Duration-machine.Window)*.37f;
+        await Panel("slow");
+        phase=.01f;
         bright=await Panel("lit");
         phase=.5f/machine.LightRate;
         dim=await Panel("dim");
@@ -126,7 +150,16 @@ try
     int brighter=Enumerable.Range(0,home.Length).Count(i=>bright[i]-Math.Max(home[i],reset[i])>.1f);
     var lights=new[]{156,181,205,230,256,281,306,331,355}.Select(x=>Enumerable.Range(0,home.Length)
         .Count(i=>Math.Abs(i%208+152-x)<8 && bright[i]-dim[i]>.25f)).ToArray();
-    var panel=new{lights,machine.LightRate,joints=machine.SoulJoints.Length,renderedSouls,brighter,home=home.Average(),lit=bright.Average(),reset=reset.Average(),
+    var wheels=Enumerable.Range(0,3).Select(w=>Enumerable.Range(0,strips[1].Length)
+        .Count(i=>i%54/18==w && Math.Abs(strips[1][i]-strips[2][i])>.08f)).ToArray();
+    bool released=Enumerable.Range(0,materials.Length).Where(i=>materials[i].name?.Contains("sinners_sacrifice_wheel_")==true)
+        .All(i=>cabinet.Body.Materials.GetOverride(i)?.Name==materials[i].current);
+    // Use the lit silhouettes to locate each lamp, then sample the same pixels
+    // against the adjacent background during idle and after reset.
+    int[] Shell(float[] sample)=>new[]{156,181,205,230,256,281,306,331,355}.Select(x=>Enumerable.Range(0,sample.Length)
+        .Count(i=>Math.Abs(i%208+152-x)<7 && bright[i]-dim[i]>.25f &&
+            sample[i]>.12f)).ToArray();
+    var panel=new{idleShell=Shell(contrast["home"]),resetShell=Shell(contrast["reset"]),released,wheels,lights,machine.LightRate,joints=machine.SoulJoints.Length,renderedSouls,brighter,home=home.Average(),lit=bright.Average(),reset=reset.Average(),
         view=observer.WorldPosition.ToString(),focus=display.ToString(),bounds=cabinet.Body.SceneObject?.Bounds.ToString()};
     var floor = new GameObject( true, "Practice floor" ).Components.Create<BoxCollider>();
     floor.Static = true;
@@ -208,7 +241,8 @@ try
     bool reopened = !machine.Hidden && !machine.Closed && machine.Hits == 0 && cabinet.Hull.Enabled &&
         cabinet.Body.Enabled && cabinet.DamageTaken == 0 && ledger.Balance( actor ) == opening + total;
     bool cleared=litSlots.All(i=>cabinet.Body.Materials.GetOverride(i)==null) && !Effect(machine.SuccessEffect);
-    bool feedback=lights.All(count=>count>=30) && renderedSouls==machine.SoulJoints.Length && renderedSouls>0 &&
+    bool feedback=panel.idleShell.All(count=>count>=24) && panel.resetShell.All(count=>count>=24) &&
+        released && wheels.All(count=>count>=50) && lights.All(count=>count>=30) && renderedSouls==machine.SoulJoints.Length && renderedSouls>0 &&
         window && jackpot && cleared && impact && sounds.Length==19 && sounds.All(n=>n>0) && machine.Sounds.All(c=>c.Tracks.All(t=>SoundFile.Load(t) is {IsValid:true}));
     var binding = Deadlock.DeadlockHero.HeroInput.MeleeAction;
     var names = Input.GetActions().Select( a => a.Name ).ToHashSet( StringComparer.OrdinalIgnoreCase );

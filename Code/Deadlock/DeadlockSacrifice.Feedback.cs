@@ -26,6 +26,8 @@ public sealed partial class DeadlockSacrifice
 	private void EnterFeedback( ModelRenderer body, int stage, bool initial )
 	{
 		if ( Application.IsDedicatedServer ) return;
+		if ( stage == 7 ) BindReels( body );
+		else ReleaseReels();
 		if ( stage is 8 or 9 )
 		{
 			if ( litBody != body ) BindBulbs( body );
@@ -69,6 +71,7 @@ public sealed partial class DeadlockSacrifice
 	{
 		if ( Application.IsDedicatedServer ) return;
 		UpdateDisplay( stage );
+		if ( stage == 7 ) SpinReels();
 		if ( burst.IsValid() && Time.Now >= clearBurst ) burst.Destroy();
 		int index = stage switch { 0 => 18, >= 1 and <= 6 => 15, 7 or 8 => 16, _ => -1 };
 		if ( index >= Sounds.Count || (index >= 0 && Sounds[index]?.Tracks is not { Length: > 0 }) ) index = -1;

@@ -187,6 +187,7 @@ public sealed partial class DeadlockSacrifice : Component
 		loopIndex = -1;
 		if ( burst.IsValid() ) burst.Destroy();
 		ReleaseBulbs();
+		ReleaseReels();
 		displayed = -1;
 	}
 }

@@ -135,7 +135,10 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		var environment = source.ShaderName is "environment_blend.vfx" or "environment_layer.vfx" or "environment_simple.vfx"
 			&& !Combo( "F_TRANSLUCENT" ) && !Combo( "F_ALPHA_TEST" );
 		var frost = source.Name == "models/hideout/materials/hideout_winter_frosted_pane01.vmat";
-		var glass = frost || (source.ShaderName == "pbr.vfx" && Combo( "F_GLASS" ));
+		// Lamp envelopes need a depth-writing surface even where the filament mask is black.
+		bool bulb = source.Name is "models/props_gameplay/sinners_sacrifice_vault/materials/sinners_sacrifice_bulbs.vmat"
+			or "models/props_gameplay/sinners_sacrifice_vault/materials/sinners_sacrifice_bulbs_fast.vmat";
+		var glass = frost || (!bulb && source.ShaderName == "pbr.vfx" && Combo( "F_GLASS" ));
 		// Only the two known smoke cards share this additive mask and jitter layout.
 		var smoke = source.ShaderName == "pbr.vfx" && Combo( "F_ADVANCED_TRANSLUCENCY" ) &&
 			source.Name is "models/effects/materials/chimney_smoke_card.vmat" or "models/effects/materials/coffee_smoke_card.vmat";
@@ -188,6 +191,16 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 
 			case "pbr.vfx":
 				SetupPbr();
+				if ( bulb )
+				{
+					// The first column of the mounted mask contains two mirrored chases.
+					_material.Set( "g_vSelfIllumScrollSpeed", new Vector2( 0, 0.5f ) );
+					_material.Set( "g_flSelfIllumAlbedoFactor", 0f );
+					_material.Set( "g_vMetalnessChannel", Vector4.Zero );
+					_material.Set( "g_flMetalnessFallback", 0f );
+					SetRows( "g_vColorTint", ColorMatrices.Rows( ColorMatrices.Tint( new NVector3( .34f, .22f, .12f ), 1f, 0 ) ) );
+					_material.Set( "g_flMaskColorTint", 0f );
+				}
 				break;
 
 			case "generic.vfx":
