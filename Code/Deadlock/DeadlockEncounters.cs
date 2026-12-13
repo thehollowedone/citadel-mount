@@ -20,6 +20,9 @@ public sealed partial class DeadlockEncounters : Component
 		internal CampSlotState State { get; } = new();
 		[Property] public string Camp { get; set; }
 		[Property] public string Slug { get; set; }
+		[Property] public string HeroTitle { get; set; }
+		[Property] public string HeroModel { get; set; }
+		[Property] public float HeroHealth { get; set; }
 		[Property] public float Scale { get; set; } = 1;
 	}
 
@@ -231,6 +234,21 @@ public sealed partial class DeadlockEncounters : Component
 			trainee.DisplayName = combat.DisplayName;
 			trainee.MaxHealth = combat.MaxHealth;
 			trainee.Health = combat.Health;
+			if ( spot.HeroHealth is > 0 and <= 10000 &&
+				DeadlockTraineePose.TryBind( trainee.Renderer, spot.HeroModel, null ) )
+			{
+				actor.GetComponent<MountedTrooperAnimator>( true )?.Destroy();
+				trainee.Renderer.Tint = Color.White;
+				trainee.DisplayName = actor.Name = spot.HeroTitle;
+				trainee.Health = trainee.MaxHealth = spot.HeroHealth;
+				// Use the mounted hero's standing capsule instead of the trooper's mesh bounds.
+				if ( actor.GetComponent<CapsuleCollider>( true ) is { } hull )
+				{
+					hull.Radius = 16;
+					hull.Start = Vector3.Up * 16;
+					hull.End = Vector3.Up * 56;
+				}
+			}
 			combat.Destroy();
 		}
 		if ( !actor.IsValid() || !actor.NetworkSpawn( true, null ) )

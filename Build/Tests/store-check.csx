@@ -35,8 +35,28 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         type.GetProperty("Health").SetValue(stock,80f);
         const string health="upgrade_health", boots="upgrade_sprint_booster", ammo="upgrade_clip_size";
         bool Buy(string key)=>store.TryBuy(shop,player,key);
+        bool Sell(string key)=>store.TrySell(shop,player,key);
+        bool practice=name=="dl_hideout";
         int opening=name=="dl_midtown"?800:0;
-        bool allowance=ledger.Balance(player)==opening;
+        bool allowance=ledger.Balance(player)==opening && store.IsHideout==practice;
+        var failedListings=new List<string>();
+        bool trading=!Sell(health) && !Sell("invalid") && store.ItemValue(player)==0;
+        if(practice)
+        {
+            // Every listing works at zero souls. A sale cannot mint currency.
+            foreach(var item in store.ShopItems)
+            {
+                if(!Buy(item.Key) || Buy(item.Key) || store.ItemValue(player)!=item.Price ||
+                   !Sell(item.Key) || Sell(item.Key) || store.ItemValue(player)!=0 || ledger.Balance(player)!=0)
+                    failedListings.Add(item.Key);
+            }
+            var batch=store.ShopItems.Where(i=>!i.Supported).Take(13).ToArray();
+            trading &= failedListings.Count==0 && batch.Length==13 && batch.Take(12).All(i=>Buy(i.Key)) &&
+                !Buy(batch[12].Key) && store.Items(player).Length==12 && store.ItemValue(player)==batch.Take(12).Sum(i=>i.Price);
+            foreach(var item in batch.Take(12))trading &= Sell(item.Key);
+            trading &= store.Items(player).Length==0 && Max()==100 && Math.Abs(pc.RunSpeed-speed)<.01f &&
+                (float)type.GetProperty("Health").GetValue(stock)==80f && ledger.Balance(player)==0;
+        }
         ledger.BeginRound();
         allowance &= ledger.Balance(player)==opening && Buy(health)==(opening>0);
         ledger.BeginRound();
@@ -48,7 +68,7 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         Tick(26);
         var before=ledger.Balance(player);
         var entered=shop.Inside;
-        bool rejected=!Buy("invalid") && !Buy(ammo);
+        bool rejected=!Buy("invalid") && (practice || !Buy(ammo));
         var team=shop.ShopTeam;
         shop.ShopTeam=3;
         rejected &= !Buy(health);
@@ -70,8 +90,17 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         }
         else rejected &= Buy(health);
         var raised=Max();
+        int remaining=practice?2400:800;
         var purchased=raised==310 && !Buy(health) && Buy(boots) && pc.RunSpeed>speed &&
-            ledger.Balance(player)==800 && store.Items(player).SequenceEqual(new[]{health,boots});
+            ledger.Balance(player)==remaining && store.ItemValue(player)==1600 && store.Items(player).SequenceEqual(new[]{health,boots});
+        if(practice)
+        {
+            shop.ShopTeam=3;
+            trading &= !Sell(health);
+            shop.ShopTeam=team;
+            trading &= Sell(boots) && Max()==310 && Math.Abs(pc.RunSpeed-speed)<.01f && store.ItemValue(player)==800 && Buy(boots);
+        }
+        else trading &= !Sell(health) && Max()==310 && ledger.Balance(player)==remaining;
         var labels=catalog.Select(i=>i.Title).SequenceEqual(new[]{"Extra Health","Sprint Boots","Extra Stamina","Extended Magazine"});
         var icons=catalog.Select(i=>i.IconPath).Distinct().Count()==4 && catalog.All(i=>
             i.IconPath?.StartsWith("mount://deadlock/panorama/images/items/")==true &&
@@ -132,7 +161,8 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         var art=store.ShopArt.Count;
         var links=store.ShopItems.Count(i=>i.Components.Length>0);
         var browse=store.ShopItems.FirstOrDefault(i=>!i.Supported);
-        var safe=browse!=null && !Buy(browse.Key) && ledger.Balance(player)==800;
+        var safe=browse!=null && (practice ? Buy(browse.Key) && Sell(browse.Key) : !Buy(browse.Key)) &&
+            ledger.Balance(player)==remaining && store.ItemValue(player)==1600;
         var wells=new List<int>();
         foreach(var section in new[]{0,2,1})
         {
@@ -158,9 +188,9 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
             }
             return different;
         }
-        var filled=Contrast(68,751,22);
-        var empty=Contrast(363,751,22);
-        var highlight=frame.GetPixel(58,154);
+        var filled=Contrast(68,641,22);
+        var empty=Contrast(363,641,22);
+        var highlight=frame.GetPixel(58,50);
         var menu=counts.Length==3 && counts.All(c=>c.tiers==4) && links>0 && safe && art>=18 &&
             store.ShopItems.Count(i=>i.Supported)==4 && wells.All(n=>n>20) && filled>20 && empty<filled;
         camera.GameObject.DestroyImmediate();
@@ -168,13 +198,17 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         var isolated=ledger.Balance(player)==opening && store.Items(player).Length==0 && Max()==100 && Math.Abs(pc.RunSpeed-speed)<.01f;
         ledger.EndRound();
         Tick(10);
-        var restored=Max()==310 && pc.RunSpeed>speed && ledger.Balance(player)==800 && store.Items(player).Length==2;
+        var restored=Max()==310 && pc.RunSpeed>speed && ledger.Balance(player)==remaining && store.Items(player).Length==2;
         store.Enabled=false;
         var clean=Max()==100 && Math.Abs(pc.RunSpeed-speed)<.01f && !Buy(health);
         type.GetProperty("Health").SetValue(stock,52f);
         store.Enabled=true;
         Tick(10);
         var noHeal=Max()==310 && (float)type.GetProperty("Health").GetValue(stock)==52f;
+        if(practice)
+            trading &= Sell(health) && Max()==100 && (float)type.GetProperty("Health").GetValue(stock)==1f &&
+                pc.RunSpeed>speed && Sell(boots) && Math.Abs(pc.RunSpeed-speed)<.01f &&
+                store.ItemValue(player)==0 && ledger.Balance(player)==remaining;
         player.Enabled=false;
         var actor=new GameObject(false,"Mounted buyer");
         var hero=actor.Components.Create<Deadlock.DeadlockHero>();
@@ -191,13 +225,13 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         var mounted=funded && store.TryBuy(shop,actor,ammo) && store.TryBuy(shop,actor,"upgrade_improved_stamina");
         hero.Simulate(new Deadlock.DeadlockHero.HeroInput(),1f/30);
         mounted &= clip>0 && hero.LoadedCapacity==(int)MathF.Ceiling(clip*1.3f) && hero.Stamina==hero.Data.Stamina+1 &&
-            ledger.Balance(actor)==0 && store.Items(actor).Length==2;
+            ledger.Balance(actor)==(practice?1600:0) && store.Items(actor).Length==2;
         ledger.BeginRound();
         hero.Simulate(new Deadlock.DeadlockHero.HeroInput(),1f/30);
         var cleared=hero.LoadedCapacity==clip && hero.Stamina==hero.Data.Stamina && store.Items(actor).Length==0;
         var inputRestored=CheckInput(false);
-        rows.Add(new{name,opening,allowance,teams,catalog,labels,icons,menu,inputPass,inputBlocked,inputRestored,counts,links,art,safe,wells,filled,empty,highlight=highlight.ToString(),poor,grant,before,entered,rejected,raised,purchased,isolated,restored,clean,noHeal,mounted,cleared});
-        ok &= allowance && inputPass && inputBlocked && inputRestored;
+        rows.Add(new{name,opening,allowance,trading,failedListings,teams,catalog,labels,icons,menu,inputPass,inputBlocked,inputRestored,counts,links,art,safe,wells,filled,empty,highlight=highlight.ToString(),poor,grant,before,entered,rejected,raised,purchased,isolated,restored,clean,noHeal,mounted,cleared});
+        ok &= trading && allowance && inputPass && inputBlocked && inputRestored;
         ok &= labels && icons && menu && poor && grant && before==2400 && entered && rejected && purchased && isolated && restored && clean &&
             noHeal && mounted && cleared && catalog.All(i=>i.Price==800 && i.Category==(i.Key==ammo?"Weapon":"Vitality") &&
                 i.ShowDescription==(i.Key==boots || i.Key=="upgrade_improved_stamina"));

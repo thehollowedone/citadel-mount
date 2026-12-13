@@ -297,7 +297,7 @@ for scene in play:
     assert all(view[k] for k in ("lazy", "optics", "isolated", "released", "clean")), view
     assert view["high"] - view["low"] > .05, view
     if scene["name"] == "dl_hideout":
-        assert sorted(scene["spawned"]) == ["Bellkeeper (Rival)", "Stormweaver (Ally)"]
+        assert sorted(scene["spawned"]) == ["Abrams", "Infernus"]
         assert scene["practice"]["ok"]
     else:
         assert scene["role"] == "npc_boss_tier3" and scene["outsideRejected"] and scene["disabled"]

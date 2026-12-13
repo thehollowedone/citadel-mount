@@ -37,6 +37,8 @@ internal sealed partial class MapLoader
 		ball.MinimumBump = data.GetFloat( "m_flMinPlayerBallTouchForce", 80 );
 		ball.Kick = FindParticleSound( Host, data.GetString( "m_strKickSoundName", "" ) );
 		ball.Arc = FindParticleSound( Host, data.GetString( "m_strBallApexSound", "" ) );
+		ball.Shatter = FindParticleSound( Host, data.GetString( "m_strShatterSound", "" ) );
+		ball.Explosion = data.GetString( "m_ExplosionParticle" );
 		ball.Apex = data.GetString( "m_BallApexParticle" );
 		ball.Landing = data.GetString( "m_JuggleRunEndParticle" );
 		ball.Ambient = data.GetString( "m_AmbientParticle" );

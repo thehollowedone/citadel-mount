@@ -624,7 +624,7 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		bool vaultCover = source.Name.EndsWith( "/sinners_sacrifice_glass.vmat", StringComparison.OrdinalIgnoreCase );
 		SetFeature( "F_CLEAR_PANE", frost || ((blur == 0 || vaultCover) && refract == 0) );
 		_material.Set( "g_flWindowFrost", frost ? Float( "g_flOpacityScale1", 1f ) : 0f );
-		_material.Set( "g_flWindowFilm", source.Name == "materials/glass/glass_structure_trans_noblur_01.vmat" ? 1f : 0f );
+		_material.Set( "g_flWindowFilm", vaultCover || source.Name == "materials/glass/glass_structure_trans_noblur_01.vmat" ? 1f : 0f );
 		_material.Set( "g_flGlassBlur", blur );
 		_material.Set( "g_vGlassBlurRoughnessFactors", new Vector2( Layer( "g_flCloakBlurFactorMinRoughness", 1f ), Layer( "g_flCloakBlurFactorMaxRoughness", 1f ) ) );
 		_material.Set( "g_flGlassBlurNoise", Layer( "g_flCloakBlurNoiseAmount", 0.5f ) );

@@ -47,6 +47,17 @@ try
     if(token==null)return new {Ready=true,Passed=false,solo,delayed,wired,reason="no pickup"};
     var enemy=scene.GetAllComponents<Deadlock.DeadlockTrainee>().Single(x=>x.Faction==Sandbox.Npcs.Factions.Enemy);
     var ally=scene.GetAllComponents<Deadlock.DeadlockTrainee>().Single(x=>x.Faction==Sandbox.Npcs.Factions.Ally);
+    var poseField=typeof(Deadlock.DeadlockAnimator).GetField("modelSpace",
+        System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+    Transform[] Pose(Deadlock.DeadlockTrainee actor)
+    {
+        var driver=actor.Renderer.GetComponent<Deadlock.DeadlockAnimator>();
+        return driver is {Active:true,IsPlaying:true} && driver.Renderer==actor.Renderer &&
+            driver.GetId("aim_set")=="idle" && driver.Graph?.Root!=null
+            ? ((Transform[])poseField.GetValue(driver)).ToArray() : Array.Empty<Transform>();
+    }
+    var rivalPose=Pose(enemy);
+    var allyPose=Pose(ally);
     var original=enemy.GetDisposition(a.GameObject);
     var other=enemy.GetDisposition(b.GameObject);
     void Hit(Deadlock.DeadlockTeamPickup item,PlayerController pc,bool melee)
@@ -68,6 +79,15 @@ try
         original=original.ToString(),beforeOther=other.ToString(),second=enemy.GetDisposition(b.GameObject).ToString(),
         first=enemy.GetDisposition(a.GameObject).ToString(),friend=ally.GetDisposition(a.GameObject).ToString() };
     Tick(33);
+    bool Animated(Deadlock.DeadlockTrainee actor,Transform[] first)
+    {
+        var next=Pose(actor);
+        return first.Length>0 && first.Length==next.Length && !first.SequenceEqual(next) &&
+            actor.Renderer.Active && actor.Renderer.Model.BoneCount==first.Length;
+    }
+    var trainees=new{rival=enemy.DisplayName,friend=ally.DisplayName,rivalBones=rivalPose.Length,allyBones=allyPose.Length,
+        rivalMoves=Animated(enemy,rivalPose),allyMoves=Animated(ally,allyPose)};
+    bool posed=trainees.rival=="Abrams" && trainees.friend=="Infernus" && trainees.rivalMoves && trainees.allyMoves;
     bool respawn=Token()!=null && Token()!=token;
     if(respawn)Hit(Token(),a,true);
     Tick(4);
@@ -86,7 +106,7 @@ try
     bool once=sound!=null && object.ReferenceEquals(field.GetValue(bonk),sound);
     bonk.Enabled=false;
     bool stopped=field.GetValue(bonk)==null;
-    return new {Ready=true,Passed=wired&&solo&&delayed&&denied&&changed&&respawn&&restored&&gone&&low&&once&&stopped,
+    return new {Ready=true,Passed=posed&&wired&&solo&&delayed&&denied&&changed&&respawn&&restored&&gone&&low&&once&&stopped,trainees,
         wired,solo,delayed,denied,changed,details,respawn,restored,gone,low,once,stopped,dist=a.EyePosition.Distance(station.WorldPosition)};
 }
 finally{scene.Destroy();}

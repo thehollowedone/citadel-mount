@@ -62,12 +62,18 @@ public sealed partial class DeadlockStore : Component
 	private GameObject walletOwner;
 	private string walletText;
 	private int shownBalance = -1;
+	private readonly Dictionary<string, int> listingPrices = [];
+	public bool IsHideout => GetComponent<DeadlockEncounters>() is { Training: true };
 
 	protected override void OnEnabled()
 	{
 		if ( !Networking.IsHost || Scene.IsEditor ) return;
 		ledger = Scene.GetSystem<DeadlockSoulLedger>();
 		ledger.ChangedRound += ResetGear;
+		listingPrices.Clear();
+		foreach ( var listing in ShopItems )
+			if ( listing.Price is > 0 and <= 1000000 && !string.IsNullOrEmpty( listing.Key ) )
+				listingPrices[listing.Key] = listing.Price;
 		if ( !Application.IsDedicatedServer )
 		{
 			menuActions = Input.ActionNames.Where( CapturedActions.Contains ).ToArray();
@@ -97,6 +103,16 @@ public sealed partial class DeadlockStore : Component
 	}
 
 	public string[] Items( GameObject pawn ) => ledger?.Slots( pawn ).ToArray() ?? [];
+
+	public int ItemValue( GameObject pawn )
+	{
+		if ( ledger is null ) return 0;
+		var slots = ledger.Slots( pawn );
+		int value = 0;
+		for ( int i = 0; i < slots.Count; ++i )
+			value += listingPrices.GetValueOrDefault( slots[i] );
+		return value;
+	}
 
 	private bool Eligible( DeadlockMapTrigger shop, GameObject pawn, bool buying = false )
 	{
@@ -159,11 +175,27 @@ public sealed partial class DeadlockStore : Component
 
 	public bool TryBuy( DeadlockMapTrigger shop, GameObject pawn, string itemKey )
 	{
-		if ( !Eligible( shop, pawn, true ) || (ledger.InRound && GetComponent<DeadlockLaneRoutes>() is { Winner: > 0 }) ) return false;
+		if ( string.IsNullOrEmpty( itemKey ) || !Eligible( shop, pawn, true ) ||
+			(ledger.InRound && GetComponent<DeadlockLaneRoutes>() is { Winner: > 0 }) ) return false;
+		if ( IsHideout )
+		{
+			if ( !listingPrices.ContainsKey( itemKey ) || !ledger.SetPracticeItem( pawn, itemKey, true ) ) return false;
+			Equip( pawn, itemKey );
+			return true;
+		}
 		var item = Catalog.Find( x => x.Key == itemKey );
 		if ( item == null || (item.MountedOnly && !pawn.GetComponent<DeadlockHero>().IsValid()) ||
 			!ledger.Purchase( pawn, item.Key, item.Price ) ) return false;
 		Equip( pawn, item.Key );
+		return true;
+	}
+
+	public bool TrySell( DeadlockMapTrigger shop, GameObject pawn, string itemKey )
+	{
+		if ( !IsHideout || !Eligible( shop, pawn, true ) || !ledger.SetPracticeItem( pawn, itemKey, false ) ) return false;
+		var account = DeadlockSoulLedger.Account( pawn );
+		foreach ( var (owner, gear) in equipped )
+			if ( owner.IsValid() && DeadlockSoulLedger.Account( owner ) == account ) gear.Unequip( itemKey );
 		return true;
 	}
 
@@ -217,21 +249,23 @@ public sealed partial class DeadlockStore : Component
 			}
 		}
 		foreach ( var gear in equipped.Values ) gear.Tick();
-		if ( Application.IsDedicatedServer || !Scene.Camera.IsValid() || Catalog.Count == 0 || Routes is { Winner: > 0 } )
+		if ( Application.IsDedicatedServer || !Scene.Camera.IsValid() || (Catalog.Count == 0 && ShopItems.Count == 0) || Routes is { Winner: > 0 } )
 		{
 			CloseMenu();
 			return;
 		}
-		if ( Routes is { RoundLive: true } && walletOwner.IsValid() )
+		if ( !Browsing && !menuToggle && walletOwner.IsValid() && (IsHideout || Routes is { RoundLive: true }) )
 		{
-			int value = ledger.Balance( walletOwner );
+			bool practice = IsHideout;
+			int value = practice ? ItemValue( walletOwner ) : ledger.Balance( walletOwner );
 			if ( shownBalance != value )
 			{
 				shownBalance = value;
-				walletText = $"{value:N0} {SoulsLabel}";
+				walletText = practice ? $"{value:N0} ITEM VALUE" : $"{value:N0} {SoulsLabel}";
 			}
-			Scene.Camera.Hud.DrawText( walletText, 18, new Color( .48f, 1f, .8f ),
-				new Vector2( Screen.Width * .12f, Screen.Height * .81f ), TextFlag.Center );
+			if ( !practice || value > 0 )
+				Scene.Camera.Hud.DrawText( walletText, 18, new Color( .48f, 1f, .8f ),
+					new Vector2( Screen.Width * .12f, Screen.Height * (practice ? .76f : .81f) ), TextFlag.Center );
 		}
 		if ( dealersOpen && nearby.IsValid() && AtDealer( nearby, dealerVisitor ) )
 		{
@@ -290,6 +324,30 @@ public sealed partial class DeadlockStore : Component
 			if ( regen > 0 && hero.IsValid() && hero.IsOutOfCombat ) hero.Heal( regen * Time.Delta );
 		}
 
+		internal void Unequip( string key )
+		{
+			if ( !applied.Remove( key ) ) return;
+			switch ( key )
+			{
+				case "upgrade_health":
+					if ( hero.IsValid() ) hero.SetGearHealth( 0, true );
+					else Shift( -health, 0, true );
+					health = 0;
+					break;
+				case "upgrade_sprint_booster":
+					if ( hero.IsValid() ) hero.GearSprint = 0;
+					else Shift( 0, -speed );
+					speed = regen = 0;
+					break;
+				case "upgrade_improved_stamina" when hero.IsValid():
+					hero.GearStamina = hero.GearRecovery = 0;
+					break;
+				case "upgrade_clip_size" when hero.IsValid():
+					hero.GearClip = hero.GearDamage = 0;
+					break;
+			}
+		}
+
 		private void Shift( float hp, float sprint, bool purchased = false )
 		{
 			if ( !pawn.IsValid() ) return;
@@ -300,7 +358,7 @@ public sealed partial class DeadlockStore : Component
 			{
 				var limit = Math.Max( 1, max + hp );
 				type.GetProperty( "MaxHealth" ).SetValue( stock, limit );
-				if ( current > 0 ) type.GetProperty( "Health" ).SetValue( stock, Math.Min( limit, current + (purchased ? hp : 0) ) );
+				if ( current > 0 ) type.GetProperty( "Health" ).SetValue( stock, Math.Clamp( current + (purchased ? hp : 0), 1f, limit ) );
 			}
 			foreach ( var bridge in pawn.Scene.GetAllComponents<DeadlockBridgeBonus>() )
 				if ( bridge.Active && bridge.Pawn == pawn ) bridge.ShiftBase( hp, sprint );

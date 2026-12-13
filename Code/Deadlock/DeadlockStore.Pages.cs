@@ -101,9 +101,27 @@ public sealed partial class DeadlockStore
 		}
 		var focus=cards[selected].Item;
 		var offer=Catalog.Find(item=>item.Key==focus.Key);
-		if ( shop.IsValid() && offer!=null && (mounted || !offer.MountedOnly) &&
-			(click ? hover>=0 : menuEnter && !menuTab) ) TryBuy(shop,pawn,offer.Key);
+		bool practice=IsHideout;
+		Rect Slot(int i) => new Rect(42+i%6*59,615+i/6*58,53,53);
 		var slots=ledger.Slots(pawn);
+		int hoveredSlot=-1;
+		if(practice && shop.IsValid())
+			for(int i=0;i<slots.Count;i++)
+				if(Slot(i).IsInside(pointer)){hoveredSlot=i; break;}
+		if(click && hoveredSlot>=0)
+		{
+			TrySell(shop,pawn,slots[hoveredSlot]);
+			hoveredSlot=-1;
+		}
+		else if(shop.IsValid() && (click ? hover>=0 : menuEnter && !menuTab))
+		{
+			if(practice && slots.Contains(focus.Key))
+			{
+				if(!click) TrySell(shop,pawn,focus.Key);
+			}
+			else TryBuy(shop,pawn,focus.Key);
+		}
+		slots=ledger.Slots(pawn);
 		var balance=ledger.Balance(pawn);
 		var theme=Sections[section].ToLowerInvariant();
 		var accent=Colors[section];
@@ -155,11 +173,11 @@ public sealed partial class DeadlockStore
 			if (inspecting && i != selected && !focus.Components.Contains(item.Key) && !focus.Upgrades.Contains(item.Key))
 				Box(x,y,w,h,new Color(.08f,.06f,.06f,.46f));
 		}
-		Box(38,121,370,525,new Color(.09f,.07f,.07f,.97f));
-		Box(38,121,370,89,accent);
-		Text(focus.Title,55,149,Math.Min(23,525f/focus.Title.Length),ink);
-		Text($"$ {focus.Price:N0}    /    {focus.Activation}",55,183,17,ink);
-		float top=236;
+		Box(38,18,370,525,new Color(.09f,.07f,.07f,.97f));
+		Box(38,18,370,89,accent);
+		Text(focus.Title,55,46,Math.Min(23,525f/focus.Title.Length),ink);
+		Text($"$ {focus.Price:N0}    /    {focus.Activation}",55,80,17,ink);
+		float top=133;
 		foreach(var stat in focus.Stats.Take(5))
 		{
 			Text(stat,55,top,Math.Min(16,536f/Math.Max(stat.Length,1)),paper);
@@ -169,7 +187,7 @@ public sealed partial class DeadlockStore
 		{
 			top+=12;
 			var remaining=focus.Description;
-			while(remaining.Length>0 && top<=477)
+			while(remaining.Length>0 && top<=374)
 			{
 				int end=remaining.Length<=40 ? remaining.Length : remaining.LastIndexOf(' ',40);
 				if(end<=0) end=40;
@@ -186,21 +204,32 @@ public sealed partial class DeadlockStore
 			foreach(var key in keys.Take(6))
 				if(ShopItems.Find(item=>item.Key==key) is {} linked){ Icon(linked.IconPath,x,at-15,30); x+=34; }
 		}
-		Links("Upgrades from",focus.Components,512);
-		Links("Upgrades to",focus.Upgrades,551);
-		string status=slots.Contains(focus.Key)?OwnedLabel:offer==null?"Browse only":Owned(slots,focus.Key)?"Health slot in use":
+		Links("Upgrades from",focus.Components,409);
+		Links("Upgrades to",focus.Upgrades,448);
+		string status=practice ? slots.Contains(focus.Key) ? "[Enter]  Sell" :
+			slots.Count>=Capacity ? "Inventory full" :
+			offer==null || offer.MountedOnly&&!mounted ? "[Enter]  Equip • Preview only" : "[Enter]  Equip free" :
+			slots.Contains(focus.Key)?OwnedLabel:offer==null?"Browse only":Owned(slots,focus.Key)?"Health slot in use":
 			offer.MountedOnly&&!mounted?"Requires a mounted hero":slots.Count>=Capacity?"Inventory full":
 			balance<offer.Price?$"Need {offer.Price-balance:N0} more {SoulsLabel}":$"[Enter]  {BuyLabel}";
-		Box(52,588,340,42,ink);
-		Text(status,68,609,17,mint);
-		Text($"{balance:N0} {SoulsLabel}",42,697,24,mint);
-		Text($"{slots.Count} / {Capacity}",320,697,16,paper);
+		Box(52,485,340,42,ink);
+		Text(status,68,506,17,mint);
+		Text(practice?$"{ItemValue(pawn):N0}  Item value":$"{balance:N0} {SoulsLabel}",42,580,22,mint);
+		Text($"{slots.Count} / {Capacity}",320,580,16,paper);
 		for(int i=0;i<Capacity;i++)
 		{
-			float x=42+i%6*59,y=725+i/6*58;
-			Box(x,y,53,53,new Color(.18f,.16f,.14f,.95f));
-			if(i<slots.Count && Resolve(slots[i]) is {} equipped) Icon(equipped.IconPath,x+2,y+2,49);
+			var slot=Slot(i);
+			float x=slot.Left,y=slot.Top;
+			Box(x,y,53,53,i==hoveredSlot?accent:new Color(.18f,.16f,.14f,.95f));
+			if(i>=slots.Count)continue;
+			if(ShopItems.Find(entry=>entry.Key==slots[i]) is {} equipped) Icon(equipped.IconPath,x+2,y+2,49);
+			if(i==hoveredSlot)
+			{
+				Box(x,y+31,53,22,ink);
+				Text("Sell",x+26,y+42,14,paper,true);
+			}
 		}
+		if(practice) Text("Click an equipped item to sell",42,746,14,paper);
 		Text("[Tab]  Category       Arrow keys to browse       [B]  Back",510,859,17,paper);
 	}
 }

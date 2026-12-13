@@ -25,10 +25,28 @@ public sealed class DeadlockSoulLedger : GameObjectSystem<DeadlockSoulLedger>
 		bool dealer = key == DeadlockStore.DealerKey;
 		if ( dealer ? !InRound || price != 0 : price <= 0 || Balance( player ) < price ) return false;
 		var id = Account( player );
+		if ( !AddSlot( id, key ) ) return false;
+		if ( !dealer ) Accounts[id] = Funds( id ) - price;
+		return true;
+	}
+
+	// Hideout borrows items. Never credit a sale or debit a player's practice souls.
+	internal bool SetPracticeItem( GameObject player, string key, bool equip )
+	{
+		if ( !Networking.IsHost || InRound || Midtown.IsValid() || !player.IsValid() || player.Scene != Scene ||
+			string.IsNullOrEmpty( key ) || key == DeadlockStore.DealerKey ) return false;
+		var id = Account( player );
+		if ( equip ) return AddSlot( id, key );
+		if ( !practiceItems.TryGetValue( id, out var slots ) || !slots.Remove( key ) ) return false;
+		if ( slots.Count == 0 ) practiceItems.Remove( id );
+		return true;
+	}
+
+	private bool AddSlot( Guid id, string key )
+	{
 		if ( !Inventory.TryGetValue( id, out var slots ) ) Inventory[id] = slots = [];
 		if ( slots.Count >= DeadlockStore.Capacity || DeadlockStore.Owned( slots, key ) ) return false;
 		slots.Add( key );
-		if ( !dealer ) Accounts[id] = Funds( id ) - price;
 		return true;
 	}
 	private readonly HashSet<DeadlockSouls> live = [];

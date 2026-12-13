@@ -7,7 +7,7 @@ namespace Deadlock;
 public sealed partial class DeadlockEncounters
 {
 	readonly record struct HealthTag( GameObject Actor, Vector3 Aim, Vector2 Point, string Name,
-		int Team, float Health, float Maximum, float Distance );
+		int Team, float Health, float Maximum, float Distance, int Reward );
 	readonly List<HealthTag> healthTags = new();
 
 	int DrawNpcHealth( CameraComponent camera, Vector2 viewport )
@@ -16,18 +16,20 @@ public sealed partial class DeadlockEncounters
 		if ( GetComponent<DeadlockStore>()?.Browsing == true ) return 0;
 		var eye = camera.WorldPosition;
 		var scale = Math.Clamp( viewport.y / 1080f, .8f, 2f );
-		void Add( Component actor, ModelRenderer body, string name, int team, float health, float maximum )
+		void Add( Component actor, ModelRenderer body, string name, int team, float health, float maximum, int reward = 0 )
 		{
 			if ( !actor.Active || !body.IsValid() || !body.Active || body.Model is null ||
 				!(health > 0 && maximum > 0) || string.IsNullOrWhiteSpace( name ) ) return;
 			var bounds = body.Model.Bounds;
 			var aim = body.WorldTransform.PointToWorld( bounds.Center );
 			var distance = eye.Distance( aim );
-			if ( distance > 2400 ) return;
+			if ( distance > (reward > 0 ? 850 : 2400) ) return;
 			var top = aim + Vector3.Up * (bounds.Size.z * body.WorldScale.z * .5f + 7);
+			if ( body.SceneObject is { } obj && obj.Bounds.Size.z > 0 && actor is BaseNpc or DeadlockSacrifice )
+				top = aim.WithZ( obj.Bounds.Maxs.z + 7 );
 			var point = camera.PointToScreenNormal( top, out var behind ) * viewport;
 			if ( behind || point.x < 0 || point.x > viewport.x || point.y < 0 || point.y > viewport.y ) return;
-			healthTags.Add( new( actor.GameObject, aim, point, name, team, health, maximum, distance ) );
+			healthTags.Add( new( actor.GameObject, aim, point, name, team, health, maximum, distance, reward ) );
 		}
 
 		foreach ( var npc in Scene.GetAllComponents<BaseNpc>() )
@@ -40,6 +42,13 @@ public sealed partial class DeadlockEncounters
 		}
 		foreach ( var target in Scene.GetAllComponents<DeadlockPracticeTarget>() )
 		{
+			if ( target.Sacrifice is { Active: true, Closed: false, Hidden: false } machine )
+			{
+				int baseValue = Math.Clamp( machine.Reward, 0, 10000 );
+				int remaining = machine.Hits >= 7 ? baseValue / 2 : baseValue - baseValue * machine.Hits / 7;
+				if ( remaining > 0 ) Add( machine, target.Body, "Sinner’s Sacrifice", 0, 1, 1, remaining );
+				continue;
+			}
 			var entity = target.GetComponent<DeadlockEntity>();
 			if ( !entity.IsValid() ) continue;
 			string name = entity.Classname switch
@@ -84,6 +93,21 @@ public sealed partial class DeadlockEncounters
 		void Box( float x, float y, float width, float height, Color color, float radius = 0 )
 			=> camera.Hud.DrawRect( new Rect( tag.Point + new Vector2( x, y ) * scale,
 				new Vector2( width, height ) * scale ), color, new Vector4( radius * scale ) );
+		if ( tag.Reward > 0 )
+		{
+			Box( -37, -54, 74, 27, ink, 7 );
+			camera.Hud.DrawText( new TextRendering.Scope( "$ " + tag.Reward, new Color( .47f, 1f, .79f ), 19 * scale, "Inter", 850 ),
+				tag.Point + new Vector2( 0, -41 * scale ), TextFlag.Center );
+			void Title( int x, int y, Color color ) => camera.Hud.DrawText(
+				new TextRendering.Scope( tag.Name, color, 17 * scale, "Inter", 800 ),
+				tag.Point + new Vector2( x, y - 12 ) * scale, TextFlag.Center );
+			Title( -1, -1, ink );
+			Title( 1, -1, ink );
+			Title( -1, 1, ink );
+			Title( 1, 1, ink );
+			Title( 0, 0, new Color( .76f, .91f, .69f ) );
+			return;
+		}
 		float width = tag.Maximum > 1500 ? 146 : 98;
 		float left = -width / 2;
 		float amount = width * Math.Clamp( tag.Health / tag.Maximum, 0, 1 );

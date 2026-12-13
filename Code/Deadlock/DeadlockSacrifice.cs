@@ -179,6 +179,7 @@ public sealed partial class DeadlockSacrifice : Component
 
 	protected override void OnDisabled()
 	{
+		ClearDisplay();
 		voice?.Stop();
 		loop?.Stop();
 		cue?.Stop();

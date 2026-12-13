@@ -18,7 +18,7 @@ public sealed partial class DeadlockHero : Component.IDamageable
 		{
 			var change = amount - GearHealth;
 			MaxHealth += change;
-			if ( Health > 0 ) Health = Math.Min( MaxHealth, Health + (purchased ? change : 0) );
+			if ( Health > 0 ) Health = Math.Clamp( Health + (purchased ? change : 0), 1f, MaxHealth );
 		}
 		GearHealth = amount;
 	}

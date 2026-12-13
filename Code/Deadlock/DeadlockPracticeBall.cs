@@ -18,6 +18,8 @@ public sealed partial class DeadlockPracticeBall : Component, Component.IDamagea
 	[Property] public string Ambient { get; set; }
 	[Property] public string Apex { get; set; }
 	[Property] public string Landing { get; set; }
+	[Property] public string Explosion { get; set; }
+	[Property] public DeadlockMapAudioSource Shatter { get; set; }
 	[Property] public DeadlockMapAudioSource Kick { get; set; }
 	[Property] public DeadlockMapAudioSource Arc { get; set; }
 	[Sync( SyncFlags.FromHost )] public int Streak { get; private set; }
@@ -220,7 +222,15 @@ public sealed partial class DeadlockPracticeBall : Component, Component.IDamagea
 				.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger", "player" ).Run();
 			if ( floor.Hit && floor.Normal.z > .55f )
 			{
-				if ( InRun ) Burst( Landing );
+				if ( InRun )
+				{
+					// The burst is parented to the map, so the impact stays where the run ended.
+					Burst( Landing );
+					if ( Explosion != Landing ) PlayFx( flash, Explosion );
+					Cue( Shatter );
+					ReturnHome();
+					return;
+				}
 				Streak = 0;
 				ascending = launched = false;
 				return;

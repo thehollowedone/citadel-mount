@@ -68,6 +68,7 @@ public sealed partial class DeadlockSacrifice
 	private void UpdateFeedback( int stage )
 	{
 		if ( Application.IsDedicatedServer ) return;
+		UpdateDisplay( stage );
 		if ( burst.IsValid() && Time.Now >= clearBurst ) burst.Destroy();
 		int index = stage switch { 0 => 18, >= 1 and <= 6 => 15, 7 or 8 => 16, _ => -1 };
 		if ( index >= Sounds.Count || (index >= 0 && Sounds[index]?.Tracks is not { Length: > 0 }) ) index = -1;

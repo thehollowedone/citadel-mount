@@ -4,7 +4,15 @@ Citadel Mount lets you explore Hideout and Midtown in s&box with your own Sandbo
 
 This is [thehollowedone’s fork](https://github.com/thehollowedone/citadel-mount) of [cmg-divined’s Deadlock mount](https://github.com/cmg-divined/deadlock-sbox-mount). The fork adds practice encounters, lane progression, a shop, traversal and local engine tests.
 
-## Build and install on Windows
+## Install from a packaged ZIP on Windows
+
+Install Deadlock and s&box through Steam. Close s&box, then choose **Manage → Browse local files** for s&box in Steam. Move any previous `mounts/deadlock` folder outside `mounts` as a backup.
+
+Extract the ZIP and drag its `mounts` folder next to `sbox.exe`. Merge folders if prompted. Launch s&box, enable the Deadlock mount and search for `dl_hideout` or `dl_midtown`. The mount finds Deadlock through Steam. The packaged ZIP includes compiled mount shaders. GitHub’s source ZIP requires the build steps below.
+
+## Build from source on Windows
+
+To package a tested build, run `./Build/package-mount.ps1` after building. It writes a versioned ZIP to `Build/mount`.
 
 You need Deadlock and s&box installed through Steam, the s&box shader compiler and the .NET 11 SDK. Close s&box before replacing the mount.
 
@@ -19,16 +27,16 @@ For editor development, move the installed copy out of `mounts` before opening `
 
 | Area | Support in this fork |
 | --- | --- |
-| Hideout | Practice against trainees, try soul claims and denies, visit the shopkeeper, play basketball and explore seasonal interactions. |
+| Hideout | Practice against the two mounted hero trainees, try soul claims and denies, visit the shopkeeper, play basketball and explore seasonal interactions. The separate juggling ball shatters on landing after a qualifying streak. |
 | Midtown | Fight camp creatures, push lanes with troopers, damage objectives and contest the midboss. A practice round tracks waves, time and the winning side. |
-| Economy | Start with 800 souls in Midtown free play and each new round. Hideout has its own balance. Browse item tiers, prices and upgrades. Only items with implemented effects for your current character can be purchased. |
+| Economy | Start with 800 souls in Midtown free play and each new round. Hideout has its own balance. Browse item tiers, prices and upgrades. In Hideout, equip any catalog item for free, check the combined value of your 12 slots and sell items without changing your soul balance. Preview items show their icons and value. Midtown purchases require a supported effect for your character. |
 | Movement | Use ropes and transit lines. The editor’s Deadlock Hero component also supports dashes, sliding, mantling and wall jumps. |
 | Rendering | Load map geometry, collision, materials, lighting, model variants, animation graphs, sound and particle effects from installed resources. |
 
 ### Controls
 
 - **Use + Reload** held for two seconds starts or ends a Midtown practice round on the host.
-- **Use** talks to a nearby shopkeeper. **B** toggles the catalog at the counter. **Tab** changes categories, arrow keys browse, click or **Enter** selects, and **Esc** closes.
+- **Use** talks to a nearby shopkeeper. **B** toggles the catalog at the counter. **Tab** changes categories, arrow keys browse, click or **Enter** selects, and **Esc** closes. In Hideout, click a filled inventory slot or press **Enter** on its equipped card to sell it.
 - **WASD**, **Space**, **Shift**, **Ctrl** and **Q** control movement, jump, dash, crouch and melee on the mounted hero controller. Sandbox players keep their own controls.
 
 ## Limits

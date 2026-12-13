@@ -2,8 +2,7 @@ namespace Deadlock;
 
 public sealed partial class DeadlockStore
 {
-	// This list can describe items the mode cannot equip. Purchase authorization
-	// always goes through the host's separate Catalog and TryBuy path.
+	// Hideout previews the full list. Midtown purchases require an implemented effect.
 	[Property] public List<Listing> ShopItems { get; set; } = [];
 
 	public sealed class Listing

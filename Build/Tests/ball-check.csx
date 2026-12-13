@@ -74,10 +74,32 @@ try
     }
     var run=ball.InRun;
     var count=ball.Streak;
-    ball.ReturnHome();
-    var reset=ball.Streak==0 && ball.Best==3;
-    bool sounds=ball.Arc!=null && ball.Kick!=null;
-    var ok=gravity && grabbable && pop && hit.GameObject==ball.GameObject && ignored && once && delta.z>0 && before==0 && firstBest==1 && persisted && recovered && count==3 && run && reset && sounds;
+    // Place a floor under the descending third arc. Let the host detect the
+    // landing rather than calling ReturnHome or setting the replicated score.
+    var impact=ball.WorldPosition;
+    var floor=new GameObject(false,"Streak landing").Components.Create<BoxCollider>();
+    floor.WorldPosition=impact-Vector3.Up*(ball.Radius+8.25f);
+    floor.Scale=new Vector3(128,128,16);
+    floor.Static=true;
+    rb.Gravity=false;
+    rb.Velocity=Vector3.Down;
+    floor.GameObject.Enabled=true;
+    Step(6);
+    var reset=ball.Streak==0 && ball.Best==3 && impact.Distance(arena.WorldPosition)>30 &&
+        ball.WorldPosition.Distance(arena.WorldPosition)<1 && rb.Velocity.Length<1;
+    // A pending physics step can advance the ball from the sampled position.
+    // Both effects must originate on the ball at impact, away from its reset point.
+    var effects=arena.GetComponentsInChildren<Deadlock.DeadlockParticleEffect>(true)
+        .Select(p=>new{path=p.Particle?.ResourcePath,p.Active,loaded=p.Particle?.Definition!=null,
+            distance=p.WorldPosition.Distance(impact),at=p.WorldPosition.ToString()}).ToArray();
+    bool AtImpact(string path)=>Deadlock.DeadlockParticleSystem.Load(path) is {} particle &&
+        effects.Any(e=>e.Active && e.loaded && e.path==particle.ResourcePath && e.distance<ball.Radius);
+    bool shattered=AtImpact(ball.Explosion) && AtImpact(ball.Landing);
+    floor.GameObject.DestroyImmediate();
+    rb.Gravity=true;
+    bool sounds=ball.Arc!=null && ball.Kick!=null && ball.Shatter?.Tracks is {Length:>0} &&
+        ball.Shatter.Tracks.Any(path=>SoundFile.Load(path) is { IsValid:true });
+    var ok=gravity && grabbable && pop && hit.GameObject==ball.GameObject && ignored && once && delta.z>0 && before==0 && firstBest==1 && persisted && recovered && count==3 && run && reset && sounds && shattered;
     Step(3);
     var initial = ball.Skin.MaterialOverride;
     var stages = new List<object>();
@@ -107,6 +129,6 @@ try
     rb.Velocity=Vector3.Forward*180;
     Step(550);
     bool continuous=launched && ball.WorldPosition.Distance(arena.WorldPosition)>1450 && rb.Velocity.x>100;
-    return new {Ready=true, Passed=ok && restored && continuous, bounds,persisted,travel,recovered,continuous,launched,grounded,gravity,grabbable,pop,ignored,once,home=home.ToString(),ball.Radius,hit=hit.GameObject?.Name,speed=speed.ToString(),delta=delta.ToString(),before,firstBest,run,count,reset,sounds,log,stages,restored};
+    return new {Ready=true, Passed=ok && restored && continuous, bounds,persisted,travel,recovered,continuous,launched,grounded,gravity,grabbable,pop,ignored,once,home=home.ToString(),ball.Radius,hit=hit.GameObject?.Name,speed=speed.ToString(),delta=delta.ToString(),before,firstBest,run,count,reset,sounds,shattered,effects,ball.Explosion,ball.Landing,log,stages,restored};
 }
 finally{scene.Destroy();}

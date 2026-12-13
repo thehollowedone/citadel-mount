@@ -51,6 +51,8 @@ public sealed partial class DeadlockParticleEffect : Component, Component.Execut
 	[Property] public bool Loop { get; set; }
 	internal bool BurstAtAnchor { get; set; }
 	internal int? DirectionControlPoint { get; set; }
+	internal Action<ParticleSystemSimulation> PrepareSnapshot { get; set; }
+	internal Action<ParticleSystemSimulation> ApplySnapshotPose { get; set; }
 
 	/// <summary>
 	/// The GameObjects control points follow, by control point: element 0 is control point 0, which places the whole
@@ -211,6 +213,7 @@ public sealed partial class DeadlockParticleEffect : Component, Component.Execut
 			simulation.RenderState.CameraRotation = new System.Numerics.Quaternion( rotation.x, rotation.y, rotation.z, rotation.w );
 			simulation.SetCameraPosition( camera.Position );
 			simulation.Update( frameTime, Time.Now );
+			ApplySnapshotPose?.Invoke( simulation );
 			if ( !draining && particle?.Carver is { } carver && Time.Now >= nextCarve ) CarveSnow( carver );
 			renderer.Act( camera.Position, true );
 		}
@@ -241,6 +244,7 @@ public sealed partial class DeadlockParticleEffect : Component, Component.Execut
 		{
 			var files = new ParticleResourceFiles();
 			simulation = new ParticleSystemSimulation( resource.Definition, files, ParticleLog.Instance );
+			PrepareSnapshot?.Invoke( simulation );
 			simulation.RenderState.BurstAtAnchor = BurstAtAnchor;
 			simulation.RenderState.DirectionControlPoint = DirectionControlPoint;
 			simulation.RenderState.Collision = new ParticleSceneCollision( Scene );

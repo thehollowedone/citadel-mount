@@ -81,6 +81,42 @@ try
     bool Effect(string path)=>cabinet.GameObject.GetComponentsInChildren<Deadlock.DeadlockParticleEffect>(true)
         .Any(f=>f.GameObject.Name=="Vault feedback" && f.Particle?.Definition!=null && f.Particle==Deadlock.DeadlockParticleSystem.Load(path));
     var sounds=machine.Sounds.Select(x=>x.Tracks?.Length??0).ToArray();
+    // Inspect the original placement before the melee fixture relocates it. Keep
+    // pose, lighting and exposure fixed while toggling only the bulb materials.
+    var lens=observer.GetComponent<CameraComponent>();
+    var display=cabinet.Body.WorldTransform.PointToWorld(cabinet.Body.Model.Bounds.Center);
+    var axis=cabinet.Body.WorldRotation.Forward;
+    float distanceToPanel=cabinet.Body.Model.Bounds.Size.z*cabinet.Body.WorldScale.z*1.12f;
+    observer.WorldPosition=display+axis*distanceToPanel;
+    observer.WorldRotation=Rotation.LookAt(-axis);
+    lens.FieldOfView=56;
+    lens.EnablePostProcessing=false;
+    using var photo=new Sandbox.Bitmap(512,512);
+    float[] Panel(string stage)
+    {
+        for(int i=0;i<6;i++){scene.GameTick(.000001f);if(cabinet.Body.SceneObject is SceneModel skinModel)skinModel.Update(0);lens.RenderToBitmap(photo,false);}
+        System.IO.File.WriteAllBytes(System.IO.Path.Combine(__CAPTURE_DIR__,"cabinet-"+stage+".png"),photo.ToPng());
+        var values=new List<float>();
+        for(int y=140;y<350;y++)for(int x=134;x<378;x++)
+        {
+            var p=photo.GetPixel(x,y);
+            values.Add(p.r*.2126f+p.g*.7152f+p.b*.0722f);
+        }
+        return values.ToArray();
+    }
+    for(int i=0;i<16;i++)scene.GameTick(1f/60);
+    var home=Panel("home");
+    var souls=(Deadlock.Particles.ParticleSystemSimulation)machine.GetType().GetField("orbs",flags).GetValue(machine);
+    int renderedSouls=souls?.Particles.Count??0;
+    machine.GetType().GetMethod("BindBulbs",flags).Invoke(machine,new object[]{cabinet.Body});
+    for(int i=0;i<cabinet.Body.Materials.Count;i++)
+        if(cabinet.Body.Materials.GetOverride(i) is {} bulb && bulb.Name.Contains("Vault_"))bulb.Set("g_flSelfIllumScale",10f);
+    var bright=Panel("lit");
+    machine.GetType().GetMethod("ReleaseBulbs",flags).Invoke(machine,null);
+    var reset=Panel("reset");
+    int brighter=Enumerable.Range(0,home.Length).Count(i=>bright[i]-Math.Max(home[i],reset[i])>.1f);
+    var panel=new{joints=machine.SoulJoints.Length,renderedSouls,brighter,home=home.Average(),lit=bright.Average(),reset=reset.Average(),
+        view=observer.WorldPosition.ToString(),focus=display.ToString(),bounds=cabinet.Body.SceneObject?.Bounds.ToString()};
     var floor = new GameObject( true, "Practice floor" ).Components.Create<BoxCollider>();
     floor.Static = true;
     floor.Scale = new Vector3( 1024, 1024, 32 );
@@ -166,7 +202,7 @@ try
     var names = Input.GetActions().Select( a => a.Name ).ToHashSet( StringComparer.OrdinalIgnoreCase );
     bool bound = names.Contains( binding ) && (binding == "Melee" || !names.Contains( "Melee" ));
     return new { Ready = true, Passed = feedback && bound && sequence && won && payout && reopened && charged && safe && placed && isolated && rejected && silent && broken && swung && gated && quiet && vault && clean, materials, sounds, feedback, window, impact, jackpot, cleared, rejected, binding, bound,
-        sequence, shares, timeLeft, won, payout, total, reopened, distance, hero.Health, machine.DestroyDelay,
+        sequence, shares, timeLeft, won, payout, total, reopened, distance, hero.Health, machine.DestroyDelay, panel,
         charged, safe, paid, balance, cabinetHits = machine.Hits, machine.Reward,
         placed, isolated, shops = shops.Length,
         props, vaults, silent, broken, swung, gated, seconds, quiet, vault, clean, observed, hits, renewed, Networking.IsHost };

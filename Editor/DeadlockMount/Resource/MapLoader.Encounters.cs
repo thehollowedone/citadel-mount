@@ -15,6 +15,7 @@ internal sealed partial class MapLoader
 			BuildVents( root, entities );
 		}
 		var encounters = root.Components.Create<DeadlockEncounters>();
+		string[] vaultJoints = null;
 		encounters.Training = mapName == "dl_hideout";
 		bool HasRelay( string name, string input, string controller ) => entities.Any( x =>
 			x.Entity.Classname == "logic_relay" && x.Entity.TargetName == name && !x.Entity.GetBool( "StartDisabled" ) &&
@@ -104,9 +105,15 @@ internal sealed partial class MapLoader
 						.OrderBy( x => x.GameObject.WorldPosition.DistanceSquared( go.WorldPosition ) )
 						.Select( x => x.Entity ).FirstOrDefault();
 					var rival = marker?.GetInt( "PointType" ) == 1;
+					// The anchors encode team roles only. Use the Hideout practice pair
+					// for these roles, without changing the spawn menu's NPC prefabs.
+					var practiceHero = marker == null ? null : Host.GetVData( rival ? "hero_atlas" : "hero_inferno" );
 					encounters.Spots.Add( new DeadlockEncounters.Spot
 					{
 						Anchor = go, Camp = "practice", Slug = rival ? "bellkeeper_rival" : "stormweaver",
+						HeroTitle = rival ? "Abrams" : "Infernus",
+						HeroModel = practiceHero?.GetString( "m_strModelName" ),
+						HeroHealth = practiceHero?.GetObject( "m_mapStartingStats" )?.GetFloat( "EMaxHealth" ) ?? 0,
 					} );
 					continue;
 				case "info_neutral_trooper_spawn":
@@ -242,6 +249,21 @@ internal sealed partial class MapLoader
 				vault.FastSpeed = data.GetFloat( "m_flMiniGameFastSpeed", 1.65f );
 				vault.HitEffect = data.GetString( "m_retaliateParticle", "" );
 				vault.SuccessEffect = data.GetString( "m_VaultSuccessParticle", "" );
+				if ( vaultJoints is null )
+				{
+					vaultJoints = [];
+					const string path = "particles/models/props_gameplay/sinners_sacrifice_vault/sinners_sacrifice/soul_position_fx_curve_model.vsnap_c";
+					if ( Host.FileExists( path ) )
+					{
+						var snapshot = new ResourceFile( Host.ReadFile( path ) ).ReadKeyValues( "DATA" );
+						if ( snapshot is not null && snapshot.GetInt32( "num_particles" ) is > 0 and <= 64 )
+						{
+							var joints = snapshot.GetStringArray( "string_list" ).Where( x => x?.StartsWith( "soul_orb_", StringComparison.Ordinal ) == true ).Distinct().ToArray();
+							if ( joints.Length == snapshot.GetInt32( "num_particles" ) ) vaultJoints = joints;
+						}
+					}
+				}
+				vault.SoulJoints = vaultJoints;
 				vault.LightRate = data.GetFloat( "m_flVaultSuccessLightsScroll" );
 				vault.FastGroup = data.GetString( "m_strFastMaterialGroup", "fast" );
 				foreach ( var field in new[] { "m_VaultHit01", "m_VaultHit02", "m_VaultHit03", "m_VaultHit04",

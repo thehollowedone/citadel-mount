@@ -15,14 +15,27 @@ try
     await System.Threading.Tasks.Task.Delay(1300);
     const int w=320,h=180;
     using var image=new Sandbox.Bitmap(w,h);
-    using var sheet=new Sandbox.Bitmap(w*4,h*10);
+
     var rows=new List<object>();
     for(int t=0;t<4;t++) scene.GameTick(1f/60);
     // Look back at each Guardian through openings with wall on both sides.
     var found=new List<(Vector3 at,Vector3 axis,Vector3 guard)>();
-    foreach(var guard in scene.GetAllComponents<Deadlock.DeadlockEntity>()
-        .Where(e=>e.Classname=="info_super_trooper_spawn" && Math.Abs(e.WorldPosition.y)<3000)
-        .Select(e=>e.WorldPosition+Vector3.Up*75))
+    var guardians=scene.GetAllComponents<Deadlock.DeadlockEntity>()
+        .Where(e=>e.Classname=="info_super_trooper_spawn")
+        .Select(e=>e.WorldPosition+Vector3.Up*75).ToArray();
+    foreach(var guard in guardians)
+    for(int yaw=0;yaw<360;yaw+=2)
+    {
+        var axis=Rotation.FromYaw(yaw).Forward;
+        var start=guard+axis*145;
+        var hit=scene.Trace.Ray(start,guard+axis*3400).WithTag("citadel_obscured").HitTriggersOnly().Run();
+        if(!hit.Hit || hit.StartedSolid || Math.Abs(hit.Normal.z)>.2f)continue;
+        if(scene.Trace.Ray(start,hit.EndPosition-axis*4).WithTag("dlterrain").Run().Hit)continue;
+        if(found.Any(f=>f.guard==guard && f.at.Distance(hit.EndPosition)<125))continue;
+        found.Add((hit.EndPosition,axis,guard));
+    }
+    int authored=found.Count;
+    foreach(var guard in guardians)
     foreach(int yaw in new[]{0,90,180,270,30,60,120,150,210,240,300,330})
     {
         var axis=Rotation.FromYaw(yaw).Forward;
@@ -59,18 +72,23 @@ try
     foreach(var (x,y,z,yaw) in candidates)
         foreach(var side in new[]{-1,1})
             found.Add((new Vector3(x,y,z),Rotation.FromYaw(yaw).Forward*side,Vector3.Zero));
-    for(int i=0;i<Math.Min(40,found.Count);i++)
+    using var sheet=new Sandbox.Bitmap(w*4,h*10);
+    for(int i=0;i<found.Count;i++)
     {
         var (at,axis,guard)=found[i];
         camera.WorldPosition=at+axis*245;
         camera.WorldRotation=Rotation.LookAt(-axis);
-        scene.GameTick(1f/60);
-        camera.RenderToBitmap(image,false);
-        sheet.DrawBitmap(image,new Rect((i%4)*w,(i/4)*h,w,h));
+        for(int warm=0;warm<3;warm++){scene.GameTick(1f/60); camera.RenderToBitmap(image,false); }
+        sheet.DrawBitmap(image,new Rect((i%4)*w,((i%40)/4)*h,w,h));
         rows.Add(new{at=at.ToString(),axis=axis.ToString(),guard=guard.ToString()});
+        if(i%40==39 || i==found.Count-1)
+        {
+            System.IO.File.WriteAllBytes(System.IO.Path.Combine(__CAPTURE_DIR__,$"veil-street-{i/40}.png"),sheet.ToPng());
+            sheet.Clear(Color.Black);
+        }
         if(i%3==2) await System.Threading.Tasks.Task.Delay(120);
     }
-    System.IO.File.WriteAllBytes(System.IO.Path.Combine(__CAPTURE_DIR__,"veil-street.png"),sheet.ToPng());
-    return new {Ready=true,rows,total=found.Count};
+
+    return new {Ready=true,rows,authored,total=found.Count};
 }
 finally{scene.Destroy();}
