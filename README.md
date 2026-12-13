@@ -1,64 +1,87 @@
 # Citadel Mount
 
-Citadel Mount lets you explore Hideout and Midtown in s&box with your own Sandbox tools, props and vehicles. It reads resources from your local Steam installation of Deadlock at runtime. You can wander the maps in free play or start a local practice round in Midtown.
+Play Deadlock's Hideout and Midtown in s&box with your Sandbox tools, props and vehicles. The mount reads maps, models, animations, materials, sounds and effects from your local copy of Deadlock.
 
-This is [thehollowedone’s fork](https://github.com/thehollowedone/citadel-mount) of [cmg-divined’s Deadlock mount](https://github.com/cmg-divined/deadlock-sbox-mount). The fork adds practice encounters, lane progression, a shop, traversal and local engine tests.
+## Installation
 
-## Install from a packaged ZIP on Windows
+You need both games installed through Steam on Windows. Close s&box and open **Manage → Browse local files** on its Steam page. If you're updating, move the old `mounts/deadlock` folder outside `mounts` first.
 
-Install Deadlock and s&box through Steam. Close s&box, then choose **Manage → Browse local files** for s&box in Steam. Move any previous `mounts/deadlock` folder outside `mounts` as a backup.
+- If you have a **packaged ZIP**, extract it and drag its `mounts` folder next to `sbox.exe`. Merge the folders if Windows asks. The shaders are already compiled.
+- If you downloaded the **source from GitHub**, [build the mount](#building-from-source) and copy `Build/mount/deadlock` into the s&box `mounts` folder.
 
-Extract the ZIP and drag its `mounts` folder next to `sbox.exe`. Merge folders if prompted. Launch s&box, enable the Deadlock mount and search for `dl_hideout` or `dl_midtown`. The mount finds Deadlock through Steam. The packaged ZIP includes compiled mount shaders. GitHub’s source ZIP requires the build steps below.
+You should now have `mounts/deadlock/package.local.deadlockmount.dll` under your s&box folder. Launch s&box, enable the Deadlock mount and search for `dl_hideout` or `dl_midtown` in the map browser.
 
-## Build from source on Windows
+## Hideout
 
-To package a tested build, run `./Build/package-mount.ps1` after building. It writes a versioned ZIP to `Build/mount`.
+Practice claiming and denying souls, spar with the two training bots or shoot hoops. The juggling ball is separate from the basketball. Build up a streak and it shatters when it hits the floor.
 
-You need Deadlock and s&box installed through Steam, the s&box shader compiler and the .NET 11 SDK. Close s&box before replacing the mount.
+You can try any shop item for free. The shop shows the total value of your 12 inventory slots. Selling an item frees its slot and leaves your soul balance alone. Some items only have a preview.
 
-1. Clone this fork and open PowerShell in the checkout.
-2. Run `.\Build\build-mount.cmd`. The script uses `FACEPUNCH_ENGINE` or the default Steam library. For a custom library, run `.\Build\build-mount.cmd "D:\SteamLibrary\steamapps\common\sbox"`.
-3. Back up any previous `sbox\mounts\deadlock` folder outside `mounts`. Copy the entire `Build\mount\deadlock` folder into `sbox\mounts`. Check that `sbox\mounts\deadlock\package.local.deadlockmount.dll` exists.
-4. Launch s&box and enable the Deadlock mount. Look for `dl_hideout` or `dl_midtown` in the map browser.
+## Midtown
 
-For editor development, move the installed copy out of `mounts` before opening `deadlockmount.sbproj`. Both copies register the same mount name. In a scene, add a **Deadlock Map** component and select the map to load.
+Start with 800 souls in free play or at the beginning of each practice round. The host can hold **Use + Reload** for two seconds to start or end a round.
 
-## What you can do
+Push lanes with the troopers, clear camps and fight the midboss. The round tracks the clock, waves and winner. You can only buy items with effects your character supports.
 
-| Area | Support in this fork |
+## Shop controls
+
+| Key | Action |
 | --- | --- |
-| Hideout | Practice against the two mounted hero trainees, try soul claims and denies, visit the shopkeeper, play basketball and explore seasonal interactions. The separate juggling ball shatters on landing after a qualifying streak. |
-| Midtown | Fight camp creatures, push lanes with troopers, damage objectives and contest the midboss. A practice round tracks waves, time and the winning side. |
-| Economy | Start with 800 souls in Midtown free play and each new round. Hideout has its own balance. Browse item tiers, prices and upgrades. In Hideout, equip any catalog item for free, check the combined value of your 12 slots and sell items without changing your soul balance. Preview items show their icons and value. Midtown purchases require a supported effect for your character. |
-| Movement | Use ropes and transit lines. The editor’s Deadlock Hero component also supports dashes, sliding, mantling and wall jumps. |
-| Rendering | Load map geometry, collision, materials, lighting, model variants, animation graphs, sound and particle effects from installed resources. |
+| Use | Talk to the shopkeeper |
+| B | Open or close the catalog at the counter |
+| Tab | Switch categories |
+| Arrow keys | Browse items |
+| Click or Enter | Select an item |
+| Click a filled slot or press Enter on an equipped card | Sell in Hideout |
+| Esc | Close the shop |
 
-### Controls
+## Movement
 
-- **Use + Reload** held for two seconds starts or ends a Midtown practice round on the host.
-- **Use** talks to a nearby shopkeeper. **B** toggles the catalog at the counter. **Tab** changes categories, arrow keys browse, click or **Enter** selects, and **Esc** closes. In Hideout, click a filled inventory slot or press **Enter** on its equipped card to sell it.
-- **WASD**, **Space**, **Shift**, **Ctrl** and **Q** control movement, jump, dash, crouch and melee on the mounted hero controller. Sandbox players keep their own controls.
+Sandbox players keep their usual controls and can ride ropes and transit lines. With **Deadlock Hero** in the editor, you can also slide, mantle ledges and jump off walls. Use **WASD** to move, **Space** to jump, **Shift** to dash, **Ctrl** to crouch and **Q** for melee.
 
-## Limits
+## Known issues
 
-Hero abilities, item effects, AI and map rules have partial coverage. Expect differences in animation, particles, sound and lighting. Large maps can use considerable memory while loading. Local scene tests do not establish multiplayer or saved-game compatibility. Game updates can change resource formats and break the mount.
+Hero abilities, item effects, AI and map rules are incomplete. Animations, particles, sound and lighting can differ from Deadlock. Large maps can use a lot of memory while loading. Deadlock updates sometimes change file formats. Multiplayer and saved games are unverified.
 
-## Run focused checks
+## Building from source
 
-Install your build, close s&box and run the following from the checkout with Python 3. The runner starts a temporary Sandbox session through `sbox-cli`. It writes results, logs and captures under `Build/Tests` where Git ignores them.
+Install the .NET 11 SDK and the s&box shader compiler. Run this command in PowerShell from the repository folder.
+
+```powershell
+.\Build\build-mount.cmd
+```
+
+The script checks `FACEPUNCH_ENGINE` and falls back to Steam's default library. For a different library, pass the s&box folder directly.
+
+```powershell
+.\Build\build-mount.cmd "D:\SteamLibrary\steamapps\common\sbox"
+```
+
+The build script writes the mount to `Build/mount/deadlock`. To create a versioned ZIP in `Build/mount`, run `.\Build\package-mount.ps1`.
+
+### Editor
+
+Move the installed copy outside `mounts` before opening `deadlockmount.sbproj`. Both copies register the same name. Add a **Deadlock Map** component to your scene and choose a map.
+
+### Tests
+
+With the build installed and s&box closed, run the smoke tests from the repository folder with Python 3.
 
 ```powershell
 python Build/Tests/run.py --smoke
 ```
 
-## Attribution and content
+The tests start a temporary Sandbox session through `sbox-cli`. Logs, results and screenshots stay in `Build/Tests` and Git ignores them.
 
-Keep game files in your own installation. Do not commit or distribute extracted assets, game archives, compiled game resources or captures with this project. When reporting a bug, include the map, steps and build versions. Remove personal paths and account details from logs.
+For bug reports, include the map, build versions and steps to reproduce the problem. Remove personal paths and account details from logs.
 
-This is an unofficial, noncommercial fan project. Valve and Facepunch do not sponsor or endorse it. Deadlock and Source belong to Valve. s&box belongs to Facepunch. The fork grants no rights to game content.
+## Credits
 
-- [cmg-divined and contributors](https://github.com/cmg-divined/deadlock-sbox-mount) built the original mount.
+[thehollowedone's fork](https://github.com/thehollowedone/citadel-mount) builds on [cmg-divined's original mount](https://github.com/cmg-divined/deadlock-sbox-mount) and its contributors' work.
+
 - [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat) (MIT). The file format readers follow its work, and the particle simulation and animation graph runtime in `Code/Deadlock/Particles` and `Code/Deadlock/Animation` are ported from it, with its licence kept next to them. The original mount also used its shader work as a reference.
-- [Esoterica](https://github.com/BobbyAnguelov/Esoterica) by Bobby Anguelov (MIT), which the animation graph runtime comes from.
+- [Esoterica](https://github.com/BobbyAnguelov/Esoterica) by Bobby Anguelov (MIT), the basis for the animation graph runtime.
 - [meshoptimizer](https://github.com/zeux/meshoptimizer) by Arseny Kapoulkine (MIT), for the vertex and index decoding, ported via ValveResourceFormat.
-- [LZ4](https://github.com/lz4/lz4) and [Zstandard](https://github.com/facebook/zstd), whose compression formats the decoders are written from.
+- [LZ4](https://github.com/lz4/lz4) and [Zstandard](https://github.com/facebook/zstd), the compression formats the mount decodes.
+
+This unofficial, noncommercial project has no affiliation with Valve or Facepunch. Valve owns Deadlock and Source, and Facepunch owns s&box. The mount grants no rights to game content. Keep extracted assets, game archives, compiled game resources and captures out of the repository and packages.
