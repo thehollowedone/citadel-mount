@@ -69,6 +69,7 @@
   <Target Name="CopyShaders" AfterTargets="Build" DependsOnTargets="CheckMountShaders">
     <Copy SourceFiles="@(MountShaders);@(CompiledMountShader)" DestinationFolder="$([System.IO.Path]::Combine('$(OutputPath)', 'Assets', 'shaders'))" />
     <Copy SourceFiles="..\README.txt" DestinationFolder="$(OutputPath)" />
+    <Copy SourceFiles="..\Facepunch-LICENSE.txt;..\Esoterica-LICENSE.txt;..\meshoptimizer-LICENSE.txt" DestinationFolder="$(OutputPath)" />
     <Copy SourceFiles="..\..\Code\Deadlock\Animation\ValveResourceFormat-LICENSE.txt" DestinationFiles="$([System.IO.Path]::Combine('$(OutputPath)', 'ThirdPartyNotices.txt'))" />
   </Target>
 </Project>

@@ -30,7 +30,9 @@ $assembly = [Reflection.AssemblyName]::GetAssemblyName($assemblyPath)
 if ($assembly.Name -cne 'package.local.deadlockmount') { throw 'Unexpected mount assembly.' }
 $version = $assembly.Version.ToString()
 Add-MountFile 'README.txt' (Join-Path $PSScriptRoot 'INSTALL.txt')
-Add-MountFile 'Facepunch-LICENSE.txt' (Join-Path $PSScriptRoot 'Facepunch-LICENSE.txt')
+foreach ($notice in 'Facepunch-LICENSE.txt','Esoterica-LICENSE.txt','meshoptimizer-LICENSE.txt') {
+    Add-MountFile $notice (Join-Path $PSScriptRoot $notice)
+}
 Add-MountFile 'ThirdPartyNotices.txt' (Join-Path $mount 'ThirdPartyNotices.txt') (Join-Path $PSScriptRoot '../Code/Deadlock/Animation/ValveResourceFormat-LICENSE.txt')
 
 $shaders = 'bloom','cosmic_veil','environment','glass','overlay','parallax_layered','particle','pbr','postprocess','smoke'
