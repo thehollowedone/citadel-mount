@@ -261,7 +261,27 @@ internal sealed class CompiledTexture
 			height = (height + 3) / 4;
 		}
 
-		return width * height * GetImageCount( mip ) * BlockSize;
+		return checked( width * height * GetImageCount( mip ) * BlockSize );
+	}
+
+	private int StoredSize( int mip, int decoded )
+	{
+		if ( _compressedMipSizes is null || mip >= _compressedMipSizes.Length ) return decoded;
+		var bytes = _compressedMipSizes[mip];
+		if ( bytes < 0 ) throw new InvalidDataException( "Negative stored mip length." );
+		return Math.Min( bytes, decoded );
+	}
+
+	// The VPK stores the smallest mip first. A reduced texture ends before
+	// the discarded high-resolution payload, including for compressed chains.
+	internal int MipPrefixLength( int firstMip )
+	{
+		if ( (uint)firstMip >= (uint)MipCount || IsRawImage )
+			throw new InvalidDataException( "Invalid texture mip range." );
+		var end = _dataOffset;
+		for ( var mip = MipCount - 1; mip >= firstMip; mip-- )
+			end = checked( end + StoredSize( mip, GetMipSize( mip ) ) );
+		return end;
 	}
 
 	/// <summary>
@@ -285,20 +305,18 @@ internal sealed class CompiledTexture
 
 		var total = 0;
 		for ( var mip = firstMip; mip < endMip; mip++ )
-			total += GetMipSize( mip );
+			total = checked( total + GetMipSize( mip ) );
 
 		var output = GC.AllocateUninitializedArray<byte>( total );
 		var source = _dataOffset;
 		var destination = 0;
 
-		for ( var mip = MipCount - 1; mip >= 0; mip-- )
+		for ( var mip = MipCount - 1; mip >= firstMip; mip-- )
 		{
 			var size = GetMipSize( mip );
-			var stored = _compressedMipSizes is not null && mip < _compressedMipSizes.Length
-				? Math.Min( _compressedMipSizes[mip], size )
-				: size;
+			var stored = StoredSize( mip, size );
 
-			if ( mip >= firstMip && mip < endMip )
+			if ( mip < endMip )
 			{
 				DecodeMip( _resource.Data.AsSpan( source, stored ), output.AsSpan( destination, size ) );
 				destination += size;

@@ -8,6 +8,6 @@ internal sealed class ModelLoader( string filePath ) : ResourceLoader<DeadlockMo
 	protected override object Load()
 	{
 		var model = new CompiledModel( Host.ReadFile( filePath ) );
-		return new ModelImporter( Host, model, Path ).Import();
+		return new ModelImporter( Host, model, Path ).Import( includeLegacyAnimation: MountedNpc.HasAnimation( filePath ) );
 	}
 }

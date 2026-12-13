@@ -42,10 +42,28 @@ internal sealed class ParticleLoader( string filePath ) : ResourceLoader<Deadloc
 		var name = filePath.EndsWith( "_c" ) ? filePath[..^2] : filePath;
 		var definition = new global::Deadlock.Particles.ParticleSystem( name, ToParticleKeyValues( data ), format );
 
+		// Particle lights name a dimmer in scripts/light_styles.vdata. Resolve the
+		// reference once while the mount has access to the installed archive.
+		foreach ( var renderer in definition.GetRenderers() )
+		{
+			if ( renderer.GetStringProperty( "_class" ) != "C_OP_RenderOmni2Light"
+				|| renderer.GetStringProperty( "m_strLightStyle" ) is not { Length: > 0 } style )
+				continue;
+
+			var dimmer = Host.GetVData( style )?.GetObject( "dimmer" );
+			if ( dimmer?.GetArray( "m_spline" ) is { Length: >= 2 }
+				&& dimmer.GetArray( "m_vDomainMins" ) is { Length: >= 2 }
+				&& dimmer.GetArray( "m_vDomainMaxs" ) is { Length: >= 2 } )
+				renderer["mountLightDimmer"] = ToParticleKeyValues( dimmer );
+		}
+
 		return new DeadlockParticleSystem
 		{
 			Definition = definition,
+			Carver = Host.FindSnowCarver( name ),
 			SpriteSheets = ReadSpriteSheets( definition.Data ),
+			LoadLegacyAnimatedModel = Host.LoadLegacyAnimatedModel,
+			LoadParticleSound = Host.LoadParticleSound,
 		};
 	}
 

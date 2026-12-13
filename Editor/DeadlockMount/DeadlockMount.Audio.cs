@@ -1,0 +1,72 @@
+using System;
+
+namespace Sandbox.Mounting.Deadlock;
+
+public sealed partial class DeadlockMount
+{
+	private Lazy<Dictionary<string, KVObject>> _mapSoundEvents;
+	internal Dictionary<string, KVObject> MapSoundEvents => _mapSoundEvents.Value;
+
+	internal global::Deadlock.DeadlockMapAudioSource LoadParticleSound( string eventName )
+		=> MapLoader.FindParticleSound( this, eventName );
+
+	internal const string VoiceEvents = "soundevents/vo/generated_vo_misc.vsndevts_c";
+	internal const string ShopCall = "shopkeeper_hotdog_call_out_";
+	internal const string ShopClose = "shopkeeper_hotdog_close_shop_";
+	internal const string Headline = "newscaster_headline_";
+
+	internal static bool IsShopVoice( string name ) =>
+		name.StartsWith( ShopCall, StringComparison.OrdinalIgnoreCase ) ||
+		name.StartsWith( ShopClose, StringComparison.OrdinalIgnoreCase );
+
+	internal static bool IsMapSound( string file ) =>
+		file.EndsWith( ".vsnd_c", StringComparison.OrdinalIgnoreCase ) &&
+		(file.StartsWith( "sounds/ambient/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/ambience/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/npc/neutrals/vaults/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/world/vault/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/mods/weapon/lucky/lucky_proc_", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "sounds/mods/weapon/active_reload/item_active_reload_window_entered.vsnd_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/music/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/vo/newscaster/" + Headline, StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/gameplay/orbs/xp_orb_hit_", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/hit_indicators/damage_send_lethal_", StringComparison.OrdinalIgnoreCase ) ||
+		 (file.StartsWith( "sounds/vo/shopkeeper/", StringComparison.OrdinalIgnoreCase ) &&
+		  IsShopVoice( file["sounds/vo/shopkeeper/".Length..] )) ||
+		 file.StartsWith( "sounds/seasonal/winter/model_train/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/player/movement/shared/surface_sweeteners/hard_impact/footstep_hard_snow_", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/gameplay/hideout_ball/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/gameplay/powerups/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/world/powerup/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/world/basketball/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/world/teleport/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "sounds/gameplay/chinatown_bell_ring_01.vsnd_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "sounds/abilities/dynamo/dynamo_a3_heal_loop.vsnd_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/abilities/ratking/ratking_nibble_", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/abilities/drifter/a4/drifter_darkness_aura_enter_", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/gameplay/obscured/", StringComparison.OrdinalIgnoreCase ));
+
+	private void RegisterAudio( MountContext context )
+	{
+		// Both scene entities and particle renderers read the same event definitions.
+		_mapSoundEvents = new( () => MapLoader.ReadSoundEvents( this ) );
+		foreach ( var file in _files.Keys.Where( IsMapSound ) )
+			context.Add( ResourceType.Sound, file[..^2], new MapSoundLoader( file ) );
+	}
+
+	internal IEnumerable<string> MapSoundEventFiles() => _files.Keys.Where( file =>
+		file.EndsWith( ".vsndevts_c", StringComparison.OrdinalIgnoreCase ) &&
+		(file.StartsWith( "soundevents/ambience/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "soundevents/base/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/world_ambient_emitters.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/hero/dynamo.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/npc/neut_vaults.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/npc/neut_bugs.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/world.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/player.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/hero/_shared.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/powerups.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/music.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( VoiceEvents, StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/gameplay.vsndevts_c", StringComparison.OrdinalIgnoreCase )) );
+}

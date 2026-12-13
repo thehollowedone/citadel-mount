@@ -105,12 +105,12 @@ public sealed partial class DeadlockMount
 	private Dictionary<string, string> ReadHeroTitles()
 	{
 		var titles = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
-		var path = System.IO.Path.Combine( _gameDirectory, "citadel", "resource", "localization", "citadel_gc_hero_names", "citadel_gc_hero_names_english.txt" );
+		const string path = "game/citadel/resource/localization/citadel_gc_hero_names/citadel_gc_hero_names_english.txt";
 
-		if ( !System.IO.File.Exists( path ) )
+		if ( _steamFiles?.FileExists( path ) != true )
 			return titles;
 
-		foreach ( Match match in Regex.Matches( System.IO.File.ReadAllText( path ), "\"(hero_[A-Za-z0-9_]+):n\"\\s+\"([^\"]*)\"" ) )
+		foreach ( Match match in Regex.Matches( _steamFiles.ReadAllText( path ), "\"(hero_[A-Za-z0-9_]+):n\"\\s+\"([^\"]*)\"" ) )
 			titles.TryAdd( match.Groups[1].Value, match.Groups[2].Value );
 
 		return titles;

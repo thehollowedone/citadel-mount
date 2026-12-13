@@ -35,6 +35,7 @@ internal sealed class RenderOmni2Light : ParticleLightRenderer
 	private readonly INumberProvider range = new LiteralNumberProvider( 512f );
 	private readonly INumberProvider innerConeAngle = new LiteralNumberProvider( 180f );
 	private readonly INumberProvider outerConeAngle = new LiteralNumberProvider( 180f );
+	private readonly Utils.PiecewiseCurve dimmer;
 
 	public RenderOmni2Light( ParticleDefinitionParser parse ) : base( parse, "m_vColorBlend" )
 	{
@@ -50,11 +51,16 @@ internal sealed class RenderOmni2Light : ParticleLightRenderer
 		range = parse.NumberProvider( "m_flRange", range );
 		innerConeAngle = parse.NumberProvider( "m_flInnerConeAngle", innerConeAngle );
 		outerConeAngle = parse.NumberProvider( "m_flOuterConeAngle", outerConeAngle );
+		if ( parse.Data["mountLightDimmer"] is { } curve )
+			dimmer = new Utils.PiecewiseCurve( curve, isLooped: true );
 	}
 
 	protected override void PlaceLights( ParticleCollection particles, ParticleSystemState systemState )
 	{
 		var blend = GetBlendColor( systemState );
+		var gain = dimmer?.Evaluate( systemState.Age ) ?? 1f;
+		if ( !float.IsFinite( gain ) ) gain = 1f;
+		if ( gain <= 0 ) return;
 		var current = particles.Current;
 
 		for ( var i = 0; i < current.Length && lights.Count < MaxAllowed; i++ )
@@ -74,7 +80,7 @@ internal sealed class RenderOmni2Light : ParticleLightRenderer
 			var inner = Math.Clamp( innerConeAngle.NextNumber( ref particle, systemState ), 0f, outer );
 
 			// Candelas to intensity, or lumens over the cone's solid angle.
-			var intensity = brightness * CandelaIntensity;
+			var intensity = brightness * CandelaIntensity * gain;
 			if ( lumens )
 			{
 				var solidAngle = (1f - (MathF.Cos( inner * MathF.PI / 180f ) + MathF.Cos( outer * MathF.PI / 180f )) * 0.5f) * 2f * MathF.PI;

@@ -14,7 +14,7 @@ HEADER
 
 FEATURES
 {
-	#include "common/features.hlsl"
+	#include "sbox/common_features.slangh"
 }
 
 MODES
@@ -31,7 +31,7 @@ COMMON
 	#define BLEND_MODE_ALREADY_SET 1
 	// Both faces draw, the back ones unveiled.
 	#define S_RENDER_BACKFACES 1
-	#include "common/shared.hlsl"
+	#include "sbox/shared.slangh"
 }
 
 struct VertexInput
@@ -41,7 +41,7 @@ struct VertexInput
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vMeshTint : TEXCOORD5;
 };
 
@@ -64,7 +64,7 @@ PS
 	#define S_TRANSLUCENT 1
 
 	#define CULL_MODE_ALREADY_SET
-	#include "common/pixel.hlsl"
+	#include "sbox/pixel.slangh"
 
 	RenderState( DepthEnable, true );
 	RenderState( DepthFunc, GREATER_EQUAL );

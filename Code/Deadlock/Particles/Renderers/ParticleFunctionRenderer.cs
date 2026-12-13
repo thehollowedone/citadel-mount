@@ -36,7 +36,7 @@ internal abstract class ParticleFunctionRenderer : ParticleFunction, IDisposable
 	protected INumberProvider AlphaScale { get; } = new LiteralNumberProvider( 1f );
 	protected IVectorProvider ColorScale { get; } = new LiteralVectorProvider( Vector3.One );
 	protected INumberProvider OverbrightFactor { get; } = new LiteralNumberProvider( 1f );
-	protected INumberProvider DiffuseAmount { get; } = new LiteralNumberProvider( 1f );
+	protected INumberProvider DiffuseAmount { get; }
 	protected INumberProvider SelfIllumAmount { get; } = new LiteralNumberProvider( 0f );
 	protected INumberProvider Desaturation { get; } = new LiteralNumberProvider( 0f );
 	protected int HsvShiftControlPoint { get; } = -1;
@@ -57,6 +57,7 @@ internal abstract class ParticleFunctionRenderer : ParticleFunction, IDisposable
 	protected bool OutputIsColor => !OnlyRenderInEffectsWaterPass;
 
 	private ParticleDepthFeatheringMode FeatheringMode { get; }
+	private bool ReverseZBuffering { get; }
 	private INumberProvider FeatheringMinDist { get; } = new LiteralNumberProvider( 0f );
 	private INumberProvider FeatheringMaxDist { get; } = new LiteralNumberProvider( 0f );
 	private INumberProvider FeatheringFilter { get; } = new LiteralNumberProvider( 1f );
@@ -83,7 +84,7 @@ internal abstract class ParticleFunctionRenderer : ParticleFunction, IDisposable
 			_material = Material.FromShader( ShaderPath );
 	}
 
-	protected ParticleFunctionRenderer( ParticleDefinitionParser parse ) : base( parse )
+	protected ParticleFunctionRenderer( ParticleDefinitionParser parse, float defaultDiffuse = 1f ) : base( parse )
 	{
 		PrepareMaterial();
 
@@ -97,7 +98,7 @@ internal abstract class ParticleFunctionRenderer : ParticleFunction, IDisposable
 		AddSelfAmount = parse.NumberProvider( "m_flAddSelfAmount", AddSelfAmount );
 		DepthBias = parse.NumberProvider( "m_flDepthBias", DepthBias );
 		SortMethod = parse.Enum( "m_nSortMethod", SortMethod );
-		DiffuseAmount = parse.NumberProvider( "m_flDiffuseAmount", DiffuseAmount );
+		DiffuseAmount = parse.NumberProvider( "m_flDiffuseAmount", new LiteralNumberProvider( defaultDiffuse ) );
 		SelfIllumAmount = parse.NumberProvider( "m_flSelfIllumAmount", SelfIllumAmount );
 		Desaturation = parse.NumberProvider( "m_flDesaturation", Desaturation );
 		HsvShiftControlPoint = parse.Int32( "m_nHSVShiftControlPoint", HsvShiftControlPoint );
@@ -108,6 +109,7 @@ internal abstract class ParticleFunctionRenderer : ParticleFunction, IDisposable
 		CenterXOffset = parse.NumberProvider( "m_flCenterXOffset", CenterXOffset );
 		CenterYOffset = parse.NumberProvider( "m_flCenterYOffset", CenterYOffset );
 		FeatheringMode = parse.Enum( "m_nFeatheringMode", FeatheringMode );
+		ReverseZBuffering = parse.Boolean( "m_bReverseZBuffering", false );
 		FeatheringMinDist = parse.NumberProvider( "m_flFeatheringMinDist", FeatheringMinDist );
 		FeatheringMaxDist = parse.NumberProvider( "m_flFeatheringMaxDist", FeatheringMaxDist );
 		FeatheringFilter = parse.NumberProvider( "m_flFeatheringFilter", FeatheringFilter );
@@ -190,6 +192,7 @@ internal abstract class ParticleFunctionRenderer : ParticleFunction, IDisposable
 
 		attributes.SetCombo( "D_MOD2X", blendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_MOD2X && !opaque );
 		attributes.SetCombo( "D_OPAQUE", opaque );
+		attributes.SetCombo( "D_REVERSE_Z", ReverseZBuffering && !opaque );
 
 		attributes.Set( "BlendMode", (int)blendMode );
 		attributes.Set( "OverbrightFactor", OverbrightFactor.NextNumber( systemState ) );

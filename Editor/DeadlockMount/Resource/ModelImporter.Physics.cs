@@ -37,7 +37,8 @@ internal sealed partial class ModelImporter
 				continue;
 
 			var boneName = ResolveBone( part.BoneName, boneNames );
-			var body = builder.AddBody( part.Mass, GetPartSurface( physics, part ), boneName )
+			var mass = BreakablePieces.BodyMass( model.Name, part.Mass, MountedBreakable.Supports );
+			var body = builder.AddBody( mass, GetPartSurface( physics, part ), boneName )
 				.SetDamping( part.LinearDamping, part.AngularDamping )
 				.SetInertiaScale( part.InertiaScale > 0 && float.IsFinite( part.InertiaScale ) ? part.InertiaScale : 1 );
 
@@ -65,11 +66,9 @@ internal sealed partial class ModelImporter
 	/// tags (solid, playerclip, sky...), which decide what it collides with. For world collision, where
 	/// clips and camera blockers sit beside solid geometry in one body.
 	/// </summary>
-	public List<(string[] Tags, Model Model)> ImportCollisionGroups()
+	public IEnumerable<(string[] Tags, Model Model)> ImportCollisionGroups( CompiledPhysics physics )
 	{
-		var result = new List<(string[] Tags, Model Model)>();
-		if ( model.ReadPhysics() is not { Parts.Length: > 0 } physics )
-			return result;
+		if ( physics is not { Parts.Length: > 0 } ) yield break;
 
 		var attributes = physics.Parts.SelectMany( GetShapeInfos ).Select( x => x.CollisionAttributeIndex ).Distinct().Order().ToArray();
 
@@ -90,10 +89,8 @@ internal sealed partial class ModelImporter
 			}
 
 			var tags = attribute >= 0 && attribute < physics.CollisionTags.Length ? physics.CollisionTags[attribute] : [];
-			result.Add( (tags, builder.Create()) );
+			yield return (tags, builder.Create());
 		}
-
-		return result;
 	}
 
 	/// <summary>
@@ -272,7 +269,9 @@ internal sealed partial class ModelImporter
 				local = rootTransform.ToLocal( local );
 			}
 
-			builder.AddAttachment( attachment.Name, local.Position, local.Rotation, bone );
+			// Static debris has placement markers but no skeleton for the native attachment API.
+			if ( !string.IsNullOrEmpty( bone ) )
+				builder.AddAttachment( attachment.Name, local.Position, local.Rotation, bone );
 		}
 	}
 

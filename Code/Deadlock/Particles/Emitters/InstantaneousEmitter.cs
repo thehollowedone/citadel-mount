@@ -102,7 +102,9 @@ namespace Deadlock.Particles.Emitters
                 }
             }
 
-            if (initFromKilledParentParticles > 0f)
+            // The standalone winter cue substitutes one death at CP0 for the missing rocket.
+            var repeat = initFromKilledParentParticles > 0f && !particleSystemState.BurstAtAnchor;
+            if (repeat)
             {
                 remainingToEmit = ResolveEmitCount(particleSystemState);
             }
@@ -127,7 +129,12 @@ namespace Deadlock.Particles.Emitters
             for (var i = 0; i < numToEmit; i++)
             {
                 // A snapshot creation time delays the particle, which is emitted with the burst at a negative age.
-                var ageAtSpawn = elapsed - nextStartTime;
+                var ageAtSpawn = repeat ? 0f : elapsed - nextStartTime;
+                if (repeat)
+                {
+                    var deaths = particleSystemState.ParentSystem?.Data?.KilledLastPass ?? 0;
+                    particleSystemState.KilledParentIndex = (int)((long)i * deaths / numToEmit);
+                }
 
                 if (snapshotTimes != null && snapshotCursor < snapshotTimes.Length)
                 {
@@ -135,10 +142,18 @@ namespace Deadlock.Particles.Emitters
                     snapshotCursor++;
                 }
 
-                particleEmitCallback?.Invoke(ageAtSpawn);
+                particleSystemState.PendingBurstParticles = numToEmit - i - 1;
+                try
+                {
+                    particleEmitCallback?.Invoke(ageAtSpawn);
+                }
+                finally
+                {
+                    particleSystemState.PendingBurstParticles = 0;
+                }
             }
 
-            if (initFromKilledParentParticles <= 0f && remainingToEmit <= 0)
+            if (!repeat && remainingToEmit <= 0)
             {
                 IsFinished = true;
             }
@@ -164,7 +179,8 @@ namespace Deadlock.Particles.Emitters
             // Spawning from killed parents is a per-frame count rather than a one-shot burst
             if (initFromKilledParentParticles > 0f)
             {
-                return (int)((parentSystem?.Data?.KilledLastPass ?? 0) * count * initFromKilledParentParticles);
+                var deaths = particleSystemState.BurstAtAnchor ? 1 : parentSystem?.Data?.KilledLastPass ?? 0;
+                return (int)(deaths * count * initFromKilledParentParticles);
             }
 
             if (!snapshotBinding.HasControlPoint && parentSystem != null)

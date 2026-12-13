@@ -21,6 +21,11 @@ namespace Deadlock.Particles
 
         /// <summary>The state of the system running this one as a child, or null for a root system.</summary>
         public ParticleSystemState? ParentSystem { get; }
+        internal int FirstModelPoint { get; set; } = -1;
+        internal int ModelPointCount { get; set; }
+        internal bool BurstAtAnchor { get; set; }
+        internal int? DirectionControlPoint { get; set; }
+        internal int KilledParentIndex { get; set; }
 
         /// <summary>Creates the state for one system.</summary>
         /// <param name="parentSystem">The state of the system running this one as a child.</param>
@@ -66,6 +71,9 @@ namespace Deadlock.Particles
 
         /// <summary>How many particles the system has spawned over its life.</summary>
         public long ParticleCount { get; set; }
+        // A burst initializes one slot at a time. Normalized indices need the
+        // size of the completed burst without exposing unwritten slots to operators.
+        internal int PendingBurstParticles { get; set; }
         /// <summary>How long the system has been running, in seconds.</summary>
         public float Age { get; set; }
 
@@ -88,6 +96,15 @@ namespace Deadlock.Particles
         /// <summary>World-space position of the render camera, updated once per simulation step.</summary>
         public Vector3 CameraPosition { get; set; }
 
+        private Quaternion cameraRotation = Quaternion.Identity;
+
+        /// <summary>Orientation of the view that supplied CameraPosition. Children share their parent's view.</summary>
+        public Quaternion CameraRotation
+        {
+            get => ParentSystem?.CameraRotation ?? cameraRotation;
+            set => cameraRotation = value;
+        }
+
         /// <summary>The local player, or null where there is none to find.</summary>
         public IParticlePlayer? Player { get; set; }
 
@@ -103,6 +120,19 @@ namespace Deadlock.Particles
 
         /// <summary>The world geometry the system's collision and ground placement trace against.</summary>
         public IParticleCollision Collision { get; set; } = IParticleCollision.None;
+
+        /// <summary>World-space animated poses for a control point, inherited by child effects.</summary>
+        internal Func<int, int, bool, Operators.ParticleBonePose?>? BonePose
+        {
+            get => field ?? ParentSystem?.BonePose;
+            set;
+        }
+
+        internal Func<int, int, bool, System.Numerics.Vector3, Operators.ModelPoint?>? ModelPoint
+        {
+            get => field ?? ParentSystem?.ModelPoint;
+            set;
+        }
 
         private CollisionPlaneSet?[]? collisionPlaneSets;
 
@@ -378,6 +408,7 @@ namespace Deadlock.Particles
     /// </summary>
     public class ControlPoint
     {
+        internal Renderers.ParticleModelBinding? BoundModel { get; set; }
         private Vector3 position;
 
         /// <summary>

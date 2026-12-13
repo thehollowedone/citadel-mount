@@ -1,3 +1,4 @@
+using System;
 using System.Text.Json.Serialization;
 using Deadlock.Particles;
 
@@ -10,6 +11,9 @@ namespace Deadlock;
 /// </summary>
 public sealed class DeadlockParticleSystem : GameResource
 {
+	[Hide, JsonIgnore]
+	public SnowCarver Carver { get; set; }
+
 	/// <summary>
 	/// The particle system definition the simulation runs.
 	/// </summary>
@@ -21,6 +25,12 @@ public sealed class DeadlockParticleSystem : GameResource
 	/// </summary>
 	[Hide, JsonIgnore]
 	public IReadOnlyDictionary<string, ParticleSpriteSheet> SpriteSheets { get; set; } = new Dictionary<string, ParticleSpriteSheet>();
+
+	[Hide, JsonIgnore]
+	public Func<string, Model> LoadLegacyAnimatedModel { get; set; }
+
+	[Hide, JsonIgnore]
+	public Func<string, DeadlockMapAudioSource> LoadParticleSound { get; set; }
 
 	/// <summary>
 	/// A mounted particle system by the path Deadlock refers to it by, e.g. <c>particles/foo.vpcf</c>, or null when

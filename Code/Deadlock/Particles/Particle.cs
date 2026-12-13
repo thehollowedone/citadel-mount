@@ -184,6 +184,8 @@ namespace Deadlock.Particles
         public float ScratchFloat1 { get; set; } = 0f;
         /// <summary>Gets or sets the third general-purpose scratch float.</summary>
         public float ScratchFloat2 { get; set; } = 0f;
+        /// <summary>Hitbox or bone selected by a snapshot or a particle field initializer.</summary>
+        public int HitboxIndex { get; set; }
         /// <summary>
         /// Gets or sets the hitbox offset position attribute. The sequential path initializers store
         /// (path parameter, segment start control point, segment end control point) here when saving

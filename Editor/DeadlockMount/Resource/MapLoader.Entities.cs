@@ -23,14 +23,11 @@ internal sealed partial class MapLoader
 	};
 
 	/// <summary>
-	/// Every entity of the map's entity lumps, as a GameObject carrying its key values, with the s&amp;box
-	/// components for what it shows or does: models, collision, realtime lights, the sky, spawn points.
+	/// Decode in lump order. No scene, model cache or engine objects on the worker.
 	/// </summary>
-	/// <returns>The entities and the GameObjects made for them, in lump order.</returns>
-	private List<(MapEntity Entity, GameObject GameObject)> BuildEntities( CompiledWorld world )
+	private List<MapEntity> ReadEntities( DeadlockMount mount, CompiledWorld world )
 	{
-		var root = new GameObject( true, "Entities" );
-		var created = new List<(MapEntity Entity, GameObject GameObject)>();
+		var entities = new List<MapEntity>();
 		var visited = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 
 		void Load( string lumpPath )
@@ -38,18 +35,19 @@ internal sealed partial class MapLoader
 			if ( !visited.Add( lumpPath ) )
 				return;
 
-			if ( !Host.FileExists( lumpPath + "_c" ) )
+			byte[] bytes;
+			try { bytes = mount.ReadFile( lumpPath + "_c" ); }
+			catch ( System.IO.FileNotFoundException )
 			{
 				Log.Warning( $"{mapName}: entity lump '{lumpPath}' is missing." );
 				return;
 			}
 
-			var lump = new EntityLump( Host.ReadFile( lumpPath + "_c" ) );
+			var lump = new EntityLump( bytes );
 			if ( lump.LegacyEntities > 0 )
 				Log.Warning( $"{mapName}: {lump.LegacyEntities} entities in '{lump.Name}' use the old binary key value format, which isn't read." );
 
-			foreach ( var entity in lump.Entities )
-				created.Add( (entity, CreateEntity( entity, root )) );
+			entities.AddRange( lump.Entities );
 
 			foreach ( var child in lump.ChildLumps )
 				Load( child );
@@ -57,6 +55,15 @@ internal sealed partial class MapLoader
 
 		foreach ( var lump in world.EntityLumps )
 			Load( lump );
+		return entities;
+	}
+
+	private List<(MapEntity Entity, GameObject GameObject)> BuildEntities( List<MapEntity> entities )
+	{
+		var root = new GameObject( true, "Entities" );
+		var created = new List<(MapEntity Entity, GameObject GameObject)>( entities.Count );
+		foreach ( var entity in entities )
+			created.Add( (entity, CreateEntity( entity, root )) );
 
 		// Parents are found by name once every entity exists; compiled origins are already in world space.
 		var byName = created.Where( x => x.Entity.TargetName.Length > 0 ).GroupBy( x => x.Entity.TargetName, StringComparer.OrdinalIgnoreCase )
@@ -65,12 +72,56 @@ internal sealed partial class MapLoader
 		foreach ( var (entity, gameObject) in created )
 		{
 			if ( entity.GetString( "parentname" ) is { Length: > 0 } parentName && byName.TryGetValue( parentName, out var parent ) && parent != gameObject )
+			{
 				gameObject.SetParent( parent, true );
+				BindEntityAttachment( entity, gameObject, parent );
+			}
 		}
 
+		BindDealerTemplates( created, byName );
 		BindParticleControlPoints( created, byName );
+		BuildEncounters( root, created, byName );
+		BuildSnow( root, created );
+		BuildBases( created );
+		BuildFireworks( root, created, byName );
+		BuildZiplines( root, created );
+		BuildClimbRopes( root, created );
+		BuildFloatingHealth( created );
+		BuildRegeneration( created );
+		BuildPracticeRewards( created );
+		if ( mapName == "dl_hideout" )
+		{
+			BuildPracticeBall( created.FirstOrDefault( x => x.Entity.Classname == "citadel_hideout_shootable_target_spawner" ).GameObject );
+			BuildHideoutLabels( created );
+		}
+		BuildTrain( root, created, byName );
+		BuildStorms( created );
+		BuildInteractions( created, byName );
+		BuildRegions( root, created );
+		BuildStore( root, created );
+		BuildRift( root, created );
+		if ( mapName == "dl_midtown" ) BuildTunnels( created );
 
 		return created;
+	}
+
+	private void BuildClimbRopes( GameObject root, List<(MapEntity Entity, GameObject GameObject)> entities )
+	{
+		if ( mapName is not ("dl_midtown" or "dl_hideout") ) return;
+		var ropes = entities.Where( x => x.Entity.Classname == "citadel_trigger_climb_rope" && x.GameObject.Tags.Has( "ladder" ) )
+			.Select( x => x.GameObject.GetComponent<ModelCollider>( true ) ).Where( c => c is { IsTrigger: true } ).ToList();
+		if ( ropes.Count == 0 ) return;
+		var climb = root.Components.Create<DeadlockClimbRopes>();
+		climb.Volumes = ropes;
+		if ( Host.GetVData( "citadel_ability_climb_rope" ) is not { } data ) return;
+		float up = data.GetFloat( "m_flClimbSpeedUp" ), down = data.GetFloat( "m_flClimbSpeedDown" );
+		float limit = data.GetFloat( "m_flClimbSpeedDownMax" ), seconds = data.GetFloat( "m_flClimbDownAccelTime" );
+		if ( up is not (> 0 and <= 40) || down is not (> 0 and <= 40) ||
+			!(limit >= down && limit <= 40) || seconds is not (> 0 and <= 10) ) return;
+		climb.Up = up * DeadlockHeroData.UnitsPerMeter;
+		climb.Down = down * DeadlockHeroData.UnitsPerMeter;
+		climb.DownMax = limit * DeadlockHeroData.UnitsPerMeter;
+		climb.AccelerationTime = seconds;
 	}
 
 	private GameObject CreateEntity( MapEntity entity, GameObject root )
@@ -98,6 +149,30 @@ internal sealed partial class MapLoader
 
 		switch ( entity.Classname.ToLowerInvariant() )
 		{
+			case "citadel_hero_release_vote_terminal":
+			case "citadel_pregame_hero_draft_button":
+				// Neither practice nor a lane match runs the pregame draft or release vote.
+				// Keep the entity metadata without spawning the model, idle loop or hull.
+				return gameObject;
+			case "point_camera":
+			case "point_camera_vertical_fov":
+				var vertical = entity.Classname.Equals( "point_camera_vertical_fov", StringComparison.OrdinalIgnoreCase );
+				var fov = entity.GetFloat( vertical ? "VerticalFOV" : "FOV", 90 );
+				var near = entity.GetFloat( "ZNear", 4 );
+				var far = entity.GetFloat( "ZFar", 10000 );
+				var aspect = entity.GetFloat( "aspectRatio", 1 );
+				if ( fov is > 0 and < 180 && near > 0 && far > near && float.IsFinite( far ) &&
+					aspect > 0 && float.IsFinite( aspect ) )
+				{
+					var view = gameObject.Components.Create<DeadlockPointCamera>();
+					view.Vertical = vertical;
+					view.FieldOfView = fov;
+					view.Near = near;
+					view.Far = far;
+					view.Aspect = entity.GetBool( "UseScreenAspectRatio" ) ? 0 : aspect;
+				}
+				break;
+
 			case "env_sky":
 				AddSky( entity, gameObject );
 				break;
@@ -155,15 +230,25 @@ internal sealed partial class MapLoader
 	/// <summary>
 	/// The entity's model: its "model" key, or for VData subclassed entities (breakable props) the subclass's.
 	/// </summary>
-	private (string Path, float Scale) GetEntityModel( MapEntity entity )
+	private (string Path, float Scale) GetEntityModel( MapEntity entity ) => GetEntityModel( entity, Host );
+
+	private static (string Path, float Scale) GetEntityModel( MapEntity entity, DeadlockMount mount )
 	{
 		if ( entity.GetString( "model" ) is { Length: > 0 } model )
 			return (model, 1);
 
-		if ( Host.GetVData( entity.GetString( "subclass_name" ) ) is { } subclass && subclass.GetString( "m_hModel" ) is { Length: > 0 } subclassModel )
+		var key = entity.Classname == "citadel_hideout_clock" ? entity.Classname : entity.GetString( "subclass_name" );
+		if ( mount.GetVData( key ) is { } subclass && subclass.GetString( "m_hModel" ) is { Length: > 0 } subclassModel )
 			return (subclassModel, subclass.GetFloat( "m_flModelScale", 1 ));
 
 		return (null, 1);
+	}
+
+	private (string Path, float Scale) EntityModel( MapEntity entity, DeadlockMount mount )
+	{
+		// The court owns one moving ball. Its template copies have relative coordinates.
+		if ( (mapName == "dl_midtown" && IsCourtBall( entity )) || IsPreMatchBlocker( entity ) ) return (null, 1);
+		return GetEntityModel( entity, mount );
 	}
 
 	/// <summary>
@@ -172,11 +257,11 @@ internal sealed partial class MapLoader
 	/// </summary>
 	private void AddEntityModel( MapEntity entity, GameObject gameObject )
 	{
-		var (path, scale) = GetEntityModel( entity );
-		if ( path is null || IsPreMatchBlocker( entity ) )
+		var (path, scale) = EntityModel( entity, Host );
+		if ( path is null )
 			return;
 
-		if ( LoadModel( path ) is not { } model )
+		if ( LoadEntityModel( entity, path, Host ) is not { } model )
 		{
 			Log.Warning( $"{mapName}: {entity.Classname} '{entity.TargetName}' model '{path}' is missing." );
 			return;
@@ -188,6 +273,24 @@ internal sealed partial class MapLoader
 		var classname = entity.Classname;
 		var tint = ReadRenderColor( entity );
 		var skin = entity.GetString( "skin" ) is { Length: > 0 } s ? s : null;
+
+		if ( classname is "citadel_breakable_prop" or "citadel_breakable_prop_hideout"
+			&& MountedBreakable.Supports( path ) && model.Physics is { Parts.Count: > 0 } )
+		{
+			// Only explicit overrides respawn. A persistent anchor keeps the entity's name and connections.
+			var target = gameObject;
+			var delay = entity.GetFloat( "respawn_time_override", -1 );
+			if ( delay is >= 1 and <= 600 )
+			{
+				gameObject.Components.Create<DeadlockBreakableRespawn>().Delay = delay;
+				target = new GameObject( true, "Breakable" );
+				target.SetParent( gameObject, false );
+			}
+			DeadlockBreakableRespawn.AddStaticProp( target, model, tint, skin );
+			if ( target.GetComponent<ModelRenderer>() is { } renderer )
+				ApplyEntityRandom( renderer );
+			return;
+		}
 
 		if ( classname.StartsWith( "prop_physics", StringComparison.OrdinalIgnoreCase ) )
 		{
@@ -212,6 +315,22 @@ internal sealed partial class MapLoader
 				: gameObject.Components.Create<ModelRenderer>();
 
 			renderer.Model = model;
+			if ( classname == "citadel_hideout_clock" && renderer is SkinnedModelRenderer hands && Host.GetVData( classname ) is { } data )
+			{
+				hands.UseAnimGraph = false;
+				var animator = gameObject.Components.Create<DeadlockAnimator>();
+				animator.Renderer = hands;
+				animator.UpdateAutomatically = false;
+				var clock = gameObject.Components.Create<DeadlockHideoutClock>();
+				clock.Animator = animator;
+				clock.StartChime = FindParticleSound( Host, data.GetString( "m_strStartHourSound", "" ) );
+				clock.HourChime = FindParticleSound( Host, data.GetString( "m_strHourSound", "" ) );
+				clock.MinuteChime = FindParticleSound( Host, data.GetString( "m_strMinuteSound", "" ) );
+				clock.Interval = Math.Clamp( data.GetFloat( "m_flHourChimeInterval", 2.3f ), 0.1f, 10 );
+				clock.HourGlow = data.GetString( "m_HourParticle" );
+				clock.MinuteGlow = data.GetString( "m_MinuteParticle" );
+			}
+			ApplyEntitySequence( entity, renderer );
 			renderer.Tint = tint;
 
 			if ( skin is not null )
@@ -222,6 +341,19 @@ internal sealed partial class MapLoader
 
 			ApplyEntityRandom( renderer );
 			AddPassComponents( gameObject, model );
+		}
+
+		if ( classname == "func_rotating" && (entity.GetInt( "spawnflags" ) & 1) != 0 )
+		{
+			var speed = entity.GetFloat( "maxspeed" );
+			if ( float.IsFinite( speed ) && speed > 0 )
+			{
+				var flags = entity.GetInt( "spawnflags" );
+				var rotor = gameObject.Components.Create<DeadlockRotor>();
+				rotor.DegreesPerSecond = Math.Min( speed, 720 ) * ((flags & 2) != 0 ? -1 : 1);
+				rotor.Axis = (flags & 4) != 0 ? Vector3.Forward : (flags & 8) != 0 ? Vector3.Left : Vector3.Up;
+			}
+			if ( !entity.GetBool( "solidbsp", true ) || (entity.GetInt( "spawnflags" ) & 64) != 0 ) return;
 		}
 
 		if ( model.Physics is not { Parts.Count: > 0 } )
@@ -254,8 +386,11 @@ internal sealed partial class MapLoader
 
 		var collider = gameObject.Components.Create<ModelCollider>();
 		collider.Model = model;
-		collider.Static = true;
+		collider.Static = !gameObject.GetComponent<DeadlockRotor>().IsValid();
 		collider.IsTrigger = trigger;
+		// Stock Sandbox's MoveModeLadder looks for this tag on climb volumes.
+		if ( trigger && classname == "citadel_trigger_climb_rope" && !entity.GetBool( "StartDisabled" ) )
+			gameObject.Tags.Add( "ladder" );
 	}
 
 	/// <summary>
@@ -354,6 +489,8 @@ internal sealed partial class MapLoader
 			_ => entity.GetFloat( "innerconeangle", entity.GetFloat( "inner_angle" ) ),
 		};
 
+		// Deadlock's shaders already receive the original light through the map's light rows.
+		gameObject.Tags.Add( DeadlockParticleLights.MapLightTag );
 		Light light;
 
 		// An omni2 with a cone narrower than a full sphere lights only in front of it, like a spot light.
@@ -417,7 +554,14 @@ internal sealed partial class MapLoader
 		if ( entity.GetInt( "fog" ) != 0 )
 		{
 			light.FogMode = entity.GetInt( "fogshadows", -1 ) == 0 ? Light.FogInfluence.WithoutShadows : Light.FogInfluence.Enabled;
-			light.FogStrength = entity.GetFloat( "fogstrength", 1 );
+			// Source 2 light2 stores stops relative to the light. SceneLight takes a linear multiplier.
+			if ( entity.Classname is "light_barn" or "light_rect" or "light_omni2" )
+			{
+				var strength = MathF.Pow( 2f, entity.GetFloat( "fogstrength", 0 ) ) * entity.GetFloat( "fogscale", 1 );
+				light.FogStrength = float.IsFinite( strength ) ? MathF.Max( 0, strength ) : 1;
+			}
+			else
+				light.FogStrength = entity.GetFloat( "fogstrength", 1 );
 		}
 		else
 		{

@@ -16,6 +16,7 @@ internal sealed partial class Zstd
 	private const int MaxBlockSize = 128 * 1024;
 
 	private byte[] _output;
+	private readonly int _outputLimit;
 	private int _length;
 	private int _frameStart;
 
@@ -26,9 +27,10 @@ internal sealed partial class Zstd
 	private FseTable _matchLengths;
 	private readonly uint[] _repeatOffsets = new uint[3];
 
-	private Zstd( int sizeHint )
+	private Zstd( int sizeHint, int outputLimit )
 	{
-		_output = new byte[Math.Max( sizeHint, 256 )];
+		_outputLimit = outputLimit;
+		_output = new byte[Math.Min( Math.Max( sizeHint, 256 ), outputLimit )];
 	}
 
 	/// <summary>
@@ -37,7 +39,7 @@ internal sealed partial class Zstd
 	/// <param name="sizeHint">Expected decompressed size, used for the initial allocation.</param>
 	public static byte[] Decompress( ReadOnlySpan<byte> input, int sizeHint = 0 )
 	{
-		var decoder = new Zstd( sizeHint );
+		var decoder = new Zstd( sizeHint, Array.MaxLength );
 		decoder.DecodeFrames( input );
 
 		return decoder._length == decoder._output.Length ? decoder._output : decoder._output.AsSpan( 0, decoder._length ).ToArray();
@@ -48,7 +50,7 @@ internal sealed partial class Zstd
 	/// </summary>
 	public static void Decompress( ReadOnlySpan<byte> input, Span<byte> output )
 	{
-		var decoder = new Zstd( output.Length );
+		var decoder = new Zstd( output.Length, output.Length );
 		decoder.DecodeFrames( input );
 
 		if ( decoder._length != output.Length )
@@ -71,7 +73,13 @@ internal sealed partial class Zstd
 
 			if ( (magic & SkippableMagicMask) == SkippableMagic )
 			{
-				position += 4 + (int)BinaryPrimitives.ReadUInt32LittleEndian( input[position..] );
+				if ( input.Length - position < 4 )
+					throw new InvalidDataException( "Zstd skippable frame header is truncated." );
+				var size = BinaryPrimitives.ReadUInt32LittleEndian( input[position..] );
+				position += 4;
+				if ( size > input.Length - position )
+					throw new InvalidDataException( "Zstd skippable frame is truncated." );
+				position += (int)size;
 				continue;
 			}
 
@@ -116,7 +124,9 @@ internal sealed partial class Zstd
 
 		position += contentSizeBytes;
 
-		if ( contentSizeBytes > 0 && contentSize < int.MaxValue )
+		if ( contentSize > (ulong)(_outputLimit - _length) )
+			throw new InvalidDataException( "Zstd frame exceeds the output limit." );
+		if ( contentSizeBytes > 0 )
 			EnsureCapacity( (int)contentSize );
 
 		_frameStart = _length;
@@ -426,9 +436,11 @@ internal sealed partial class Zstd
 
 	private void EnsureCapacity( int extra )
 	{
+		if ( extra < 0 || extra > _outputLimit - _length )
+			throw new InvalidDataException( "Zstd decompression exceeded the output limit." );
 		var needed = _length + extra;
 		if ( needed > _output.Length )
-			Array.Resize( ref _output, Math.Max( needed, _output.Length * 2 ) );
+			Array.Resize( ref _output, (int)Math.Min( _outputLimit, Math.Max( needed, _output.Length * 2L ) ) );
 	}
 
 	private static ulong ReadLittleEndian( ReadOnlySpan<byte> bytes )

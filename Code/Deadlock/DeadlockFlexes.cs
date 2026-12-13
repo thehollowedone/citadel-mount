@@ -7,7 +7,7 @@ namespace Deadlock;
 /// like the game does. Set controller values in the inspector or with <see cref="Set"/>.
 /// </summary>
 [Title( "Deadlock Flexes" ), Category( "Deadlock" ), Icon( "face" )]
-public sealed class DeadlockFlexes : Component, Component.ExecuteInEditor
+public sealed partial class DeadlockFlexes : Component, Component.ExecuteInEditor
 {
 	/// <summary>
 	/// The renderer whose morphs are driven. Uses the one on this object when unset.

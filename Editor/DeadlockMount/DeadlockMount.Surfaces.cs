@@ -35,7 +35,7 @@ public sealed partial class DeadlockMount
 	private void ClearSurfaces()
 	{
 		_surfaceProperties = null;
-		_surfaces.Clear();
+		lock ( _surfaces ) _surfaces.Clear();
 	}
 
 	/// <summary>

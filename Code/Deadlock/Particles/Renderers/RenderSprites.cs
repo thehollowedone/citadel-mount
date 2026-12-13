@@ -18,6 +18,7 @@ internal sealed class RenderSprites : ParticleFunctionRenderer
 	private const string DefaultTextureName = "materials/particle/base_sprite.vtex";
 
 	private readonly ParticleTextureLayer[] layers;
+	private readonly bool missingMask;
 
 	private readonly float animationRate = 0.1f;
 	private readonly ParticleAnimationType animationType = ParticleAnimationType.ANIMATION_TYPE_FIXED_RATE;
@@ -30,6 +31,7 @@ internal sealed class RenderSprites : ParticleFunctionRenderer
 	/// The signed distance field alpha treatment, which drives soft edges and outlines.
 	/// </summary>
 	private readonly bool distanceAlpha;
+	private readonly ParticleField? alpha2;
 	private readonly bool softEdges;
 	private readonly float edgeSoftnessStart = 0.6f;
 	private readonly float edgeSoftnessEnd = 0.5f;
@@ -50,10 +52,25 @@ internal sealed class RenderSprites : ParticleFunctionRenderer
 
 	private ulong[] drawOrder = [];
 
-	public RenderSprites( ParticleDefinitionParser parse, DeadlockParticleSystem resource ) : base( parse )
+	// The hearth emits its own 900-lumen child light inside the flame cards. Sampling
+	// that light again at each card's origin clips the authored additive ramp. Keep
+	// the lamp on the room and logs, and respect any explicit diffuse input.
+	private static float DefaultDiffuse( ParticleDefinitionParser parse, DeadlockParticleSystem resource )
+	{
+		if ( !parse.Data.ContainsKey( "m_flSelfIllumAmount" ) ||
+			parse.Enum( "m_nOutputBlendMode", ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_ALPHA ) != ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_ADD )
+			return 1f;
+
+		var name = resource?.Definition?.Name;
+		return name?.EndsWith( "/hideout_fireplace_fire.vpcf", StringComparison.OrdinalIgnoreCase ) == true ||
+			name?.EndsWith( "/hideout_fireplace_fire_noshadows.vpcf", StringComparison.OrdinalIgnoreCase ) == true ? 0f : 1f;
+	}
+
+	public RenderSprites( ParticleDefinitionParser parse, DeadlockParticleSystem resource ) : base( parse, DefaultDiffuse( parse, resource ) )
 	{
 		blendMode = parse.Enum( "m_nOutputBlendMode", blendMode );
 		layers = ParticleTextureLayer.Build( parse, resource, DefaultTextureName );
+		missingMask = layers[0].Texture == Texture.White;
 
 		animateInFps = parse.Boolean( "m_bAnimateInFPS", animateInFps );
 		orientationType = parse.Enum( "m_nOrientationType", orientationType );
@@ -63,6 +80,10 @@ internal sealed class RenderSprites : ParticleFunctionRenderer
 		startFadeSize = parse.NumberProvider( "m_flStartFadeSize", startFadeSize );
 		endFadeSize = parse.NumberProvider( "m_flEndFadeSize", endFadeSize );
 		distanceAlpha = parse.Boolean( "m_bDistanceAlpha", distanceAlpha );
+		var secondary = parse.ParticleField( "m_nAlpha2Field", ParticleField.NoneDisabled );
+		if ( secondary is ParticleField.AlphaAlternate or ParticleField.ScratchFloat or ParticleField.ScratchFloat1 or
+			ParticleField.ScratchFloat2 or ParticleField.GlowAlpha )
+			alpha2 = secondary;
 		softEdges = parse.Boolean( "m_bSoftEdges", softEdges );
 		edgeSoftnessStart = parse.Float( "m_flEdgeSoftnessStart", edgeSoftnessStart );
 		edgeSoftnessEnd = parse.Float( "m_flEdgeSoftnessEnd", edgeSoftnessEnd );
@@ -213,7 +234,9 @@ internal sealed class RenderSprites : ParticleFunctionRenderer
 
 	public override void Draw( ParticleCollection particles, ParticleSystemState systemState, in ParticleView view )
 	{
-		if ( particles.Count == 0 )
+		// An unresolved primary sprite has no coverage mask. The white texture
+		// fallback is suitable for multiplication layers, never for a visible card.
+		if ( particles.Count == 0 || missingMask )
 			return;
 
 		var minSizeSlope = minSize.NextNumber( systemState );
@@ -288,6 +311,8 @@ internal sealed class RenderSprites : ParticleFunctionRenderer
 				radiusScale = MathF.Min( MathF.Max( radius, minSizeSlope * cameraDistance ), maxSizeSlope * cameraDistance ) / particle.Radius;
 
 			var alpha = particle.Alpha * AlphaScale.NextNumber( ref particle, systemState ) * colorFade * alphaFade;
+			if ( alpha2 is { } channel )
+				alpha *= Math.Clamp( particle.GetScalar( channel ), 0f, 1f );
 			var halfWidth = particle.Radius * radiusScale;
 
 			if ( halfWidth <= 0f || alpha < 1f / 255f )

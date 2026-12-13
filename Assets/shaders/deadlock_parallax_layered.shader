@@ -13,7 +13,7 @@ HEADER
 
 FEATURES
 {
-	#include "common/features.hlsl"
+	#include "sbox/common_features.slangh"
 	Feature( F_BLOOM_LAYER, 0..1, "Deadlock" );
 }
 
@@ -29,7 +29,7 @@ COMMON
 	#define CUSTOM_MATERIAL_INPUTS
 	#define S_UV2 1
 	StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
-	#include "common/shared.hlsl"
+	#include "sbox/shared.slangh"
 }
 
 struct VertexInput
@@ -39,7 +39,7 @@ struct VertexInput
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vPaint : TEXCOORD5;
 };
 
@@ -71,8 +71,8 @@ PS
 
 	// sbox_pixel supplies culling; suppress the duplicate declaration in vr_common_ps_code.
 	#define CULL_MODE_ALREADY_SET
-	#include "common/pixel.hlsl"
-	#include "common/classes/Light.hlsl"
+	#include "sbox/pixel.slangh"
+	#include "sbox/classes/light.slangh"
 	#include "deadlock_lighting.hlsl"
 
 	#if S_BLOOM_LAYER
@@ -278,6 +278,7 @@ PS
 			if ( !DeadlockLightingEnabled() )
 				return ShadingModelStandard::Shade( m );
 
+			Decals::Apply( m.WorldPosition, m );
 			if ( DepthNormals::WantsDepthNormals() )
 				return DepthNormals::Output( m.Normal, m.Roughness, m.Opacity );
 

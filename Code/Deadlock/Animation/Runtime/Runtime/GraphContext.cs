@@ -176,6 +176,26 @@ namespace Deadlock.Animation
         private string GetNodePath(short nodeIdx)
             => nodeIdx >= 0 && nodeIdx < graphDefinition.NodePaths.Length ? graphDefinition.NodePaths[nodeIdx] : $"#{nodeIdx}";
 
+        internal bool HasClipInBranch(string path)
+            => Nodes.Any(node => node is ClipNode { IsValid: true } && GetNodePath(node.NodeIdx).StartsWith(path, StringComparison.Ordinal));
+
+        // A mounted actor may start in a specific state before the first tick. Keep the selection
+        // local to this instance and let the graph's explicit entry conditions take precedence.
+        internal bool TrySetInitialState(string path)
+        {
+            if (RootNode is not StateMachineNode { IsInitialized: false } machine)
+                return false;
+
+            for (short i = 0; i < machine.States.Length; i++)
+            {
+                if (GetNodePath(machine.States[i].StateNode.NodeIdx) != path)
+                    continue;
+                machine.InitialStateIndex = i;
+                return true;
+            }
+            return false;
+        }
+
         /// <summary>The control or virtual parameter node with the given name, if the graph has one.</summary>
         internal ValueNode? GetParameterNode(string name)
             => parameterLookup.TryGetValue(name, out var nodeIdx) ? (ValueNode)Nodes[nodeIdx] : null;

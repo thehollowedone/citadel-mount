@@ -23,10 +23,11 @@ internal sealed partial class MapLoader
 			return;
 		}
 
-		var effect = gameObject.Components.Create<DeadlockParticleEffect>();
+		var effect = gameObject.Components.Create<DeadlockParticleEffect>( false );
 		effect.Particle = particle;
 		effect.StartActive = entity.GetBool( "start_active", true );
 		effect.ControlPointValues = ReadControlPointValues( entity );
+		effect.Enabled = true;
 	}
 
 	/// <summary>

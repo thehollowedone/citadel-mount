@@ -84,6 +84,7 @@ namespace Deadlock.Particles.Initializers
             }
 
             ref var parent = ref parentParticles[index];
+            particle.ParentParticleId = parent.ParticleId;
 
             if (fieldOutput.FieldType() == "vector")
             {

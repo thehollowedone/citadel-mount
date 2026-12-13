@@ -9,7 +9,7 @@ namespace Deadlock;
 /// the Deadlock shaders ignore s&amp;box's lights, so they read these from a buffer of their own
 /// (<c>deadlock_lighting.hlsl</c>); everything s&amp;box lights gets them as s&amp;box lights.
 /// </summary>
-public sealed class DeadlockParticleLights : GameObjectSystem<DeadlockParticleLights>
+public sealed partial class DeadlockParticleLights : GameObjectSystem<DeadlockParticleLights>
 {
 	/// <summary>
 	/// The most particle lights lit at once; past it, the nearest to the camera.
@@ -61,7 +61,8 @@ public sealed class DeadlockParticleLights : GameObjectSystem<DeadlockParticleLi
 			return;
 
 		// The map's lighting works in the map's space, which moves with its Deadlock Map Lighting.
-		var map = Scene.GetAllComponents<DeadlockMapLighting>().FirstOrDefault( x => x.Active )?.WorldTransform ?? global::Transform.Zero;
+		var lighting = Scene.GetAllComponents<DeadlockMapLighting>().FirstOrDefault( x => x.Active );
+		var map = lighting?.WorldTransform ?? global::Transform.Zero;
 		var inverseRotation = map.Rotation.Inverse;
 		var scale = map.UniformScale != 0f ? 1f / map.UniformScale : 1f;
 
@@ -85,6 +86,19 @@ public sealed class DeadlockParticleLights : GameObjectSystem<DeadlockParticleLi
 			} );
 		}
 
+		// Only the GPU needs these. UpdateSceneLights still uses the particle count.
+		if ( lighting.IsValid() && map.UniformScale > 0f && float.IsFinite( scale ) )
+		{
+			CollectFlashes( map, scale );
+			CollectSandboxLights( map, scale );
+		}
+		else if ( _flashStarts.Count > 0 )
+		{
+			_flashStarts.Clear();
+			_seenFlashes.Clear();
+		}
+		count = _gpu.Count;
+
 		var index = _nextBuffer;
 		_nextBuffer = (_nextBuffer + 1) % BufferCount;
 
@@ -92,7 +106,10 @@ public sealed class DeadlockParticleLights : GameObjectSystem<DeadlockParticleLi
 		if ( buffer is null || buffer.ElementCount < Math.Max( count, 1 ) )
 		{
 			buffer?.Dispose();
-			buffer = _buffers[index] = new GpuBuffer<DeadlockParticleLightGpu>( Math.Max( count, 16 ), debugName: "DeadlockParticleLights" );
+			// Avoid recreating all three buffers for every extra light in a rising burst.
+			var capacity = 16;
+			while ( capacity < count ) capacity *= 2;
+			buffer = _buffers[index] = new GpuBuffer<DeadlockParticleLightGpu>( capacity, debugName: "DeadlockParticleLights" );
 		}
 
 		if ( count > 0 )

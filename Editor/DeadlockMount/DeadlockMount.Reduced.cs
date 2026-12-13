@@ -36,14 +36,15 @@ public sealed partial class DeadlockMount
 		if ( _reducedTextures.TryGetValue( key, out var cached ) )
 			return cached;
 
-		var skip = MipsToSkip( ReadTextureHeader( path ), level );
+		var header = ReadTextureHeader( path );
+		var skip = MipsToSkip( header, level );
 		Texture texture;
 
 		try
 		{
 			texture = skip == 0
 				? LoadTexture( path )
-				: TextureLoader.Create( new CompiledTexture( ReadFile( path + "_c" ) ), ReducedName( path, skip ), skip );
+				: TextureLoader.Create( new CompiledTexture( ReadFile( path + "_c", header.MipPrefixLength( skip ) ) ), ReducedName( path, skip ), skip );
 		}
 		catch ( Exception e ) when ( e is InvalidDataException or NotSupportedException )
 		{

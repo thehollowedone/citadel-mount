@@ -74,7 +74,9 @@ namespace Deadlock.Particles.Operators
                 // The offset's components map pitch, yaw, roll = Y, Z, X on this path
                 var offset = EntityTransformHelper.EulerAnglesToQuaternion(
                     new Vector3(rotationOffset.Y, rotationOffset.Z, rotationOffset.X));
-                var final = offset * baseRotation;
+                // System.Numerics applies the right quaternion first. Rotate the model's
+                // local axes before putting them in the control point's moving frame.
+                var final = Quaternion.Normalize(baseRotation * offset);
 
                 anglesRadians = Vector3.DegreesToRadians(EntityTransformHelper.ToEulerAngles(final));
                 forward = Vector3.Transform(Vector3.UnitX, final);

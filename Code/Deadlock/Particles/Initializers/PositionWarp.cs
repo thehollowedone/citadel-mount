@@ -29,8 +29,14 @@ namespace Deadlock.Particles.Initializers
         /// <summary>How many particles the ramp has been driven over, when it runs on a count.</summary>
         private int warpCount;
 
-        public PositionWarp(ParticleDefinitionParser parse) : base(parse)
+        private readonly INumberProvider? inputValue;
+
+        public PositionWarp(ParticleDefinitionParser parse, bool scalar = false) : base(parse)
         {
+            if (scalar)
+            {
+                inputValue = parse.NumberProvider("m_InputValue", new LiteralNumberProvider(0));
+            }
             warpMin = parse.VectorProvider("m_vecWarpMin", warpMin);
             warpMax = parse.VectorProvider("m_vecWarpMax", warpMax);
             controlPointNumber = parse.Int32("m_nControlPointNumber", controlPointNumber);
@@ -69,7 +75,12 @@ namespace Deadlock.Particles.Initializers
 
             Vector3 warp;
 
-            if (warpTime == 0f)
+            if (inputValue != null)
+            {
+                var fraction = inputValue.NextNumber(ref particle, particleSystemState);
+                warp = Vector3.Lerp(rampStart, rampEnd, float.IsFinite(fraction) ? fraction : 0f);
+            }
+            else if (warpTime == 0f)
             {
                 warp = particleSystemState.Random.NextBetweenPerComponent(rampStart, rampEnd);
             }

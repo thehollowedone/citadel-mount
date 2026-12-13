@@ -18,7 +18,7 @@ MODES
 
 COMMON
 {
-	#include "postprocess/shared.hlsl"
+	#include "sbox/post/shared.slangh"
 }
 
 struct VertexInput
@@ -50,7 +50,7 @@ VS
 
 PS
 {
-	#include "postprocess/common.hlsl"
+	#include "sbox/post/common.slangh"
 
 	// 0: the source, a quarter of the screen; 1: a level half the size of the one above; 2, 3: the blur across,
 	// then down; 4: a level plus the levels below it.
@@ -69,15 +69,28 @@ PS
 	// The threshold as (luminance * exposure) * x + y, saturated; the camera's exposure; the largest bloom strength.
 	float2 g_vThreshold < Attribute( "BloomThreshold" ); Default2( 1.001, -1.001 ); >;
 	float g_flBloomExposure < Attribute( "BloomExposure" ); Default( 1 ); >;
+	float g_flDeadlockAdaptiveExposure < Attribute( "DeadlockAdaptiveExposure" ); Default( 0 ); >;
 	float g_flBloomScale < Attribute( "BloomScale" ); Default( 1 ); >;
 
 	// The combine: the levels below come in at one weight, this level at another.
 	float g_flBelowWeight < Attribute( "BloomBelowWeight" ); Default( 1 ); >;
 	float g_flLevelWeight < Attribute( "BloomLevelWeight" ); Default( 1 ); >;
+	float g_flTentRadius < Attribute( "DeadlockBloomTentRadius" ); Default( 0 ); >;
 
 	float3 Fetch( Texture2D source, float2 uv )
 	{
 		return source.SampleLevel( g_sBilinearClamp, uv, 0 ).rgb;
+	}
+
+	// The effects texture is shared with Sandbox. Roll off the brightest samples
+	// before the wide blur so a single HDR beam cannot wash out an entire room.
+	// Scale RGB together to preserve the hue of neon and coloured particles.
+	float3 LimitBloom( float3 color )
+	{
+		float peak = max( color.r, max( color.g, color.b ) );
+		float excess = max( peak - 2.0, 0.0 );
+		float limited = 2.0 + 10.0 * (excess / (10.0 + excess));
+		return color * min( 1.0, limited / max( peak, 0.0001 ) );
 	}
 
 	// One of the source's taps, weighted by how far its luminance passes the threshold.
@@ -85,7 +98,8 @@ PS
 	{
 		float3 color = clamp( Fetch( g_tSource, uv ), 0.0, 65504.0 );
 		float luminance = dot( color, float3( 0.3, 0.59, 0.11 ) );
-		return color * saturate( luminance * g_flBloomExposure * g_vThreshold.x + g_vThreshold.y );
+		float exposure = g_flBloomExposure * (g_flDeadlockAdaptiveExposure > 0.5 && g_flToneMapScalarLinear > 0 ? g_flToneMapScalarLinear : 1);
+		return LimitBloom( color ) * saturate( luminance * exposure * g_vThreshold.x + g_vThreshold.y );
 	}
 
 	float4 MainPs( PixelInput i ) : SV_Target0
@@ -100,7 +114,8 @@ PS
 			float3 color = ( Threshold( uv + texel * float2( -1, -1 ) ) + Threshold( uv + texel * float2( -1, 1 ) )
 				+ Threshold( uv + texel * float2( 1, -1 ) ) + Threshold( uv + texel * float2( 1, 1 ) ) ) * 0.25;
 
-			color += g_tEffects.SampleLevel( g_sBilinearClamp, i.vTexCoord, 0 ).rgb * g_flEffectsRange;
+			float3 effects = g_tEffects.SampleLevel( g_sBilinearClamp, i.vTexCoord, 0 ).rgb;
+			color += LimitBloom( saturate( effects ) * g_flEffectsRange );
 			return float4( color * g_flBloomScale, 1 );
 		#elif D_PASS == 1
 			// One bilinear tap, a 2x2 average.
@@ -117,9 +132,18 @@ PS
 
 			return float4( color, 1 );
 		#else
-			// The levels below, upsampled with a tent of four bilinear taps, plus this level.
-			float4 corners = float4( ( pixel - 1.0 ) * g_vTargetInvSize, ( pixel + 1.0 ) * g_vTargetInvSize );
+			// r_bloom_tent_filter_radius uses mip texels. Zero selects a fixed box.
+			float2 uv = i.vTexCoord;
+			float2 stepUV = g_flTentRadius > 0 ? g_flTentRadius * g_vSourceInvSize : g_vTargetInvSize;
+			float4 corners = float4( uv - stepUV, uv + stepUV );
 			float3 below = ( Fetch( g_tSource, corners.xy ) + Fetch( g_tSource, corners.xw ) + Fetch( g_tSource, corners.zw ) + Fetch( g_tSource, corners.zy ) ) * 0.25;
+			if ( g_flTentRadius > 0 )
+			{
+				// Separable [1 2 1] weights, normalized to preserve a flat field.
+				float3 edges = Fetch( g_tSource, uv + float2( stepUV.x, 0 ) ) + Fetch( g_tSource, uv - float2( stepUV.x, 0 ) )
+					+ Fetch( g_tSource, uv + float2( 0, stepUV.y ) ) + Fetch( g_tSource, uv - float2( 0, stepUV.y ) );
+				below = ( below + 0.5 * edges + Fetch( g_tSource, uv ) ) * 0.25;
+			}
 
 			return float4( below * g_flBelowWeight + Fetch( g_tLevel, i.vTexCoord ) * g_flLevelWeight, 1 );
 		#endif

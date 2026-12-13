@@ -45,23 +45,22 @@ internal sealed class ResourceFile
 		Version = BinaryPrimitives.ReadUInt16LittleEndian( header[6..] );
 
 		// The block table offset is relative to its own field.
-		var position = 8 + (int)BinaryPrimitives.ReadUInt32LittleEndian( header[8..] );
-		var blockCount = (int)BinaryPrimitives.ReadUInt32LittleEndian( header[12..] );
-		var blocks = new ResourceBlock[blockCount];
+		var tableOffset = 8L + BinaryPrimitives.ReadUInt32LittleEndian( header[8..] );
+		var count = BinaryPrimitives.ReadUInt32LittleEndian( header[12..] );
+		if ( tableOffset + 12L * count > data.Length )
+			throw new InvalidDataException( "Resource block table is truncated." );
+		var position = (int)tableOffset;
+		var blocks = new ResourceBlock[(int)count];
 
-		for ( var i = 0; i < blockCount; i++ )
+		for ( var i = 0; i < blocks.Length; i++ )
 		{
-			if ( position + 12 > data.Length )
-				throw new InvalidDataException( "Resource block table is truncated." );
-
 			var type = Encoding.ASCII.GetString( data, position, 4 );
-			var offset = position + 4 + (int)BinaryPrimitives.ReadUInt32LittleEndian( header[(position + 4)..] );
-			var size = (int)BinaryPrimitives.ReadUInt32LittleEndian( header[(position + 8)..] );
+			var offset = position + 4L + BinaryPrimitives.ReadUInt32LittleEndian( header[(position + 4)..] );
+			var size = BinaryPrimitives.ReadUInt32LittleEndian( header[(position + 8)..] );
 
-			if ( size > 0 && (offset < 0 || (long)offset + size > data.Length) )
+			if ( size > 0 && offset + size > data.Length )
 				throw new InvalidDataException( $"Resource block {type} extends past the end of the file." );
-
-			blocks[i] = new ResourceBlock( type, offset, size );
+			blocks[i] = new ResourceBlock( type, (int)Math.Min( offset, data.Length ), (int)size );
 			position += 12;
 		}
 

@@ -1,0 +1,174 @@
+var mount = await Sandbox.Mounting.Directory.Mount( "deadlock" );
+if ( mount?.IsMounted != true ) return new { Ready = false };
+var scene = new Scene();
+try
+{
+    using var scope = scene.Push();
+    var observer = new GameObject( true, "Bell observer" );
+    observer.Components.Create<CameraComponent>();
+    observer.Components.Create<AudioListener>();
+    var map = new GameObject( true, "Bell check" ).Components.Create<Deadlock.DeadlockMap>();
+    map.MapName = "dl_midtown";
+    map.SpawnHero = "";
+    map.LoadMap();
+    void Tick() { for ( int i = 0; i < 6; ++i ) scene.GameTick( 1f / 60 ); }
+    var bell = scene.GetAllComponents<Deadlock.DeadlockTowerBell>().SingleOrDefault();
+    if ( !bell.IsValid() ) return new { Ready = false, error = "No tower bell" };
+    observer.WorldPosition = bell.WorldPosition + Vector3.Right * 100;
+    Tick();
+    int props = bell.Breakables.Length, vaults = bell.Vaults.Length;
+    if ( props != 6 || vaults != 3 ) return new { Ready = false, props, vaults };
+    var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+    SoundHandle Voice() => (SoundHandle)bell.GetType().GetField( "voice", flags ).GetValue( bell );
+    var delay = bell.GetType().GetField( "remaining", flags );
+    var hit = new DamageInfo { Attacker = map.GameObject, Damage = 2 };
+    bool silent = !bell.Playing;
+    ((Component.IDamageable)bell.Breakables[0]).OnDamage( hit );
+    Tick();
+    var first = Voice();
+    bool broken = bell.Playing && first.Position.Distance( bell.WorldPosition ) < 0.1f;
+    bool swung = bell.Renderer.IsValid() && bell.Renderer.Sequence.Name == "chinatown_bell_large_01_swing" &&
+        !bell.Renderer.Sequence.Looping;
+    ((Component.IDamageable)bell.Vaults[0]).OnDamage( hit );
+    bool rejected = bell.Vaults.All( v => v.Sacrifice.IsValid() && v.DamageTaken == 0 );
+    // Exercise the bell listener independently of the live player health and melee transaction.
+    var counter = typeof(Deadlock.DeadlockPracticeTarget).GetProperty( "DamageTaken" );
+    counter.SetValue( bell.Vaults[0], 2f );
+    Tick();
+    float seconds = (float)delay.GetValue( bell );
+    bool gated = seconds > 29 && seconds < 30 && first == Voice() && bell.Vaults[0].DamageTaken == 2;
+    // Advance only the bell timer, leaving the rest of the map in its initial state.
+    delay.SetValue( bell, 0f );
+    Tick();
+    bool quiet = first == Voice() && (float)delay.GetValue( bell ) <= 0;
+    counter.SetValue( bell.Vaults[1], 2f );
+    Tick();
+    var second = Voice();
+    var observed = (float[])bell.GetType().GetField( "lastDamage", flags ).GetValue( bell );
+    float[] hits = bell.Vaults.Select( v => v.DamageTaken ).ToArray();
+    float renewed = (float)delay.GetValue( bell );
+    bool vault = bell.Playing && second != first && hits[1] == 2 && renewed > 29;
+    bell.Enabled = false;
+    delay.SetValue( bell, 0f );
+    ((Component.IDamageable)bell.Breakables[1]).OnDamage( hit );
+    Tick();
+    bool clean = !bell.Playing && (float)delay.GetValue( bell ) == 0;
+    var shops = scene.GetAllComponents<Deadlock.DeadlockDealer>().ToArray();
+    bool Closed(Deadlock.DeadlockDealer d) => d.Shutter.Enabled && d.ClosedSign.Enabled && !d.Items.Enabled && !d.Glow.Enabled;
+    bool placed = shops.Length == 4 && shops.All(d => Closed(d) && d.Items.Children.Count() == 2 &&
+        d.ClosedSign.Children.Count() == 3 && d.Items.Children.Concat(d.ClosedSign.Children).All(p =>
+            p.WorldPosition.Distance(d.WorldPosition) < 190 && p.WorldPosition.Length > 2000));
+    bool isolated = false;
+    if (placed)
+    {
+        var d = shops[0];
+        d.OnItemLimitChanged();
+        d.OnItemLimitChanged();
+        Tick();
+        isolated = d.Items.Enabled && d.Glow.Enabled && !d.Shutter.Enabled && !d.ClosedSign.Enabled &&
+            d.Items.Children.Count() == 2 && shops.Skip(1).All(Closed);
+    }
+    var cabinet = scene.GetAllComponents<Deadlock.DeadlockPracticeTarget>().First( x => x.Sacrifice.IsValid() && x.Active && x.Hull.Active );
+    var machine = cabinet.Sacrifice;
+    var materials = Enumerable.Range(0,cabinet.Body.Materials.Count).Select(i=>new {
+        name=cabinet.Body.Materials.GetOriginal(i)?.Name,path=cabinet.Body.Materials.GetOriginal(i)?.ResourcePath,
+        current=cabinet.Body.Materials.GetOverride(i)?.Name,
+        shader=cabinet.Body.Materials.GetOriginal(i)?.Shader?.ResourcePath,
+        blur=cabinet.Body.Materials.GetOriginal(i)?.GetVector4("g_flGlassBlur").x,
+        refract=cabinet.Body.Materials.GetOriginal(i)?.GetVector4("g_flGlassRefract").x }).ToArray();
+    var litSlots = Enumerable.Range(0,materials.Length).Where(i=>materials[i].name?.Contains("sinners_sacrifice_bulbs")==true).ToArray();
+    bool Lit()=>litSlots.Length==2 && litSlots.All(i=>cabinet.Body.Materials.GetOverride(i)!=null);
+    bool Effect(string path)=>cabinet.GameObject.GetComponentsInChildren<Deadlock.DeadlockParticleEffect>(true)
+        .Any(f=>f.GameObject.Name=="Vault feedback" && f.Particle?.Definition!=null && f.Particle==Deadlock.DeadlockParticleSystem.Load(path));
+    var sounds=machine.Sounds.Select(x=>x.Tracks?.Length??0).ToArray();
+    var floor = new GameObject( true, "Practice floor" ).Components.Create<BoxCollider>();
+    floor.Static = true;
+    floor.Scale = new Vector3( 1024, 1024, 32 );
+    floor.WorldPosition = Vector3.Up * 23984;
+    cabinet.WorldPosition = Vector3.Up * 24000;
+    var center = cabinet.WorldTransform.PointToWorld( cabinet.Body.Model.Bounds.Center );
+    var actor = new GameObject( false, "Practice payer" );
+    actor.WorldPosition = center.WithZ( 24001 ) + Vector3.Forward * 90;
+    var hero = actor.Components.Create<Deadlock.DeadlockHero>();
+    hero.StartAtSpawnPoint = false;
+    actor.Enabled = true;
+    Tick();
+    float clock = 0;
+    Action scheduled = null;
+    using var hook = scene.AddHook( GameObjectSystem.Stage.StartUpdate, -100, () =>
+    {
+        clock = Time.Now;
+        var action = scheduled;
+        scheduled = null;
+        action?.Invoke();
+    }, "Cabinet test", "Timed practice input" );
+    void Frame( Action action )
+    {
+        scheduled = action;
+        scene.GameTick( 1f / 60 );
+    }
+    void Swing()
+    {
+        hero.EyeAngles = Rotation.LookAt( center - actor.WorldPosition - Vector3.Up * hero.CameraHeight ).Angles();
+        // The regular update releases the button. Use the scene clock for cooldowns and deadlines.
+        Frame( () => hero.Simulate( new Deadlock.DeadlockHero.HeroInput { MeleePressed = true }, 1f/60 ) );
+    }
+    Swing();
+    Frame( () => {} );
+    bool impact=Effect(machine.HitEffect);
+    var paid = hero.MaxHealth - hero.Health;
+    var punch = new DamageInfo { Attacker = actor, Damage = 1 };
+    punch.Tags.Add( "melee" );
+    Frame( () => ((Component.IDamageable)cabinet).OnDamage( punch ) );
+    bool charged = paid > 0 && machine.Hits == 1 && hero.MaxHealth - hero.Health <= paid + .01f;
+    for ( int i = 0; i < 15; i++ ) Tick();
+    // The cabinet payout excludes the opening Midtown balance.
+    const int opening = 800;
+    var balance = scene.GetSystem<Deadlock.DeadlockSoulLedger>().Balance( actor ) - opening;
+    ((Component.IDamageable)hero).OnDamage( new DamageInfo { Damage = hero.Health - 1, Attacker = map.GameObject } );
+    Frame( () => ((Component.IDamageable)cabinet).OnDamage( punch ) );
+    bool safe = hero.Health >= 1 && hero.Health < 2 && machine.Hits == 1 && balance == machine.Reward / 7;
+    // Recover normally and finish this same cabinet with the mounted input path.
+    ((Component.IDamageable)hero).OnDamage( new DamageInfo { Damage = hero.Health, Attacker = map.GameObject } );
+    for ( int i = 0; i < 42; i++ ) Tick();
+    var ledger = scene.GetSystem<Deadlock.DeadlockSoulLedger>();
+    var shares = new List<int>();
+    bool sequence = true;
+    for ( int level = 2; level <= 7; level++ )
+    {
+        Swing();
+        if ( machine.Hits != level ) { sequence = false; break; }
+        for ( int i = 0; i < 12; i++ ) Tick();
+        shares.Add( ledger.Balance( actor ) - opening );
+        sequence &= shares.Last() == machine.Reward * level / 7;
+    }
+    for ( int i = 0; i < 100 && machine.Deadline - clock > machine.Window * .7f; i++ ) Tick();
+    bool window=Lit();
+    float timeLeft = machine.Deadline - clock;
+    cabinet.ResetDelay = 1;
+    var start = actor.WorldPosition;
+    Swing();
+    Tick();
+    bool jackpot=Lit() && Effect(machine.SuccessEffect);
+    bool won = machine.Won && machine.Closed && machine.Hits == 8 && cabinet.Hull.Enabled;
+    Frame( () => ((Component.IDamageable)cabinet).OnDamage( punch ) );
+    for ( int i = 0; i < 16; i++ ) Tick();
+    int total = ledger.Balance( actor ) - opening;
+    var distance = start.Distance( actor.WorldPosition );
+    bool payout = total == machine.Reward + machine.Reward / 2 && distance < 96 && machine.Hidden &&
+        !cabinet.Body.Enabled && !cabinet.Hull.Enabled;
+    for ( int i = 0; i < 12; i++ ) Tick();
+    bool reopened = !machine.Hidden && !machine.Closed && machine.Hits == 0 && cabinet.Hull.Enabled &&
+        cabinet.Body.Enabled && cabinet.DamageTaken == 0 && ledger.Balance( actor ) == opening + total;
+    bool cleared=litSlots.All(i=>cabinet.Body.Materials.GetOverride(i)==null) && !Effect(machine.SuccessEffect);
+    bool feedback=window && jackpot && cleared && impact && sounds.Length==19 && sounds.All(n=>n>0) && machine.Sounds.All(c=>c.Tracks.All(t=>SoundFile.Load(t) is {IsValid:true}));
+    var binding = Deadlock.DeadlockHero.HeroInput.MeleeAction;
+    var names = Input.GetActions().Select( a => a.Name ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+    bool bound = names.Contains( binding ) && (binding == "Melee" || !names.Contains( "Melee" ));
+    return new { Ready = true, Passed = feedback && bound && sequence && won && payout && reopened && charged && safe && placed && isolated && rejected && silent && broken && swung && gated && quiet && vault && clean, materials, sounds, feedback, window, impact, jackpot, cleared, rejected, binding, bound,
+        sequence, shares, timeLeft, won, payout, total, reopened, distance, hero.Health, machine.DestroyDelay,
+        charged, safe, paid, balance, cabinetHits = machine.Hits, machine.Reward,
+        placed, isolated, shops = shops.Length,
+        props, vaults, silent, broken, swung, gated, seconds, quiet, vault, clean, observed, hits, renewed, Networking.IsHost };
+}
+finally { scene.Destroy(); }

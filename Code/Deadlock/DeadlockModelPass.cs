@@ -6,7 +6,7 @@ namespace Deadlock;
 /// Draws the GameObject's model a second time with other materials: a hidden child renderer (bone merged to a skinned
 /// one), made only when one of the model's materials has a copy for the pass. Every other slot draws nothing.
 /// </summary>
-public abstract class DeadlockModelPass : Component, Component.ExecuteInEditor
+public abstract partial class DeadlockModelPass : Component, Component.ExecuteInEditor
 {
 	protected const string ShaderPath = "shaders/deadlock_pbr.shader";
 
@@ -116,13 +116,15 @@ public abstract class DeadlockModelPass : Component, Component.ExecuteInEditor
 		if ( key is null )
 			return null;
 
-		if ( cache.TryGetValue( key, out var copy ) && copy.IsValid() )
+		lock ( cache )
+		{
+			if ( cache.TryGetValue( key, out var copy ) && copy.IsValid() )
+				return copy;
+
+			copy = material.CreateCopy( $"{key}_{suffix}" );
+			setup( copy );
+			cache[key] = copy;
 			return copy;
-
-		copy = material.CreateCopy( $"{key}_{suffix}" );
-		setup( copy );
-
-		cache[key] = copy;
-		return copy;
+		}
 	}
 }

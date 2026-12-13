@@ -17,8 +17,14 @@ public sealed partial class DeadlockMount : BaseGameMount
 	private static readonly string[] SearchPaths = ["citadel", "core"];
 
 	private readonly List<VpkArchive> _archives = [];
+	private readonly Dictionary<string, MapLoader> _mapLoaders = new( StringComparer.OrdinalIgnoreCase );
 	private readonly Dictionary<string, VpkArchive> _files = new( StringComparer.OrdinalIgnoreCase );
-	private string _gameDirectory;
+	private BaseFileSystem _steamFiles;
+
+	// Importers capture one generation. A finishing worker may still publish to
+	// the old dictionary after shutdown, but cannot seed the next mount.
+	internal Dictionary<uint, Texture> SolidTextures { get; private set; } = [];
+	internal System.Collections.Concurrent.ConcurrentDictionary<string, ModelImporter.UvScaleByModel> UvScales { get; private set; } = new( StringComparer.OrdinalIgnoreCase );
 
 	public override string Ident => "deadlock";
 	public override string Title => "Deadlock";
@@ -29,25 +35,24 @@ public sealed partial class DeadlockMount : BaseGameMount
 		IsInstalled = false;
 		IsMounted = false;
 
-		if ( !context.IsAppInstalled( AppId ) )
-			return;
-
-		var installDirectory = context.GetAppDirectory( AppId );
-		if ( string.IsNullOrWhiteSpace( installDirectory ) )
-			return;
-
-		_gameDirectory = System.IO.Path.Combine( installDirectory, "game" );
-		IsInstalled = System.IO.File.Exists( System.IO.Path.Combine( _gameDirectory, "citadel", "pak01_dir.vpk" ) );
+		_steamFiles = context.GetFileSystem( AppId );
+		IsInstalled = _steamFiles?.FileExists( "game/citadel/pak01_dir.vpk" ) == true;
+		Log.Info( $"Deadlock mount {typeof( DeadlockMount ).Assembly.GetName().Version}: Steam archive available = {IsInstalled}." );
 	}
 
 	protected override Task Mount( MountContext context )
 	{
 		CloseArchives();
+		if ( !IsInstalled || _steamFiles is null )
+		{
+			context.AddError( "Deadlock's Steam install or main VPK could not be found." );
+			return Task.CompletedTask;
+		}
 
 		foreach ( var searchPath in SearchPaths )
 		{
-			var path = System.IO.Path.Combine( _gameDirectory, searchPath, "pak01_dir.vpk" );
-			if ( !System.IO.File.Exists( path ) )
+			var path = $"game/{searchPath}/pak01_dir.vpk";
+			if ( !_steamFiles.FileExists( path ) )
 				continue;
 
 			try
@@ -63,12 +68,13 @@ public sealed partial class DeadlockMount : BaseGameMount
 
 		// Map VPKs come after the base content, which wins where a map bundles a file under the same path.
 		var maps = new List<string>();
-		var mapsDirectory = System.IO.Path.Combine( _gameDirectory, "citadel", "maps" );
+		const string mapsDirectory = "game/citadel/maps";
 
-		if ( System.IO.Directory.Exists( mapsDirectory ) )
+		if ( _steamFiles.DirectoryExists( mapsDirectory ) )
 		{
-			foreach ( var path in System.IO.Directory.GetFiles( mapsDirectory, "*.vpk" ).Order( StringComparer.OrdinalIgnoreCase ) )
+			foreach ( var mapFile in _steamFiles.FindFile( mapsDirectory, "*.vpk", false ).Order( StringComparer.OrdinalIgnoreCase ) )
 			{
+				var path = $"{mapsDirectory}/{System.IO.Path.GetFileName( mapFile )}";
 				var mapName = System.IO.Path.GetFileNameWithoutExtension( path );
 
 				try
@@ -86,7 +92,11 @@ public sealed partial class DeadlockMount : BaseGameMount
 		}
 
 		foreach ( var mapName in maps )
-			context.Add( ResourceType.Scene, $"maps/{mapName}", new MapLoader( mapName ) );
+		{
+			var loader = new MapLoader( mapName );
+			_mapLoaders[mapName] = loader;
+			context.Add( ResourceType.Scene, $"maps/{mapName}", loader );
+		}
 
 		int models = 0, materials = 0, textures = 0, particles = 0, graphs = 0;
 
@@ -131,34 +141,51 @@ public sealed partial class DeadlockMount : BaseGameMount
 
 		Log.Info( $"Mounted {_files.Count} files from {_archives.Count} VPKs: {maps.Count} maps, {models} models, {materials} materials, {textures} textures, {particles} particle systems, {graphs} animation graphs." );
 
+		RegisterAudio( context );
+		RegisterPrefabs( context );
 		IsMounted = _files.Count > 0;
 		Current = this;
+		global::Deadlock.DeadlockHero.AvailableHeroes = () => GetHeroes().Select( x => (x.Name, x.Title) ).ToArray();
+		global::Deadlock.DeadlockMap.PrepareResources = (name, active) =>
+			_mapLoaders.TryGetValue( name, out var loader ) ? loader.Prepare( this, active ) : Task.CompletedTask;
 		EnsureGameTypes();
 		return Task.CompletedTask;
 	}
 
 	protected override void Shutdown()
 	{
-		if ( Current == this )
-			Current = null;
-
 		CloseArchives();
 	}
 
 	private VpkArchive OpenArchive( string path )
 	{
-		var archive = new VpkArchive( path );
-		_archives.Add( archive );
-
-		// Earlier search paths win, like the game's own filesystem.
-		foreach ( var file in archive.Files )
-			_files.TryAdd( file, archive );
+		var archive = new VpkArchive( path, name => _steamFiles.OpenRead( name, FileMode.Open ) );
+		lock ( _files )
+		{
+			_archives.Add( archive );
+			// Earlier search paths win, like the game's own filesystem.
+			foreach ( var file in archive.Files )
+				_files.TryAdd( file, archive );
+		}
 
 		return archive;
 	}
 
 	private void CloseArchives()
 	{
+		// A map unload may leave another scene using this mount. Only the current
+		// mount can retire shared render state, on shutdown or before remounting.
+		if ( Current == this )
+		{
+			Current = null;
+			global::Deadlock.DeadlockHero.AvailableHeroes = null;
+			global::Deadlock.DeadlockMap.PrepareResources = null;
+			global::Deadlock.DeadlockRenderCache.Release();
+		}
+
+		// GetVData holds its cache lock while ReadFile takes the archive lock.
+		// Shutdown must wait for that reader before locking the file index.
+		lock ( _resolvedVData )
 		lock ( _files )
 		{
 			foreach ( var archive in _archives )
@@ -166,15 +193,24 @@ public sealed partial class DeadlockMount : BaseGameMount
 
 			_archives.Clear();
 			_files.Clear();
+			_mapLoaders.Clear();
 			ClearSurfaces();
 			ClearVData();
+			lock ( _resolvedVData ) snowCarvers = null;
 			ClearReduced();
+			SolidTextures = [];
+			UvScales = new( StringComparer.OrdinalIgnoreCase );
 			ClearParticles();
+			_legacyAnimatedModels.Clear();
+			_mapSoundEvents = null;
 			_heroes = null;
 		}
 	}
 
-	internal bool FileExists( string path ) => _files.ContainsKey( path );
+	internal bool FileExists( string path )
+	{
+		lock ( _files ) return _files.ContainsKey( path );
+	}
 
 	/// <summary>
 	/// Reads a file from the mounted VPKs, by its path inside the game's content, e.g. <c>models/foo.vmdl_c</c>.
@@ -247,11 +283,18 @@ public sealed partial class DeadlockMount : BaseGameMount
 		// The header and block table come before the pixel data, so a small prefix is usually enough.
 		try
 		{
-			return new CompiledTexture( ReadFile( path + "_c", 64 * 1024 ) );
+			return new CompiledTexture( ReadFile( path + "_c", 4096 ) );
 		}
 		catch ( Exception e ) when ( e is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException )
 		{
-			return new CompiledTexture( ReadFile( path + "_c" ) );
+			try
+			{
+				return new CompiledTexture( ReadFile( path + "_c", 64 * 1024 ) );
+			}
+			catch ( Exception larger ) when ( larger is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException )
+			{
+				return new CompiledTexture( ReadFile( path + "_c" ) );
+			}
 		}
 	}
 }

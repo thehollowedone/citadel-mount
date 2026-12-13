@@ -31,6 +31,13 @@ namespace Deadlock.Particles.Operators
         }
         public override void Operate(ParticleCollection particles, float frameTime, ParticleSystemState particleSystemState, float strength)
         {
+            // The orb's birth curve scales from zero to one. Multiplying the previous
+            // frame would permanently shrink the core at high refresh rates.
+            var method = outputField == ParticleField.Radius &&
+                setMethod == ParticleSetMethod.PARTICLE_SET_SCALE_CURRENT_VALUE && value is ParticleAgeNormalizedNumberProvider &&
+                particleSystemState.Data?.Name.EndsWith("spirit_orb_ambient_model.vpcf", StringComparison.OrdinalIgnoreCase) == true
+                ? ParticleSetMethod.PARTICLE_SET_SCALE_INITIAL_VALUE : setMethod;
+
             foreach (ref var particle in particles.Current)
             {
                 var value = this.value.NextNumber(ref particle, particleSystemState);
@@ -44,14 +51,14 @@ namespace Deadlock.Particles.Operators
                     value = float.DegreesToRadians(value);
                 }
 
-                var target = particle.ModifyScalarBySetMethod(particles, outputField, value, setMethod);
+                var target = particle.ModifyScalarBySetMethod(particles, outputField, value, method);
                 var currentValue = particle.GetScalar(outputField);
 
                 var (min, max) = outputField.SetFloatRange();
                 var blended = Math.Clamp(float.Lerp(currentValue, target, lerp), min, max);
 
                 // Strength lerps from the spawn initial for the two initial-value set methods
-                var strengthBase = setMethod is ParticleSetMethod.PARTICLE_SET_SCALE_INITIAL_VALUE or ParticleSetMethod.PARTICLE_SET_ADD_TO_INITIAL_VALUE
+                var strengthBase = method is ParticleSetMethod.PARTICLE_SET_SCALE_INITIAL_VALUE or ParticleSetMethod.PARTICLE_SET_ADD_TO_INITIAL_VALUE
                     ? particle.GetInitialScalar(particles, outputField)
                     : currentValue;
 

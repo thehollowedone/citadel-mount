@@ -27,7 +27,7 @@ internal sealed partial class MapLoader
 
 	private static readonly string[] LightProbeTextures = ["lightprobetexture", "lightprobetexture_dlshd"];
 
-	private void BuildLighting( CompiledWorld world, IReadOnlyList<MapEntity> entities )
+	private void BuildLighting( CompiledWorld world, IReadOnlyList<(MapEntity Entity, GameObject GameObject)> entityObjects )
 	{
 		var gameObject = new GameObject( true, "Lighting" );
 		var lighting = gameObject.Components.Create<DeadlockMapLighting>();
@@ -58,6 +58,7 @@ internal sealed partial class MapLoader
 				switch ( System.IO.Path.GetFileNameWithoutExtension( path ) )
 				{
 					case "directional_irradiance_sh2_dc": lighting.LightmapIrradiance = AddTexture( path ); break;
+					case "directional_irradiance_sh2_lum": lighting.LightmapDirection = AddTexture( path ); break;
 					case "directional_irradiance_sh2_r": lighting.LightmapIrradianceRed = AddTexture( path ); break;
 					case "directional_irradiance_sh2_g": lighting.LightmapIrradianceGreen = AddTexture( path ); break;
 					case "directional_irradiance_sh2_b": lighting.LightmapIrradianceBlue = AddTexture( path ); break;
@@ -73,19 +74,84 @@ internal sealed partial class MapLoader
 				lighting.LightmapUvScale = new Vector2( uvScale[0], uvScale[1] );
 		}
 
+		var entities = entityObjects.Select( x => x.Entity ).ToArray();
 		AddVolumes( lighting, entities, AddTexture );
 		AddSunLighting( lighting, entities );
 
-		lighting.Lights = [];
-		foreach ( var entity in entities )
+		var styles = new Lazy<KVObject>( () =>
 		{
-			if ( entity.Classname.ToLowerInvariant() is "light_barn" or "light_omni2" or "light_rect" && IsRealtime( entity ) && entity.GetBool( "enabled", true ) )
-				lighting.Lights.AddRange( ComputeLightFaces( entity, AddTexture ) );
+			const string path = "scripts/light_styles.vdata_c";
+			return Host.FileExists( path ) ? new ResourceFile( Host.ReadFile( path ) ).ReadKeyValues( "DATA" ) : null;
+		} );
+		foreach ( var (entity, lightObject) in entityObjects )
+		{
+			if ( entity.Classname.ToLowerInvariant() is not ("light_barn" or "light_omni2" or "light_rect") || !IsRealtime( entity ) || !entity.GetBool( "enabled", true ) )
+				continue;
+
+			var firstFace = lighting.Lights.Count;
+			var faces = ComputeLightFaces( entity, AddTexture );
+			if ( entity.Classname == "light_barn" && faces.Count == 1 && faces[0].Color.w > 0 )
+				faces[0] = ConfigureProjection( entity, lightObject, faces[0] );
+			if ( entity.Classname == "light_barn" && faces.Count == 1 && !string.IsNullOrEmpty( entity.GetString( "parentname" ) )
+				&& lightObject.Components.Get<SpotLight>() is { } spot )
+			{
+				var pose = ReadTransform( entity );
+				lighting.MovingBarnLights.Add( new DeadlockMovingBarnLight
+				{
+					Face = firstFace, Source = spot, Origin = pose.Position, Orientation = pose.Rotation,
+				} );
+				var size = ReadVector( entity, "size_params", 0 );
+				if ( size.z > 0 && size.x > 0 && size.y > 0 )
+				{
+					spot.ConeOuter = MathF.Atan( MathF.Max( size.x, size.y ) * size.z ) * (180f / MathF.PI);
+					spot.ConeInner = spot.ConeOuter * (1f - Math.Clamp( entity.GetFloat( "soft_x", 0.25f ), 0, 1 ));
+				}
+			}
+			lighting.Lights.AddRange( faces );
+			var holdLast = _stormFades.TryGetValue( lightObject, out var fade );
+			var style = holdLast ? fade : entity.GetString( "light_style" );
+			if ( faces.Count == 0 || string.IsNullOrWhiteSpace( style ) || styles.Value?.GetObject( style )?.GetObject( "dimmer" ) is not { } dimmer )
+				continue;
+
+			var points = ReadLightDimmer( dimmer );
+			if ( points.Length == 0 )
+				continue;
+
+			lighting.LightDimmers.Add( new DeadlockLightDimmer
+			{
+				FirstFace = firstFace,
+				FaceCount = faces.Count,
+				Points = points,
+				HoldLast = holdLast,
+				LightObject = lightObject,
+				NativeColor = lightObject.Components.Get<Light>()?.LightColor ?? Color.White,
+			} );
 		}
 
 		lighting.ShadowAtlas = AddTexture( $"maps/{mapName}/lightmaps/precomputed_shadowmap_atlas.vtex" );
 		lighting.BrdfLookup = AddTexture( "textures/dev/brdf_lut.vtex" );
 		lighting.Textures = textures;
+		_projectionSurfaces.Clear();
+	}
+
+	private static Vector2[] ReadLightDimmer( KVObject data )
+	{
+		var points = data.GetObjects( "m_spline" ).Select( point => new Vector2( point.GetFloat( "x" ), point.GetFloat( "y" ) ) ).ToArray();
+		var tangents = data.GetObjects( "m_tangents" ).ToArray();
+		if ( points.Length < 2 || points.Length != tangents.Length || points[0].x != 0 )
+			return [];
+
+		for ( var i = 0; i < points.Length; i++ )
+		{
+			if ( !float.IsFinite( points[i].x ) || !float.IsFinite( points[i].y ) || (i > 0 && points[i - 1].x >= points[i].x) )
+				return [];
+
+			if ( (i > 0 && tangents[i].GetString( "m_nIncomingTangent" ) != "CURVE_TANGENT_LINEAR") ||
+				(i < points.Length - 1 && tangents[i].GetString( "m_nOutgoingTangent" ) != "CURVE_TANGENT_LINEAR") )
+				return [];
+		}
+
+		return points;
 	}
 
 	/// <summary>

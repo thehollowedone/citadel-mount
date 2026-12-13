@@ -1,0 +1,384 @@
+using Sandbox.Npcs;
+using Sandbox.Npcs.Schedules;
+using Sandbox.Npcs.Tasks;
+using System;
+
+namespace Deadlock;
+
+/// <summary>Idle patrols follow the map lane. Sandbox still owns sensing, combat and faction decisions.</summary>
+[Hide]
+public sealed partial class MountedLaneTrooper : BaseCombatNpc
+{
+	[Property] public float CloseDistance { get; set; }
+	[Property] public float ChargeRange { get; set; }
+	[Property] public float RecoveryTime { get; set; }
+	[Property] public float ContactDamage { get; set; }
+	[Property] public float ContactTime { get; set; }
+	private float nextContact;
+
+	private DeadlockLaneRoutes routes;
+	private int lane = -1;
+	internal DeadlockCapturePoint EscortSource { get; set; }
+	public int LaneIndex => lane;
+	public int LaneTeam { get; private set; }
+	internal float RiftDamage { get; set; } = 1;
+	internal void AssignLane( DeadlockLaneRoutes network, int index, int team )
+	{
+		LaneTeam = team;
+		routes = network;
+		lane = index;
+	}
+	internal bool FinalStretch => lane >= 0 && routes.IsValid() &&
+		WorldPosition.Distance( routes.WorldTransform.PointToWorld( Faction == Factions.Enemy ?
+			routes.Tracks[lane].Points[0] : routes.Tracks[lane].Points[^1] ) ) < 1200;
+	public int BlockedPlans { get; internal set; }
+	public int BlockedSteps { get; internal set; }
+	private float retry;
+	private float retryPatrol;
+
+	internal void PatrolBlocked() => retryPatrol = Time.Now + .6f;
+
+	protected override void OnDeath( IDamageable.DeathEvent death )
+	{
+		var attacker = death.DamageInfo.Attacker;
+		if ( Networking.IsHost && LaneTeam != 0 && routes.IsValid() && routes.RoundLive )
+			routes.DropWaveSoul( this, attacker );
+		else if ( Networking.IsHost && Faction == Factions.Enemy && attacker.IsValid() &&
+			(attacker.GetComponentInParent<PlayerController>().IsValid() || attacker.GetComponentInParent<DeadlockHero>().IsValid()) &&
+			Scene.GetAllComponents<DeadlockOrbStation>().FirstOrDefault( s => s.Active ) is { } profile )
+			DeadlockSouls.Launch( profile, WorldPosition, WorldRotation.Right );
+		base.OnDeath( death );
+	}
+
+	protected override BaseSchedule SelectSchedule()
+	{
+		var selected = base.SelectSchedule();
+		if ( !Networking.IsHost || !Movement.IsValid() ) return selected;
+
+		// A sighting beyond effective range must not hand movement to the
+		// navmesh-only engagement schedule on a mounted lane.
+		bool opposingWave = LaneTeam != 0 && LaneInterval > 0 && selected is CombatEngageSchedule pursuit &&
+			pursuit.Target.IsValid() && Opponent( pursuit.Target.GetComponentInParent<MountedLaneTrooper>() );
+		if ( (opposingWave || selected is CombatPatrolSchedule) && LaneOpponent() is { } opponent )
+		{
+			if ( Time.Now >= nextContact && ContactDamage > 0 &&
+				opponent.WorldPosition.DistanceSquared( WorldPosition ) <= CloseDistance * CloseDistance )
+			{
+				nextContact = nextPulse = Time.Now + RecoveryTime;
+				var swing = GetSchedule<TrooperContact>();
+				swing.Victim = opponent.GameObject;
+				return swing;
+			}
+			var volley = GetSchedule<LaneVolley>();
+			volley.Target = opponent;
+			return volley;
+		}
+
+		if ( !opposingWave && selected is CombatEngageSchedule engage && engage.Target.IsValid() )
+		{
+			if ( DeadlockVents.HiddenFrom( engage.Target, GameObject ) )
+			{
+				var other = Senses.VisibleHostiles.Where( x => x.IsValid() && x.Active && !DeadlockVents.HiddenFrom( x, GameObject ) )
+					.MinBy( x => x.WorldPosition.DistanceSquared( WorldPosition ) );
+				if ( !other.IsValid() ) return GetSchedule<IdleSchedule>();
+				engage.Target = other;
+			}
+			var to = engage.Target.WorldPosition - WorldPosition;
+			var distance = to.WithZ( 0 ).Length;
+			if ( to.Length <= CloseDistance && Time.Now >= nextContact && ContactDamage > 0 )
+			{
+				nextContact = Time.Now + RecoveryTime;
+				var swing = GetSchedule<TrooperContact>();
+				swing.Victim = engage.Target;
+				return swing;
+			}
+			if ( Time.Now < retry ) return selected;
+			if ( distance > CloseDistance && distance <= ChargeRange && MathF.Abs( to.z ) < 96 )
+			{
+				// A single rush toward the last sighting. Resume the normal combat schedule
+				// on reaching it or getting blocked, without overriding the menu's chosen item.
+				retry = Time.Now + RecoveryTime + (distance - CloseDistance) / Math.Max( 1, Movement.RunSpeed );
+				return March( engage.Target.WorldPosition, CloseDistance * .8f, Movement.RunSpeed );
+			}
+			// Line troops make space once on close contact. Medics need more room
+			// to work behind their allies. The next schedule can engage normally.
+			var spacing = CloseDistance * (GetComponent<MountedTrooperMedic>().IsValid() ? 2 : 1);
+			if ( ChargeRange == 0 && distance > 1 && distance < spacing && MathF.Abs( to.z ) < 96 )
+			{
+				retry = Time.Now + RecoveryTime;
+				return March( WorldPosition - to.WithZ( 0 ).Normal * (spacing - distance + 48), 16, Movement.WalkSpeed );
+			}
+		}
+
+		if ( !opposingWave && selected is not CombatPatrolSchedule ) return selected;
+		if ( Time.Now < retryPatrol ) return GetSchedule<IdleSchedule>();
+		if ( !routes.IsValid() || !routes.Active )
+		{
+			routes = Scene.GetAllComponents<DeadlockLaneRoutes>().FirstOrDefault( x => x.Active );
+			lane = -1;
+		}
+		if ( !routes.IsValid() ) return selected;
+		var reverse = Faction == Factions.Enemy;
+		bool escort = EscortSource.IsValid();
+		if ( escort && EscortSource.Holding ) return GetSchedule<IdleSchedule>();
+		if ( !escort && LaneTeam != 0 && routes.RoundLive && routes.RoundGoal( this ) is { } objective )
+			return ApproachShrine( objective );
+		if ( !escort && LaneTeam != 0 && !routes.RoundLive && routes.FindShrine( this ) is { } shrine )
+			return ApproachShrine( shrine );
+		bool planned = escort || LaneTeam != 0;
+		if ( routes.TryGuide( WorldPosition, reverse, ref lane, out var destination, out var arrived, planned, BlockedPlans ) )
+			return March( destination, 16, escort ? EscortSource.Pace : Movement.WalkSpeed, true );
+		if ( planned ) return GetSchedule<IdleSchedule>();
+		if ( arrived ) return GetSchedule<IdleSchedule>();
+		// A carry or teleport can take us outside even the rejoin radius.
+		// Only replace the pin when we're actually on another track.
+		int candidate = -1;
+		if ( lane >= 0 && routes.TryGuide( WorldPosition, reverse, ref candidate, out destination ) )
+		{
+			lane = candidate;
+			return March( destination, 16, Movement.WalkSpeed, true );
+		}
+		return selected;
+	}
+
+	private BaseSchedule March( Vector3 destination, float stop, float pace, bool patrol = false )
+	{
+		var march = GetSchedule<TrooperMarch>();
+		march.Destination = destination;
+		march.StopDistance = stop;
+		march.Pace = pace;
+		march.Patrol = patrol;
+		return march;
+	}
+}
+
+/// <summary>One visible, injured teammate per support pulse, selected and healed by the host.</summary>
+[Hide]
+public sealed partial class MountedTrooperMedic : Component
+{
+	[Property] public MountedLaneTrooper Caster { get; set; }
+	[Property] public float Range { get; set; }
+	[Property] public float Amount { get; set; }
+	[Property] public float Cooldown { get; set; }
+
+	private float next;
+	private GameObject beam;
+	private float hideAt;
+
+	protected override void OnDisabled()
+	{
+		if ( beam.IsValid() ) beam.Destroy();
+		beam = null;
+	}
+
+	protected override void OnUpdate()
+	{
+		if ( beam.IsValid() && Time.Now >= hideAt )
+		{
+			beam.Destroy();
+			beam = null;
+		}
+		if ( Scene.IsEditor || !Networking.IsHost || Time.Now < next || !Caster.IsValid() ||
+			!Caster.Active || Caster.Health <= 0 || (Caster.Faction != Factions.Ally && Caster.Faction != Factions.Enemy) )
+			return;
+
+		next = Time.Now + .25f;
+		var origin = Caster.EyePosition;
+		BaseCombatNpc best = null;
+		var bestFraction = 1f;
+		foreach ( var npc in Scene.GetAllComponents<BaseCombatNpc>() )
+		{
+			if ( !npc.IsValid() || npc == Caster || !npc.Active || npc.Faction != Caster.Faction ||
+				npc.Health <= 0 || npc.Health >= npc.MaxHealth || origin.DistanceSquared( npc.EyePosition ) > Range * Range )
+				continue;
+			float fraction = npc.Health / npc.MaxHealth;
+			if ( fraction >= bestFraction ) continue;
+			var sight = Scene.Trace.Ray( origin, npc.EyePosition ).IgnoreGameObjectHierarchy( Caster.GameObject )
+				.IgnoreGameObjectHierarchy( npc.GameObject ).WithoutTags( "trigger" ).Run();
+			if ( sight.Hit || sight.StartedSolid ) continue;
+			best = npc;
+			bestFraction = fraction;
+		}
+		if ( !best.IsValid() ) return;
+		next = Time.Now + Math.Max( .25f, Cooldown );
+		best.Health = Math.Min( best.MaxHealth, best.Health + Amount );
+		ShowPulse( origin, best.EyePosition );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	private void ShowPulse( Vector3 from, Vector3 to )
+	{
+		if ( Application.IsDedicatedServer || !Active ) return;
+		if ( beam.IsValid() ) beam.Destroy();
+		beam = new GameObject( true, "Medic pulse" );
+		var line = beam.Components.Create<LineRenderer>();
+		line.UseVectorPoints = true;
+		line.VectorPoints = [from, (from + to) * .5f + Vector3.Up * 12, to];
+		line.Width = 2;
+		line.Color = new Gradient( new Gradient.ColorFrame( 0, new Color( .15f, .85f, .45f ) ),
+			new Gradient.ColorFrame( 1, new Color( .65f, 1, .75f ) ) );
+		line.Lighting = false;
+		line.CastShadows = false;
+		hideAt = Time.Now + .22f;
+	}
+}
+
+internal sealed class TrooperContact : BaseSchedule
+{
+	public GameObject Victim { get; set; }
+	protected override void OnStart() => AddTask( new ContactTask( Victim ) );
+}
+
+internal sealed class ContactTask( GameObject victim ) : BaseTask
+{
+	private float start;
+	private bool resolved;
+
+	protected override void OnStart()
+	{
+		start = Time.Now;
+		if ( victim.IsValid() ) Npc.Animation.SetLookTarget( victim );
+	}
+
+	protected override TaskResult OnUpdate()
+	{
+		if ( !Networking.IsHost || Npc is not MountedLaneTrooper unit || !victim.IsValid() || !victim.Active ||
+			unit.GetDisposition( victim ) != Disposition.Hostile || DeadlockVents.HiddenFrom( victim, unit.GameObject ) ) return TaskResult.Failed;
+		var elapsed = Time.Now - start;
+		if ( !resolved && elapsed >= unit.ContactTime )
+		{
+			resolved = true;
+			var end = victim.GetComponent<BaseNpc>()?.EyePosition ?? victim.WorldPosition + Vector3.Up * 36;
+			if ( victim.WorldPosition.Distance( unit.WorldPosition ) <= unit.CloseDistance &&
+				!unit.Scene.Trace.Ray( unit.EyePosition, end ).IgnoreGameObjectHierarchy( unit.GameObject )
+					.IgnoreGameObjectHierarchy( victim ).WithoutTags( "trigger" ).Run().Hit )
+				victim.GetComponent<Component.IDamageable>()?.OnDamage( new DamageInfo
+				{
+					Attacker = unit.GameObject, Position = end, Damage = unit.ContactDamage
+				} );
+		}
+		return elapsed >= unit.RecoveryTime ? TaskResult.Success : TaskResult.Running;
+	}
+}
+
+internal sealed class TrooperMarch : BaseSchedule
+{
+	public Vector3 Destination { get; set; }
+	public float StopDistance { get; set; }
+	public float Pace { get; set; }
+	public bool Patrol { get; set; }
+
+	protected override void OnStart()
+	{
+		if ( Patrol && Npc is MountedLaneTrooper unit && (unit.EscortSource.IsValid() || unit.LaneTeam != 0) )
+			AddTask( new EscortMarchTask( Destination, Pace ) );
+		else if ( Npc.Scene.NavMesh.IsEnabled && Npc.Movement.ProjectPoint( Destination ) is { } projected &&
+			projected.Distance( Destination ) < 128 )
+			AddTask( new MoveToTask( projected, StopDistance ) { Speed = Pace } );
+		else
+			AddTask( new GroundMarchTask( Destination, StopDistance, Pace, Patrol ) );
+	}
+}
+
+/// <summary>Mounted worlds can lack a navigation mesh. Sweep the body, then require walkable ground.</summary>
+internal sealed class GroundMarchTask( Vector3 goal, float stop, float pace, bool patrol ) : BaseTask
+{
+	private float last;
+	private Vector3? detour, bypassExit;
+
+	protected override void OnStart() => last = Time.Now;
+
+	protected override TaskResult OnUpdate()
+	{
+		if ( !Networking.IsHost ) return TaskResult.Failed;
+		var from = Npc.WorldPosition;
+		var gap = ((detour ?? goal) - from).WithZ( 0 );
+		var remaining = gap.Length - (detour.HasValue ? 0 : stop);
+		if ( detour.HasValue && remaining <= .1f )
+		{
+			if ( !bypassExit.HasValue ) return TaskResult.Success;
+			detour = bypassExit;
+			bypassExit = null;
+			return TaskResult.Running;
+		}
+		if ( remaining <= .1f ) return TaskResult.Success;
+		float dt = Math.Clamp( Time.Now - last, 0, .05f );
+		last = Time.Now;
+		if ( dt <= 0 ) return TaskResult.Running;
+		var direction = gap.Normal;
+		var to = from + direction * Math.Min( remaining, pace * dt );
+		if ( !TryStep( Npc, to ) )
+		{
+			if ( patrol && Npc is MountedLaneTrooper actor )
+			{
+				// Once per goal, check both sides of a narrow prop. Never sidestep
+				// blindly along a wall, teleport, or change the assigned lane.
+				if ( !detour.HasValue )
+				{
+					var lateral = Vector3.Cross( direction, Vector3.Up ) * 80;
+					foreach ( var sign in new[] { 1, -1 } )
+					{
+						if ( !TryLand( actor, from, from + lateral * sign, out var side ) ||
+							!TryLand( actor, side, side + direction * 100, out var beyond ) ) continue;
+						detour = side;
+						bypassExit = beyond;
+						return TaskResult.Running;
+					}
+				}
+				actor.PatrolBlocked();
+			}
+			return TaskResult.Failed;
+		}
+		Npc.WorldRotation = Rotation.LookAt( direction );
+		return TaskResult.Running;
+	}
+
+	internal static bool TryStep( BaseNpc npc, Vector3 to )
+	{
+		if ( !npc.IsValid() || !TryLand( npc, npc.WorldPosition, to, out var landing ) ) return false;
+		npc.WorldPosition = landing;
+		return true;
+	}
+
+	internal static bool TryLand( BaseNpc npc, Vector3 from, Vector3 to, out Vector3 landing )
+	{
+		landing = from;
+		if ( !Networking.IsHost || !npc.IsValid() || npc.GetComponent<CapsuleCollider>() is not { } hull ) return false;
+		to = to.WithZ( from.z );
+		var scale = npc.WorldScale;
+		var size = new Vector3( hull.Radius * 2 * scale.x, hull.Radius * 2 * scale.y,
+			Math.Max( 1, (hull.End.z + hull.Radius) * scale.z - 2 ) );
+		var center = Vector3.Up * (size.z * .5f + 1);
+		bool planned = npc is MountedLaneTrooper { EscortSource: not null } or MountedLaneTrooper { LaneTeam: 2 or 3 };
+		var step = Vector3.Up * (planned ? 24 : 16);
+		var capsule = new Capsule( hull.Start * scale - center, hull.End * scale - center, Math.Max( 1, size.x * .5f - 1 ) );
+		SceneTraceResult Sweep( Vector3 a, Vector3 b ) => (planned ?
+			npc.Scene.Trace.Capsule( capsule, a + center, b + center ) : npc.Scene.Trace.Box( size, a + center, b + center ))
+			.IgnoreGameObjectHierarchy( npc.GameObject ).WithoutTags( "trigger" ).Run();
+		var up = Sweep( from, from + step );
+		// A fall onto a bevel can leave the capsule touching the floor on
+		// the next tick. Recover only a shallow, walkable contact. The return
+		// sweep must find the same surface from a clear position above it.
+		if ( planned && up.StartedSolid )
+		{
+			// Initial-overlap normals depend on sweep direction. Only the
+			// contact measured from clear space describes the real slope.
+			var raised = from + Vector3.Up * 6;
+			var contact = Sweep( raised, from - Vector3.Up );
+			if ( contact.StartedSolid || !contact.Hit || contact.Normal.z < .7f ||
+				contact.GameObject != up.GameObject || contact.EndPosition.z - center.z > from.z + 5 ) return false;
+			from = contact.EndPosition - center + Vector3.Up;
+			to = to.WithZ( from.z );
+			up = Sweep( from, from + step );
+		}
+		if ( up.StartedSolid ) return false;
+		var rise = up.Hit ? Vector3.Zero : step;
+		var across = Sweep( from + rise, to + rise );
+		if ( across.StartedSolid || across.Hit ) return false;
+		var down = Sweep( to + rise, to - Vector3.Up * (planned ? 192 : 32) );
+		if ( down.StartedSolid || !down.Hit || down.Normal.z < .7f )
+			return false;
+		landing = down.EndPosition - center + Vector3.Up;
+		return true;
+	}
+}

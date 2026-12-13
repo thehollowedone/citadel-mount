@@ -1,0 +1,122 @@
+using System;
+
+namespace Deadlock;
+
+public sealed partial class DeadlockSacrifice
+{
+	[Property] public string HitEffect { get; set; }
+	[Property] public string SuccessEffect { get; set; }
+	[Property] public float LightRate { get; set; }
+
+	private readonly List<(int Slot, Material Previous, Material Copy)> bulbs = [];
+	private ModelRenderer litBody;
+	private SoundHandle loop, cue;
+	private int loopIndex = -1;
+	private float retryLoop, clearBurst;
+	private GameObject burst;
+
+	private SoundHandle PlayCue( int index )
+	{
+		if ( index < 0 || index >= Sounds.Count ) return null;
+		var handle = DeadlockMapAudio.PlayAt( Sounds[index], WorldPosition );
+		if ( handle != null ) handle.DistanceAttenuation = true;
+		return handle;
+	}
+
+	private void EnterFeedback( ModelRenderer body, int stage, bool initial )
+	{
+		if ( Application.IsDedicatedServer ) return;
+		if ( stage is 8 or 9 )
+		{
+			if ( litBody != body ) BindBulbs( body );
+		}
+		else ReleaseBulbs();
+
+		if ( burst.IsValid() ) burst.Destroy();
+		if ( !initial && stage > 0 )
+		{
+			voice?.Stop( .05f );
+			voice = PlayCue( stage - 1 );
+			int accent = stage switch
+			{
+				1 => 11,
+				7 => Fast ? 13 : 12,
+				8 when Fast => 17,
+				9 => 14,
+				_ => -1
+			};
+			if ( accent >= 0 )
+			{
+				cue?.Stop( .05f );
+				cue = PlayCue( accent );
+			}
+			string path = stage == 9 ? SuccessEffect : stage <= 7 ? HitEffect : null;
+			if ( !string.IsNullOrEmpty( path ) && DeadlockParticleSystem.Load( path ) is { Definition: not null } asset )
+			{
+				burst = new GameObject( GameObject, true, "Vault feedback" ) { NetworkMode = NetworkMode.Never,
+					LocalPosition = Vector3.Zero, LocalRotation = Rotation.Identity };
+				var fx = burst.Components.Create<DeadlockParticleEffect>( false );
+				fx.Particle = asset;
+				fx.Loop = false;
+				fx.Enabled = true;
+				clearBurst = Time.Now + DestroyDelay;
+			}
+		}
+		UpdateFeedback( stage );
+	}
+
+	private void UpdateFeedback( int stage )
+	{
+		if ( Application.IsDedicatedServer ) return;
+		if ( burst.IsValid() && Time.Now >= clearBurst ) burst.Destroy();
+		int index = stage switch { 0 => 18, >= 1 and <= 6 => 15, 7 or 8 => 16, _ => -1 };
+		if ( index >= Sounds.Count || (index >= 0 && Sounds[index]?.Tracks is not { Length: > 0 }) ) index = -1;
+		if ( index >= 0 && (Scene.Camera is not { } camera ||
+			camera.WorldPosition.DistanceSquared( WorldPosition ) > Sounds[index].Radius * Sounds[index].Radius) ) index = -1;
+		if ( index != loopIndex )
+		{
+			loop?.Stop( .08f );
+			loop = null;
+			loopIndex = index;
+			retryLoop = 0;
+		}
+		if ( index >= 0 && loop is not { IsPlaying: true } && Time.Now >= retryLoop )
+		{
+			loop = PlayCue( index );
+			retryLoop = Time.Now + .25f;
+		}
+		if ( bulbs.Count == 0 ) return;
+		float remaining = Math.Max( 0, Deadline - Time.Now );
+		float wave = MathF.Cos( MathF.Tau * remaining * LightRate * (Fast && stage == 8 ? FastSpeed : 1) );
+		foreach ( var bulb in bulbs )
+			bulb.Copy.Set( "g_flSelfIllumScale", 6f + 4f * wave );
+	}
+
+	private void BindBulbs( ModelRenderer body )
+	{
+		ReleaseBulbs();
+		litBody = body;
+		for ( int slot = 0; slot < body.Materials.Count; slot++ )
+		{
+			var previous = body.Materials.GetOverride( slot );
+			var material = previous ?? body.Materials.GetOriginal( slot );
+			if ( material?.Name?.Contains( "/sinners_sacrifice_bulbs", StringComparison.OrdinalIgnoreCase ) != true ) continue;
+			var copy = material.CreateCopy( $"Vault_{GameObject.Id}_{slot}" );
+			copy.Set( "g_flSelfIllum", 1f );
+			copy.Set( "g_vSelfIllumMaskChannel", Vector4.Zero );
+			copy.Set( "g_flSelfIllumMaskFallback", 1f );
+			body.Materials.SetOverride( slot, copy );
+			bulbs.Add( (slot, previous, copy) );
+		}
+	}
+
+	private void ReleaseBulbs()
+	{
+		if ( litBody.IsValid() )
+			foreach ( var bulb in bulbs )
+				if ( bulb.Slot < litBody.Materials.Count && litBody.Materials.GetOverride( bulb.Slot ) == bulb.Copy )
+					litBody.Materials.SetOverride( bulb.Slot, bulb.Previous );
+		bulbs.Clear();
+		litBody = null;
+	}
+}

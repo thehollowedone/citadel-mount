@@ -73,12 +73,15 @@ namespace Deadlock.Particles
         /// killed parent particles read it from their parent system.
         /// </summary>
         public int KilledLastPass { get; private set; }
+        internal List<Particle> Deaths { get; private set; }
+        internal void TrackDeaths() => Deaths ??= [];
 
         /// <summary>
         /// Removes all particles that have been marked as killed, compacting the live array.
         /// </summary>
         public void PruneExpired()
         {
+            Deaths?.Clear();
             var alive = 0;
             for (var i = 0; i < Count; i++)
             {
@@ -90,6 +93,10 @@ namespace Deadlock.Particles
                     }
                     alive++;
                 }
+                else
+                {
+                    Deaths?.Add(current[i]);
+                }
             }
             KilledLastPass = Count - alive;
             Count = alive;
@@ -100,6 +107,8 @@ namespace Deadlock.Particles
         /// </summary>
         public void Clear()
         {
+            Deaths?.Clear();
+            KilledLastPass = 0;
             Count = 0;
         }
 

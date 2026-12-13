@@ -99,6 +99,7 @@ namespace Deadlock.Particles
                 ParticleField.LifeDuration => particle.Lifetime,
                 ParticleField.Yaw => particle.Rotation.X,
                 ParticleField.ParticleId => particle.ParticleId,
+                ParticleField.HitboxIndex => particle.HitboxIndex,
                 ParticleField.Pitch => particle.Rotation.Y,
                 ParticleField.Roll => particle.Rotation.Z,
                 ParticleField.RollSpeed => particle.RotationSpeed.Z,
@@ -171,6 +172,9 @@ namespace Deadlock.Particles
                     break;
                 case ParticleField.ParticleId:
                     particle.ParticleId = (int)value;
+                    break;
+                case ParticleField.HitboxIndex:
+                    particle.HitboxIndex = (int)value;
                     break;
                 case ParticleField.ParentParticleIndex:
                     particle.ParentParticleIndex = (int)value;

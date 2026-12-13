@@ -6,7 +6,7 @@ namespace Sandbox.Mounting.Deadlock;
 /// Where world geometry goes for culling: a cell of a grid over the map, apart for geometry that casts no shadows
 /// and for aggregates with LODs of their own (<see cref="LodAggregate"/>, else -1), whose switch distances apply.
 /// </summary>
-internal readonly record struct WorldCell( int X, int Y, int Z, bool NoShadows, int LodAggregate );
+internal readonly record struct WorldCell( int X, int Y, int Z, bool NoShadows, int LodAggregate, bool Overlay = false );
 
 /// <summary>
 /// A world aggregate's geometry in one <see cref="WorldCell"/> with one material and LOD levels: its fragments placed,
@@ -110,16 +110,16 @@ internal sealed partial class ModelImporter
 	/// g_nScaleTexCoord*ByModelScale* parameters), around an origin, so stretched pipes and cables keep their texel
 	/// size. 0 is no axis; 1 to 3 are x, y and z.
 	/// </summary>
-	private readonly record struct UvScaleByModel( int AxisU, int AxisV, float OriginU, float OriginV, int AxisU2, int AxisV2, float OriginU2, float OriginV2 )
+	internal readonly record struct UvScaleByModel( int AxisU, int AxisV, float OriginU, float OriginV, int AxisU2, int AxisV2, float OriginU2, float OriginV2 )
 	{
 		public bool Any => AxisU != 0 || AxisV != 0 || AxisU2 != 0 || AxisV2 != 0;
 	}
 
-	private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, UvScaleByModel> UvScales = new( StringComparer.OrdinalIgnoreCase );
+	private readonly System.Collections.Concurrent.ConcurrentDictionary<string, UvScaleByModel> _uvScales = mount.UvScales;
 
 	private UvScaleByModel GetUvScale( string material )
 	{
-		return UvScales.GetOrAdd( material ?? "", path =>
+		return _uvScales.GetOrAdd( material ?? "", path =>
 		{
 			if ( path.Length == 0 || !mount.FileExists( path + "_c" ) )
 				return default;
@@ -273,11 +273,18 @@ internal sealed partial class ModelImporter
 	/// full float layout.
 	/// </summary>
 #pragma warning disable CS0618
-	public static Mesh CreateChunkMesh( DeadlockMount mount, AggregateChunk chunk, int textureLevel, Material material = null )
+	public static Mesh CreateChunkMesh( DeadlockMount mount, AggregateChunk chunk, int textureLevel )
 	{
-		material ??= mount.LoadMaterial( chunk.Material, textureLevel );
+		var material = mount.LoadMaterial( chunk.Material, textureLevel );
 		var mesh = new Mesh( chunk.Material, material );
 		var vertices = System.Runtime.InteropServices.CollectionsMarshal.AsSpan( chunk.Vertices );
+		// PBR has no overlay clip-depth offset. Bias only the uploaded paint, leaving
+		// the original fragment and collision positions intact.
+		if ( MaterialImporter.IsRoadPaint( chunk.Material ) )
+		{
+			foreach ( ref var vertex in vertices )
+				vertex.Position += Unpack( vertex ).Normal * 0.125f;
+		}
 
 		if ( UsesPackedVertices( material ) )
 		{

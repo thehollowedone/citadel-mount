@@ -1,0 +1,306 @@
+using System;
+
+namespace Deadlock;
+
+public sealed partial class DeadlockPracticeTarget
+{
+	internal DeadlockLaneRoutes Match { get; private set; }
+
+	internal void ResetObjective( DeadlockLaneRoutes match )
+	{
+		Match = match;
+		DamageTaken = remaining = nextPulse = flash = 0;
+		protectionRemaining = restRemaining = healElapsed = presenceRemaining = 0;
+		displayed = -1;
+	}
+}
+
+public sealed partial class DeadlockLaneRoutes
+{
+	private enum Stage { Guardian, Walker, Watcher, Shrine, Patron }
+	private sealed record Objective( DeadlockPracticeTarget Target, int Team, int Lane, Stage Stage, Approach Goal )
+	{
+		public bool Alive => Target.IsValid() && Target.DamageTaken < Target.TotalHealth;
+	}
+
+	private readonly Dictionary<DeadlockPracticeTarget, Objective> objectives = [];
+	private DeadlockOrbStation station;
+	private DeadlockSoulLedger wallet;
+	private Func<GameObject, int> previousTeam;
+	private float nextWave, hold;
+	private bool latched;
+	[Sync( SyncFlags.FromHost )] public bool RoundLive { get; private set; }
+	[Sync( SyncFlags.FromHost )] public int Winner { get; private set; }
+	[Sync( SyncFlags.FromHost )] public int Wave { get; private set; }
+	[Sync( SyncFlags.FromHost )] public int RoundSeconds { get; private set; }
+	private float began;
+	[Sync( SyncFlags.FromHost )] public string RoundStatus { get; private set; }
+	private float refresh;
+	private static readonly int[] MatchLanes = [1, 4, 6];
+	[Property] public int GuardianSouls { get; set; }
+	[Property] public int TrooperSouls { get; set; } = 1;
+	[Property] public int WalkerSouls { get; set; }
+	[Property] public int WatcherSouls { get; set; }
+	[Property] public int ShrineSouls { get; set; }
+	[Property] public int NearShare { get; set; }
+	[Property] public float SiegeStart { get; set; }
+	[Property] public float SiegeEnd { get; set; }
+	[Property] public float SiegeBonus { get; set; }
+	internal float SiegeMultiplier => SiegeEnd > SiegeStart && SiegeBonus is > 0 and <= 100
+		? 1 + Math.Clamp( (RoundSeconds - SiegeStart) / (SiegeEnd - SiegeStart), 0, 1 ) * SiegeBonus * .01f : 1;
+
+	public bool StartMatch()
+	{
+		if ( !Networking.IsHost || Scene.IsEditor || !Active || RoundLive || Tracks.Count != 12 || Departures.Count != 24 ) return false;
+		var found = new List<Objective>();
+		foreach ( var target in GetComponentsInChildren<DeadlockPracticeTarget>( true ) )
+		{
+			var e = target.GetComponent<DeadlockEntity>();
+			if ( !e.IsValid() || !int.TryParse( e.Get( "teamnumber" ), out int team ) || team is not (2 or 3) ||
+				!int.TryParse( e.Get( "LaneNum" ), out int lane ) ) continue;
+			Stage? stage = e.Classname switch
+			{
+				"info_super_trooper_spawn" => Stage.Guardian,
+				"npc_boss_tier2" => Stage.Walker,
+				"npc_barrack_boss" => Stage.Watcher,
+				"destroyable_building" => Stage.Shrine,
+				"npc_boss_tier3" => Stage.Patron,
+				_ => null
+			};
+			if ( stage is null ) continue;
+			if ( !target.Active || !target.Body.IsValid() || !target.Hull.IsValid() || target.Capacity <= 0 ) return false;
+			var goal = stage == Stage.Shrine ? Approaches.FirstOrDefault( p => p.Target == target ) :
+				new Approach { Target = target, Team = team, Points = [WorldTransform.PointToLocal( target.WorldPosition )] };
+			if ( goal is null || (stage == Stage.Patron && (!target.Shield.IsValid() || target.PhaseTwoHealth <= 0)) ) return false;
+			found.Add( new( target, team, lane, stage.Value, goal ) );
+		}
+		foreach ( int team in new[]{ 2, 3 } )
+		{
+			if ( found.Count( o => o.Team == team && o.Stage == Stage.Patron ) != 1 ) return false;
+			foreach ( int lane in MatchLanes )
+			{
+				int Count( Stage stage ) => found.Count( o => o.Team == team && o.Lane == lane && o.Stage == stage );
+				if ( Count( Stage.Guardian ) != 1 || Count( Stage.Walker ) != 1 || Count( Stage.Watcher ) != 2 ||
+					Count( Stage.Shrine ) != (lane == 4 ? 0 : 1) ) return false;
+			}
+		}
+		if ( found.Count != 30 ) return false;
+		var orb = GetComponentsInChildren<DeadlockOrbStation>().FirstOrDefault( s => s.Active );
+		var ledger = Scene.GetSystem<DeadlockSoulLedger>();
+		if ( !orb.IsValid() || ledger == null || (ledger.InRound && wallet != ledger) ) return false;
+		EndMatch();
+		ClearUnits();
+		foreach ( var o in found )
+		{
+			objectives.Add( o.Target, o );
+			o.Target.ResetObjective( this );
+		}
+		station = orb;
+		wallet = ledger;
+		wallet.BeginRound();
+		previousTeam = wallet.TeamOf;
+		wallet.TeamOf = TeamFor;
+		RoundLive = true;
+		began = Time.Now;
+		ResetTimers( true );
+		nextWave = refresh = 0;
+		return true;
+	}
+
+	internal static int TeamFor( GameObject actor )
+	{
+		if ( !actor.IsValid() ) return 0;
+		if ( actor.GetComponentInParent<MountedLaneTrooper>() is { } unit )
+			return unit.EscortSource.IsValid() ? unit.EscortSource.EscortTeam : unit.LaneTeam;
+		if ( actor.GetComponentInParent<DeadlockHero>() is { } hero ) return hero.SpawnTeam;
+		return actor.GetComponentInParent<PlayerController>().IsValid() ? 2 : 0;
+	}
+
+	private bool Open( Objective o )
+	{
+		bool Up( Stage stage, int lane )
+		{
+			foreach ( var x in objectives.Values )
+				if ( x.Team == o.Team && x.Stage == stage && x.Lane == lane && x.Alive ) return true;
+			return false;
+		}
+		return o.Stage switch
+		{
+			Stage.Guardian => true,
+			Stage.Walker => !Up( Stage.Guardian, o.Lane ),
+			Stage.Watcher => !Up( Stage.Walker, o.Lane ),
+			Stage.Shrine => !Up( Stage.Watcher, o.Lane ) || !Up( Stage.Watcher, 4 ),
+			Stage.Patron => !Up( Stage.Shrine, 1 ) && !Up( Stage.Shrine, 6 ),
+			_ => false
+		};
+	}
+
+	internal bool AllowsHit( DeadlockPracticeTarget target, GameObject actor ) =>
+		RoundLive && objectives.TryGetValue( target, out var o ) && TeamFor( actor ) == 5 - o.Team && Open( o );
+
+	internal void ObjectiveDown( DeadlockPracticeTarget target )
+	{
+		refresh = 0;
+		if ( !Networking.IsHost || !RoundLive || !objectives.TryGetValue( target, out var o ) || o.Alive ) return;
+		if ( o.Stage != Stage.Patron )
+		{
+			if ( o.Stage is Stage.Guardian or Stage.Walker or Stage.Watcher && GetComponent<DeadlockZiplines>() is { } rails )
+			{
+				static string GuardName( Objective objective )
+				{
+					var entity = objective.Target.GetComponent<DeadlockEntity>();
+					if ( objective.Stage == Stage.Guardian ) return entity.Get( "BossName" );
+					var name = entity.TargetName;
+					return name?.StartsWith( "[PR#]", StringComparison.Ordinal ) == true ? name[5..] : name;
+				}
+				rails.GuardDown( o.Lane, o.Team, GuardName( o ), name => objectives.Values.Any( x =>
+					x.Lane == o.Lane && x.Team == o.Team && x.Alive && GuardName( x ) == name ) );
+			}
+			var reward = o.Stage switch
+			{
+				Stage.Guardian => GuardianSouls,
+				Stage.Walker => WalkerSouls,
+				Stage.Watcher => WatcherSouls,
+				Stage.Shrine => ShrineSouls,
+				_ => 0
+			};
+			wallet.AwardObjective( 5 - o.Team, reward, target.WorldPosition, NearShare );
+			return;
+		}
+		Winner = 5 - o.Team;
+		RoundLive = false;
+		RoundStatus = Winner == 2 ? "Amber wins" : "Sapphire wins";
+	}
+
+	internal Approach RoundGoal( MountedLaneTrooper unit )
+	{
+		if ( !RoundLive || unit.LaneIndex < 0 || unit.LaneIndex >= Tracks.Count ) return null;
+		var track = Tracks[unit.LaneIndex];
+		int side = track.Lane == 4 ? (track.Slot < 2 ? 1 : 6) : track.Lane;
+		Approach best = null;
+		float nearest = float.MaxValue;
+		foreach ( var o in objectives.Values )
+		{
+			if ( o.Team == unit.LaneTeam ) continue;
+			if ( o.Stage == Stage.Shrine ? o.Lane != side : o.Stage != Stage.Patron && o.Lane != track.Lane ) continue;
+			if ( !o.Alive || !o.Target.Active ) continue;
+			float d = unit.WorldPosition.DistanceSquared( o.Target.WorldPosition );
+			if ( d >= nearest || d > (o.Stage == Stage.Patron ? 2700 * 2700 : 1250 * 1250) || !Open( o ) ) continue;
+			if ( o.Stage == Stage.Shrine && FindShrine( unit ) != o.Goal ) continue;
+			nearest = d;
+			best = o.Goal;
+		}
+		return best;
+	}
+
+	internal bool CanAttackFrom( MountedLaneTrooper unit, Approach path, Vector3 position )
+	{
+		if ( !path.Target.IsValid() || !objectives.TryGetValue( path.Target, out var o ) ||
+			o.Goal != path || !o.Alive || !AllowsHit( o.Target, unit.GameObject ) ) return false;
+		if ( o.Stage == Stage.Shrine ) return FindShrineAt( unit, position ) == path;
+		if ( o.Target.ShieldActive && o.Target.Shield.FindClosestPoint( position ).DistanceSquared( position ) >= .01f ) return false;
+		float range = unit.Against( o.Target )?.Range ?? unit.ShrineRange;
+		return position.DistanceSquared( o.Target.WorldPosition ) <= range * range;
+	}
+
+	internal void DropWaveSoul( MountedLaneTrooper unit, GameObject attacker )
+	{
+		int team = 5 - unit.LaneTeam;
+		var owner = TeamFor( attacker ) == team && !attacker.GetComponentInParent<MountedLaneTrooper>().IsValid() ? attacker : null;
+		DeadlockSouls.LaunchLane( station, unit.WorldPosition, unit.WorldRotation.Right, team, TrooperSouls, owner );
+	}
+
+	public void EndMatch()
+	{
+		if ( !Networking.IsHost || objectives.Count == 0 ) return;
+		RoundLive = false;
+		foreach ( var o in objectives.Values ) if ( o.Target.IsValid() ) o.Target.ResetObjective( null );
+		objectives.Clear();
+		wallet.EndRound();
+		if ( wallet.TeamOf == TeamFor ) wallet.TeamOf = previousTeam;
+		previousTeam = null;
+		wallet = null;
+		station = null;
+		ClearUnits();
+		Wave = Winner = RoundSeconds = 0;
+		ResetTimers( false );
+		RoundStatus = null;
+	}
+
+	private DeadlockMidboss pit;
+	private void ResetTimers( bool match )
+	{
+		GetComponent<DeadlockZiplines>()?.ResetControl( match );
+		GetComponent<DeadlockEncounters>()?.ResetPendingRewards();
+		GetComponent<DeadlockRift>()?.Restart( match );
+		pit = GetComponentsInChildren<DeadlockMidboss>().FirstOrDefault();
+		if ( pit.IsValid() ) pit.Restart( match ? this : null );
+		foreach ( var bridge in GetComponentsInChildren<DeadlockBridge>() ) bridge.RestartClock();
+		foreach ( var point in GetComponentsInChildren<DeadlockCapturePoint>() ) point.RestartClock( match );
+	}
+
+	private void UpdateMatch()
+	{
+		if ( Scene.IsEditor || Departures.Count != 24 ) return;
+		if ( !Application.IsDedicatedServer && Scene.Camera.IsValid() )
+		{
+			bool pressed = Networking.IsHost && Input.Down( "Use" ) && Input.Down( "Reload" );
+			if ( !pressed ) { latched = false; hold = 0; }
+			else if ( !latched && (hold += Time.Delta) >= 2 )
+			{
+				latched = true;
+				if ( RoundLive ) EndMatch();
+				else StartMatch();
+			}
+			string text = RoundLive ? $"{RoundSeconds / 60:00}:{RoundSeconds % 60:00}   Wave {Wave}\n{RoundStatus}" : RoundStatus;
+			if ( RoundLive && pit.IsValid() )
+			{
+				if ( pit.Waiting ) text += $"\nMidboss in {Math.Max( 0, pit.SpawnAt - RoundSeconds )}s";
+				if ( pit.AmberStacks + pit.SapphireStacks > 0 )
+					text += $"\nPit bonus   Amber ×{pit.AmberStacks}   Sapphire ×{pit.SapphireStacks}";
+			}
+			if ( RoundLive && GetComponent<DeadlockRift>() is { Active: true } rift && rift.Status.Length > 0 )
+				text += "\n" + rift.Status;
+			if ( Networking.IsHost && (pressed || (!RoundLive && Input.Down( "Reload" )) || Winner != 0) )
+				text += RoundLive ? "   Hold Use + Reload to stop" : "   Hold Use + Reload to start a match";
+			if ( !string.IsNullOrEmpty( text ) )
+				Scene.Camera.Hud.DrawText( text, 18, Color.White, new Vector2( Screen.Width * .5f, Screen.Height * .1f ), TextFlag.Center );
+		}
+		if ( !Networking.IsHost ) return;
+		if ( !RoundLive )
+		{
+			if ( Winner != 0 && (deployed.Count > 0 || fallen.Count > 0) ) ClearUnits();
+			return;
+		}
+		RoundSeconds = (int)Math.Max( 0, Time.Now - began );
+		if ( Time.Now >= nextWave )
+		{
+			nextWave = Time.Now + 30;
+			Wave++;
+			foreach ( var source in Departures )
+			{
+				if ( UnitAt( source ).IsValid() ) continue;
+				var track = Tracks[source.TrackIndex];
+				TryDeployTrooper( source.Team, track.Lane, track.Slot, track.Slot == 3 );
+			}
+		}
+		if ( Time.Now < refresh ) return;
+		refresh = Time.Now + .5f;
+		string Status( int team )
+		{
+			var goals = objectives.Values.Where( o => o.Team == team && o.Alive && Open( o ) ).ToArray();
+			var core = goals.FirstOrDefault( o => o.Stage == Stage.Patron );
+			if ( core != null ) return $"{(core.Target.PhaseTwo ? "Core" : "Patron")} {MathF.Ceiling( core.Target.TotalHealth - core.Target.DamageTaken )}";
+			string Lane( int lane )
+			{
+				string name = lane == 1 ? "Yellow" : lane == 4 ? "Blue" : "Purple";
+				var goal = goals.FirstOrDefault( o => o.Lane == lane );
+				if ( goal == null ) return $"{name} clear";
+				float percent = 100 * (1 - goal.Target.DamageTaken / goal.Target.TotalHealth);
+				return $"{name} {goal.Stage} {MathF.Ceiling( percent )}%";
+			}
+			return string.Join( "  ", MatchLanes.Select( Lane ) );
+		}
+		RoundStatus = $"Amber   {Status( 2 )}\nSapphire   {Status( 3 )}";
+	}
+}

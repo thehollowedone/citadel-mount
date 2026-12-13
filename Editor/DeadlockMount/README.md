@@ -168,8 +168,9 @@ Both projects are MIT licensed.
 - Animation: heroes play their AnimGraph 2 graphs (`hero.vnmgraph+<hero>`, with every child graph and clip) through
   a port of the AnimGraph 2 runtime, matching ValveResourceFormat's poses exactly. The `Deadlock Animator`
   component plays a model's graph and takes its parameters (`forward_speed`, `base_action`...).
-- Playing as a hero: `Deadlock Map`'s Spawn Hero (Drifter by default; None to turn it off) spawns a `Deadlock Hero`
-  at one of the map's spawn points when the game starts, or add `Deadlock Hero` to a GameObject yourself. Pick
+- Leave **Spawn Hero** at **None** to use your game's player and camera. In a scene without an active player
+  controller or existing hero, selecting a hero spawns one when the map loads and removes it when the map unloads.
+  You can also add `Deadlock Hero` to a GameObject yourself. Pick
   the hero by its in-game name. It moves like the game with the hero's own VData: run speed, out of combat sprint,
   acceleration, crouch, jump and air jump, ground and air dash (stamina, distance, duration, the dash curve), dash
   jump (its timing window, 19 m), slide (held crouch, the dash slide lockout and fail speed, activation speeds, the
@@ -259,12 +260,13 @@ Both projects are MIT licensed.
 - Scene object fade distances have no s&box equivalent. light_rect lights are drawn as 90 degree spot lights.
 - Map VPKs share s&box's single mount namespace: where community (bhop) maps bundle a file under a path the
   base content or another map also uses, one version serves all of them.
-- dl_midtown is big: its world is about 37 million vertices once its fragments are placed (2 GB of VRAM with
-  their indices, at 48 bytes per vertex), and its material textures are about 4 GB. Its world geometry has no
-  lower LODs to fall back on (the map compiler only gives fragments LOD 0), so instead dl_midtown loads textures
-  larger than 1024 one mip down, from its own copies of its materials and models (`TextureLevels` in `MapLoader.cs`,
-  `DeadlockMount.Reduced.cs`), which takes them to about 1.25 GB. Its lightmaps, cubemaps, probes and fog keep
-  their full detail, as does everything outside the map.
+- Hideout and Midtown share a texture policy. The mount skips up to two of the largest mip levels on 2D
+  material textures when the longer side would remain at least 1024 pixels. It reads only the necessary
+  prefix of the mip chain. Cubemaps, volume textures, arrays, raw images and baked lighting retain full
+  detail. See `MapLoader.cs` and `DeadlockMount.Reduced.cs`.
+- Up to two workers decode world aggregates, with one finished aggregate queued for upload. The outline
+  and bloom passes reuse the base meshes with per-renderer material overrides. Midtown still expands
+  fragments into about 37 million placed vertices. The mount keeps the map's available LODs.
 - Cloth (`m_pFeModel`, 88 models) isn't simulated: s&box has no cloth solver (its native code only keeps Source 2's
   schema types, and physics bones only cover bone-merged accessories), so it would take a custom simulation. Until
   then cloth follows its pins (`ModelImporter.Cloth.cs`): it moves with the body but doesn't swing, hang or collide.

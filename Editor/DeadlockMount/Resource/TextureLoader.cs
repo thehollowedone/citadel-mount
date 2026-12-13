@@ -21,7 +21,7 @@ internal sealed class TextureLoader( string filePath ) : ResourceLoader<Deadlock
 
 	private static Texture CreateFromImage( CompiledTexture texture )
 	{
-		var bitmap = Bitmap.CreateFromBytes( texture.ReadRawImage() )
+		using var bitmap = Bitmap.CreateFromBytes( texture.ReadRawImage() )
 			?? throw new InvalidDataException( "Texture image data could not be decoded." );
 
 		return bitmap.ToTexture( true );

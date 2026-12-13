@@ -35,6 +35,7 @@ namespace Deadlock.Animation
         }
 
         public StateIndex ActiveStateIndex { get; private set; } = -1;
+        internal StateIndex? InitialStateIndex { get; set; }
         public TransitionNode? ActiveTransition { get; private set; }
         public StateInfo[] States;
 
@@ -100,7 +101,7 @@ namespace Deadlock.Animation
                 }
             }
 
-            return DefaultStateIndex;
+            return InitialStateIndex ?? DefaultStateIndex;
         }
 
         /// <summary>

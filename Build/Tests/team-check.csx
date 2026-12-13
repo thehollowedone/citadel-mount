@@ -1,0 +1,92 @@
+var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+if(mount?.IsMounted!=true)return new {Ready=false};
+var scene=new Scene();
+try
+{
+    using var scope=scene.Push();
+    void Tick(int count){for(int i=0;i<count;i++)scene.GameTick(1f/30);}
+    var map=new GameObject(true,"Practice teams").Components.Create<Deadlock.DeadlockMap>();
+    map.MapName="dl_hideout";
+    map.SpawnHero="";
+    map.LoadMap();
+    Tick(4);
+    var station=scene.GetAllComponents<Deadlock.DeadlockTeamStation>().SingleOrDefault();
+    var bonk=scene.GetAllComponents<Deadlock.DeadlockBonk>().SingleOrDefault();
+    if(station==null || bonk==null)return new {Ready=true,Passed=false,station=station!=null,bonk=bonk!=null};
+    bool wired=station.Sheet==11 && station.Tint==new Vector3(195,82,26) &&
+        station.Radius==40 && station.Reach==150 && station.Respawn==1 && station.Expiration==300 &&
+        new[]{station.Spawn,station.Claim,station.Punch,station.Hum,bonk.Cue}.All(x=>x?.Tracks?.Length>0) &&
+        bonk.Range==32 && bonk.Volume.IsTrigger && station.Practice.Training;
+    var floor=new GameObject(false,"Floor");
+    floor.WorldPosition=Vector3.Up*24000;
+    var shape=floor.Components.Create<BoxCollider>();
+    shape.Static=true;
+    shape.Scale=new Vector3(1400,1400,32);
+    floor.Enabled=true;
+    var feet=floor.WorldPosition+Vector3.Up*17;
+    PlayerController Add(Vector3 position)
+    {
+        var go=new GameObject(false,"Visitor");
+        go.WorldPosition=position;
+        go.Tags.Add("player");
+        var pc=go.Components.Create<PlayerController>();
+        go.Enabled=true;
+        return pc;
+    }
+    Deadlock.DeadlockTeamPickup Token()=>scene.GetAllComponents<Deadlock.DeadlockTeamPickup>().SingleOrDefault(t=>t.Active);
+    var a=Add(feet);
+    Tick(5);
+    station.WorldPosition=a.EyePosition+Vector3.Forward*84;
+    Tick(160);
+    bool solo=Token()==null;
+    var b=Add(feet+Vector3.Left*260);
+    Tick(126);
+    bool delayed=Token()==null;
+    Tick(48);
+    var token=Token();
+    if(token==null)return new {Ready=true,Passed=false,solo,delayed,wired,reason="no pickup"};
+    var enemy=scene.GetAllComponents<Deadlock.DeadlockTrainee>().Single(x=>x.Faction==Sandbox.Npcs.Factions.Enemy);
+    var ally=scene.GetAllComponents<Deadlock.DeadlockTrainee>().Single(x=>x.Faction==Sandbox.Npcs.Factions.Ally);
+    var original=enemy.GetDisposition(a.GameObject);
+    var other=enemy.GetDisposition(b.GameObject);
+    void Hit(Deadlock.DeadlockTeamPickup item,PlayerController pc,bool melee)
+    {
+        var hit=new DamageInfo{Attacker=pc.GameObject,Damage=10,Position=station.WorldPosition};
+        if(melee) hit.Tags.Add("melee");
+        ((Component.IDamageable)item).OnDamage(hit);
+    }
+    Hit(token,a,false);
+    Hit(token,b,true);
+    bool denied=!station.Switched(a.GameObject) && !station.Switched(b.GameObject);
+    Hit(token,a,true);
+    Hit(token,a,true);
+    Tick(5);
+    bool changed=station.Switched(a.GameObject) && Token()==null &&
+        enemy.GetDisposition(a.GameObject)==Sandbox.Npcs.Disposition.Friendly &&
+        ally.GetDisposition(a.GameObject)==Sandbox.Npcs.Disposition.Hostile && enemy.GetDisposition(b.GameObject)==other;
+    var details=new { swapped=station.Switched(a.GameObject),empty=Token()==null,
+        original=original.ToString(),beforeOther=other.ToString(),second=enemy.GetDisposition(b.GameObject).ToString(),
+        first=enemy.GetDisposition(a.GameObject).ToString(),friend=ally.GetDisposition(a.GameObject).ToString() };
+    Tick(33);
+    bool respawn=Token()!=null && Token()!=token;
+    if(respawn)Hit(Token(),a,true);
+    Tick(4);
+    bool restored=!station.Switched(a.GameObject) && enemy.GetDisposition(a.GameObject)==original;
+    b.GameObject.Destroy();
+    Tick(40);
+    bool gone=Token()==null;
+    var field=bonk.GetType().GetField("sound",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+    bonk.WorldPosition=a.WorldPosition+Vector3.Up*12;
+    Tick(8);
+    bool low=field.GetValue(bonk)==null;
+    bonk.WorldPosition=a.EyePosition;
+    Tick(8);
+    var sound=field.GetValue(bonk);
+    Tick(18);
+    bool once=sound!=null && object.ReferenceEquals(field.GetValue(bonk),sound);
+    bonk.Enabled=false;
+    bool stopped=field.GetValue(bonk)==null;
+    return new {Ready=true,Passed=wired&&solo&&delayed&&denied&&changed&&respawn&&restored&&gone&&low&&once&&stopped,
+        wired,solo,delayed,denied,changed,details,respawn,restored,gone,low,once,stopped,dist=a.EyePosition.Distance(station.WorldPosition)};
+}
+finally{scene.Destroy();}

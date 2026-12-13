@@ -32,23 +32,25 @@ namespace Deadlock.Particles.Utils
     {
         public static SplineCurve GetCoefficients(CurvePoint p0, CurvePoint p1)
         {
-            // Here we have to find the coefficients to use to interpolate between p0 and p1.
+            // Hermite coefficients in the input's own units. A linear handle follows
+            // the chord, even when the opposite handle has an explicit slope.
+            var width = p1.X - p0.X;
+            if (width <= 0f)
+                return new SplineCurve { Start = p0.Pos, End = p1.Pos, a = p1.Y };
 
-            // I have no clue what they do to interpolate just from two linear values.
-
-            // There's no way they fit curves in real time. We're working with the same data that the game does.
-            // So they have to be doing *something* that lets them interpolate between two
-            // curve points with only tangents while still passing through both points.
-
-            // TEMP SOLUTION (sucks): Linear interpolate between points
+            var chord = (p1.Y - p0.Y) / width;
+            static bool UsesSlope(CurvePoint.TangentType type) => type is CurvePoint.TangentType.Spline
+                or CurvePoint.TangentType.Mirror or CurvePoint.TangentType.Free;
+            var start = UsesSlope(p0.OutgoingTangent) ? p0.SlopeOutgoing : chord;
+            var end = UsesSlope(p1.IncomingTangent) ? p1.SlopeIncoming : chord;
             return new SplineCurve
             {
                 Start = p0.Pos,
                 End = p1.Pos,
                 a = p0.Y,
-                b = (p1.Y - p0.Y) / (p1.X - p0.X),
-                c = 0,
-                d = 0,
+                b = start,
+                c = (2f * (chord - start) + (chord - end)) / width,
+                d = ((start - chord) + (end - chord)) / (width * width),
             };
         }
     }
@@ -124,22 +126,22 @@ namespace Deadlock.Particles.Utils
             curveDomainMin = new Vector2(domainMin[0], domainMin[1]);
             curveDomainMax = new Vector2(domainMax[0], domainMax[1]);
 
-            // Truncate both arrays to the shorter count when their lengths differ
-            // (m_tangents can be missing or short in old content).
+            // Older definitions omit some tangent records. Keep the keys and use linear handles there.
             var splines = curveInfo.GetArray("m_spline");
             var tangents = curveInfo.ContainsKey("m_tangents") ? curveInfo.GetArray("m_tangents") : [];
-            var pointCount = Math.Min(splines.Count, tangents.Count);
+            var pointCount = splines.Count;
 
             var CurvePoints = new CurvePoint[pointCount];
 
             for (var i = 0; i < pointCount; i++)
             {
+                var tangent = i < tangents.Count ? tangents[i] : null;
                 CurvePoints[i] = new CurvePoint
                 {
                     X = splines[i].GetFloatProperty("x"),
                     Y = splines[i].GetFloatProperty("y"),
-                    IncomingTangent = CurvePoint.GetTangentType(tangents[i].GetStringProperty("m_nIncomingTangent")),
-                    OutgoingTangent = CurvePoint.GetTangentType(tangents[i].GetStringProperty("m_nOutgoingTangent")),
+                    IncomingTangent = CurvePoint.GetTangentType(tangent?.GetStringProperty("m_nIncomingTangent")),
+                    OutgoingTangent = CurvePoint.GetTangentType(tangent?.GetStringProperty("m_nOutgoingTangent")),
                     SlopeIncoming = splines[i].GetFloatProperty("m_flSlopeIncoming"),
                     SlopeOutgoing = splines[i].GetFloatProperty("m_flSlopeOutgoing"),
                 };
@@ -157,7 +159,7 @@ namespace Deadlock.Particles.Utils
             var min = curveDomainMin.X;
             var max = curveDomainMax.X;
 
-            if (isLooped)
+            if (isLooped && max > min)
             {
                 // Wrap value past min-max range
                 return MathUtils.Wrap(value, min, max);

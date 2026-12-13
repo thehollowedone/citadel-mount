@@ -17,17 +17,57 @@ public static class DeadlockMaterialExpressions
 
 	private const int TimeFunction = 27;
 
-	private static readonly List<(Material Material, string Parameter, byte[] Code)> Animated = new();
+	private static readonly List<(Material Material, string Target, byte[] Code)> Animated = new();
+	private static readonly EvaluationFrame AnimationFrame = new();
 	private static readonly Dictionary<Material, List<(string Parameter, byte[] Code)>> PerEntityParameters = new();
+
+	private sealed class EvaluationFrame
+	{
+		public readonly Stack<Vector4> Stack = new();
+		private Vector4[] locals;
+		private int written;
+
+		public void Reset()
+		{
+			Stack.Clear();
+			if ( written == 0 ) return;
+			Array.Clear( locals, 0, written );
+			written = 0;
+		}
+
+		public void Store( byte slot, Vector4 value )
+		{
+			locals ??= new Vector4[256];
+			locals[slot] = value;
+			written = Math.Max( written, slot + 1 );
+		}
+
+		public Vector4 Load( byte slot ) => slot < written ? locals[slot] : default;
+	}
+
+	internal static void ClearCache()
+	{
+		lock ( Animated )
+		{
+			Animated.Clear();
+			AnimationFrame.Reset();
+		}
+		lock ( PerEntityParameters ) PerEntityParameters.Clear();
+	}
 
 	/// <summary>
 	/// Runs an expression. Attributes come from <paramref name="attribute"/> by their name's hash; an attribute it
 	/// doesn't know, a function or instruction this doesn't, gives null.
 	/// </summary>
 	public static Vector4? Evaluate( byte[] code, float time, Func<uint, Vector4?> attribute = null )
+		=> Run( code, time, attribute, new EvaluationFrame() );
+
+	private static Vector4? Run( byte[] code, float time, Func<uint, Vector4?> attribute, EvaluationFrame frame )
 	{
-		var stack = new Stack<Vector4>();
-		var locals = new Vector4[256];
+		// Import callbacks may recursively evaluate other programs. Only the locked
+		// animation loop, which never invokes an attribute callback, shares a frame.
+		frame.Reset();
+		var stack = frame.Stack;
 		var pc = 0;
 
 		try
@@ -73,11 +113,11 @@ public static class DeadlockMaterialExpressions
 					}
 
 					case 0x08:
-						locals[code[pc++]] = stack.Pop();
+						frame.Store( code[pc++], stack.Pop() );
 						break;
 
 					case 0x09:
-						stack.Push( locals[code[pc++]] );
+						stack.Push( frame.Load( code[pc++] ) );
 						break;
 
 					case >= 0x0D and <= 0x17:
@@ -272,20 +312,34 @@ public static class DeadlockMaterialExpressions
 	/// </summary>
 	public static bool Apply( Material material, string parameter, Vector4 value )
 	{
-		if ( TryLayer( parameter, "g_vScaleRotationTranslation", out var layer ) )
-			material.Set( $"g_vUvTransform{layer}", UvTransform( value ) );
-		else if ( TryLayer( parameter, "g_vRevealScaleRotationTranslation", out layer ) )
-			material.Set( $"g_vRevealUvTransform{layer}", UvTransform( value ) );
-		else if ( parameter == "g_vOverlayScaleRotationTranslation" )
-			material.Set( "g_vOverlayUvTransform", UvTransform( value ) );
-		else if ( parameter == "g_vSelfIllumTint1" )
-			material.Set( "g_vSelfIllumTint", new Vector3( value.x, value.y, value.z ) );
-		else if ( parameter == "g_flSelfIllumScale1" )
-			material.Set( "g_flSelfIllumScale", value.x );
-		else
-			return false;
-
+		if ( TargetFor( parameter ) is not { } target ) return false;
+		Write( material, target, value );
 		return true;
+	}
+
+	private static string TargetFor( string parameter )
+	{
+		if ( TryLayer( parameter, "g_vScaleRotationTranslation", out var layer ) )
+			return $"g_vUvTransform{layer}";
+		if ( TryLayer( parameter, "g_vRevealScaleRotationTranslation", out layer ) )
+			return $"g_vRevealUvTransform{layer}";
+		return parameter switch
+		{
+			"g_vOverlayScaleRotationTranslation" => "g_vOverlayUvTransform",
+			"g_vSelfIllumTint1" => "g_vSelfIllumTint",
+			"g_flSelfIllumScale1" => "g_flSelfIllumScale",
+			_ => null
+		};
+	}
+
+	private static void Write( Material material, string target, Vector4 value )
+	{
+		if ( target == "g_vSelfIllumTint" )
+			material.Set( target, new Vector3( value.x, value.y, value.z ) );
+		else if ( target == "g_flSelfIllumScale" )
+			material.Set( target, value.x );
+		else
+			material.Set( target, UvTransform( value ) );
 	}
 
 	private static bool TryLayer( string parameter, string prefix, out string layer )
@@ -310,8 +364,9 @@ public static class DeadlockMaterialExpressions
 	/// </summary>
 	public static void Animate( Material material, string parameter, byte[] code )
 	{
+		if ( TargetFor( parameter ) is not { } target ) return;
 		lock ( Animated )
-			Animated.Add( (material, parameter, code) );
+			Animated.Add( (material, target, code) );
 	}
 
 	/// <summary>
@@ -364,10 +419,10 @@ public static class DeadlockMaterialExpressions
 		{
 			Animated.RemoveAll( x => !x.Material.IsValid() );
 
-			foreach ( var (material, parameter, code) in Animated )
+			foreach ( var (material, target, code) in Animated )
 			{
-				if ( Evaluate( code, time ) is { } value )
-					Apply( material, parameter, value );
+				if ( Run( code, time, null, AnimationFrame ) is { } value )
+					Write( material, target, value );
 			}
 		}
 	}

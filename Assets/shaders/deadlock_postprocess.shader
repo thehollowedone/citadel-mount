@@ -17,7 +17,7 @@ MODES
 
 COMMON
 {
-	#include "postprocess/shared.hlsl"
+	#include "sbox/post/shared.slangh"
 }
 
 struct VertexInput
@@ -49,13 +49,14 @@ VS
 
 PS
 {
-	#include "postprocess/common.hlsl"
+	#include "sbox/post/common.slangh"
 
 	Texture2D g_tColorBuffer < Attribute( "ColorBuffer" ); SrgbRead( false ); >;
 	Texture2D g_tBloom < Attribute( "BloomTexture" ); SrgbRead( false ); >;
 
 	// The camera's exposure times the exposure bias.
 	float g_flExposure < Attribute( "Exposure" ); Default( 1 ); >;
+	float g_flDeadlockAdaptiveExposure < Attribute( "DeadlockAdaptiveExposure" ); Default( 0 ); >;
 
 	// Bloom added before tonemapping, and screened over after it.
 	float g_flBloomAdd < Attribute( "BloomAdd" ); Default( 0 ); >;
@@ -89,7 +90,8 @@ PS
 		float4 hdr = max( 0.0, g_tColorBuffer.Sample( g_sPointClamp, uv ) );
 		float3 bloom = g_tBloom.SampleLevel( g_sBilinearClamp, uv, 0 ).rgb;
 
-		float3 color = hdr.rgb * g_flExposure + bloom * g_flBloomAdd;
+		float exposure = g_flExposure * (g_flDeadlockAdaptiveExposure > 0.5 && g_flToneMapScalarLinear > 0 ? g_flToneMapScalarLinear : 1);
+		float3 color = hdr.rgb * exposure + bloom * g_flBloomAdd;
 
 		[branch]
 		if ( g_flVignette > 0.5 )
@@ -116,7 +118,7 @@ PS
 		if ( g_flBloomScreen > 0.0 )
 		{
 			float3 encoded = LinearToSrgb( mapped );
-			float3 b = bloom * g_flExposure;
+			float3 b = bloom * exposure;
 			float3 glow = saturate( b / ( b + 0.187 ) * 1.035 ) * g_flBloomScreen;
 			mapped = SrgbToLinear( encoded + glow - encoded * glow );
 		}

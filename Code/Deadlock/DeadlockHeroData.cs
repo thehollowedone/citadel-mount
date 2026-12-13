@@ -17,6 +17,12 @@ public sealed class DeadlockHeroData
 	public const float UnitsPerMeter = 39.37f;
 
 	public string Name { get; private init; }
+	public int HeroId { get; private init; }
+	public sealed record Slot( string Key, string Kind, float Cooldown, float Range, float Duration );
+	public sealed record PrimaryAction( string Key, float Interval, int Capacity, float Range, float Damage,
+		int Count, float FalloffStart, float FalloffEnd, float EndScale, string Flash );
+	public PrimaryAction Primary { get; private init; }
+	public IReadOnlyList<Slot> Signatures { get; private init; } = [];
 	public string ModelName { get; private init; } = "models/heroes_wip/drifter/drifter.vmdl";
 
 	// Starting stats.
@@ -108,6 +114,10 @@ public sealed class DeadlockHeroData
 	/// a heavy one strikes.
 	/// </summary>
 	public float LightMeleeMaxHoldTime { get; private init; } = 0.2f;
+	public float MeleeReach { get; private init; } = 5 * UnitsPerMeter;
+	public float MaxHealth { get; private init; } = 740;
+	public float HealthRegen { get; private init; } = 2;
+	public float RestRegen { get; private init; }
 	public float HeavyMeleeRequiredHoldTime { get; private init; } = 0.55f;
 
 	/// <summary>
@@ -234,13 +244,44 @@ public sealed class DeadlockHeroData
 		var mantle = Ability( "ESlot_Ability_Mantle", "citadel_ability_mantle" );
 		var melee = Ability( "ESlot_Weapon_Melee", "citadel_hold_melee" );
 		var attacks = melee.GetSubCollection( "m_mapAttacks" );
+		var signatures = new Slot[4];
+		for ( var i = 0; i < signatures.Length; i++ )
+		{
+			var key = abilities.GetStringProperty( $"ESlot_Signature_{i + 1}" );
+			if ( string.IsNullOrEmpty( key ) || abilitiesFile?.Get( key ) is not { } ability ) continue;
+			signatures[i] = new Slot( key, ability.GetStringProperty( "_class" ),
+				AbilityProperty( ability, "AbilityCooldown", 0 ), AbilityProperty( ability, "AbilityCastRange", 0 ),
+				AbilityProperty( ability, "AbilityDuration", 0 ) );
+		}
+		PrimaryAction primary = null;
+		var primaryKey = abilities.GetStringProperty( "ESlot_Weapon_Primary" );
+		if ( !string.IsNullOrEmpty( primaryKey ) &&
+			abilitiesFile?.Get( primaryKey )?.GetSubCollection( "m_mapWeaponInfos" )?.GetSubCollection( "primary" ) is { } info )
+		{
+			float Number( string key, float fallback, float min, float max )
+			{
+				var n = info.GetFloatProperty( key, fallback );
+				return float.IsFinite( n ) ? Math.Clamp( n, min, max ) : fallback;
+			}
+			primary = new PrimaryAction( primaryKey, Number( "m_flCycleTime", .2f, .025f, 10 ),
+				(int)Number( "m_iClipSize", 0, 0, 1000 ), Number( "m_flRange", 4000, 1, 50000 ),
+				Number( "m_flBulletDamage", 0, 0, 1000 ), (int)Number( "m_iBullets", 1, 1, 64 ),
+				Number( "m_flDamageFalloffStartRange", 0, 0, 50000 ), Number( "m_flDamageFalloffEndRange", 0, 0, 50000 ),
+				Number( "m_flDamageFalloffEndScale", 1, 0, 1 ), info.GetStringProperty( "m_szMuzzleFlashEffectName" ) );
+		}
 
 		var defaults = new DeadlockHeroData();
 
 		return new DeadlockHeroData
 		{
 			Name = hero,
+			HeroId = (int)heroData.GetFloatProperty( "m_HeroID", 0 ),
+			Primary = primary,
+			Signatures = signatures,
 			ModelName = heroData.GetStringProperty( "m_strModelName" ) ?? defaults.ModelName,
+			MaxHealth = stats.GetFloatProperty( "EMaxHealth", defaults.MaxHealth ),
+			HealthRegen = stats.GetFloatProperty( "EBaseHealthRegen", defaults.HealthRegen ),
+			RestRegen = stats.GetFloatProperty( "EOOCHealthRegen", defaults.RestRegen ),
 
 			MaxMoveSpeed = stats.GetFloatProperty( "EMaxMoveSpeed", 6.9f ) * UnitsPerMeter,
 			SprintSpeed = stats.GetFloatProperty( "ESprintSpeed", 1.6f ) * UnitsPerMeter,
@@ -292,6 +333,7 @@ public sealed class DeadlockHeroData
 			HeavyAirMelee = ReadMeleeAttack( attacks?.GetSubCollection( "EAttackType_HeavyAir" ) ?? attacks?.GetSubCollection( "EAttackType_Heavy" ) ),
 			MeleeHoldParticle = melee.GetStringProperty( "m_HoldBeginEffect" ) ?? defaults.MeleeHoldParticle,
 			LightMeleeMaxHoldTime = melee.GetFloatProperty( "m_flLightAttackMaxHoldTime", defaults.LightMeleeMaxHoldTime ),
+			MeleeReach = AbilityProperty( melee, "MeleeAttackLength", defaults.MeleeReach ),
 			HeavyMeleeRequiredHoldTime = melee.GetFloatProperty( "m_flHeavyAttackRequiredHoldTime", defaults.HeavyMeleeRequiredHoldTime ),
 			MeleeChargeMoveSpeed = AbilityProperty( melee, "ChannelMoveSpeed", defaults.MeleeChargeMoveSpeed ),
 

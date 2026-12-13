@@ -1,0 +1,78 @@
+using Sandbox.Npcs.Layers;
+using System;
+
+namespace Deadlock;
+
+/// <summary>Play the model's embedded clips from the NPC mover's replicated state.</summary>
+[Hide]
+public sealed partial class MountedTrooperAnimator : Component
+{
+	[Property] public SkinnedModelRenderer Renderer { get; set; }
+	[Property] public AnimationLayer Animation { get; set; }
+	[Property] public float MarchSpeed { get; set; }
+	private Vector3? previous;
+	private float groundSpeed;
+	private LineRenderer pulse;
+	private float hidePulse;
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	internal void ShowContact( Vector3 from, Vector3 to, int team )
+	{
+		if ( Application.IsDedicatedServer || !Active ) return;
+		if ( !pulse.IsValid() )
+		{
+			var visual = new GameObject( GameObject, true, "Lane pulse" );
+			visual.NetworkMode = NetworkMode.Never;
+			pulse = visual.Components.Create<LineRenderer>();
+			pulse.UseVectorPoints = true;
+			pulse.Width = 1.5f;
+			pulse.Lighting = false;
+			pulse.CastShadows = false;
+			var tint = team == 2 ? new Color( 1f, .65f, .25f ) : new Color( .3f, .8f, 1f );
+			pulse.Color = new Gradient( new Gradient.ColorFrame( 0, tint ), new Gradient.ColorFrame( 1, Color.White ) );
+		}
+		pulse.VectorPoints = [from, to];
+		pulse.Enabled = true;
+		hidePulse = Time.Now + .085f;
+	}
+
+	protected override void OnDisabled()
+	{
+		if ( pulse.IsValid() ) pulse.GameObject.Destroy();
+		pulse = null;
+	}
+
+	protected override void OnUpdate()
+	{
+		if ( pulse.IsValid() && pulse.Enabled && Time.Now >= hidePulse ) pulse.Enabled = false;
+		if ( !Renderer.IsValid() || !Animation.IsValid() )
+			return;
+
+		var speed = Animation.MoveVelocity.WithZ( 0 ).Length;
+		// On maps without a baked navmesh, the lane schedule takes swept steps.
+		// Sample the replicated transform as the animation layer has no path velocity.
+		if ( MarchSpeed > 0 )
+		{
+			if ( previous is { } last && Time.Delta > 0 )
+			{
+				var observed = (WorldPosition - last).WithZ( 0 ).Length / Time.Delta;
+				groundSpeed += (Math.Min( observed, MarchSpeed * 2 ) - groundSpeed) * Math.Min( 1, Time.Delta * 12 );
+				speed = Math.Max( speed, groundSpeed );
+			}
+			previous = WorldPosition;
+		}
+		var name = Animation.IsLooking || Animation.WeaponStance == AnimationLayer.WeaponStances.Ready
+			? "primary_idle_has_target" : "primary_idle_no_target";
+		if ( speed > 5f )
+			name = "primary_run_n";
+
+		var sequence = Renderer.Sequence;
+		if ( sequence.Name != name )
+			sequence.Name = name;
+		Renderer.PlaybackRate = speed > 5f ? Math.Clamp( speed / (MarchSpeed > 0 ? MarchSpeed : 180f), 0.5f, 1.6f ) : 1f;
+		// The mounted skeleton has no Citizen hold_r bone. Bind the equipped model to its animated hand.
+		if ( GetComponentInChildren<BaseCombatWeapon>()?.WorldModel is { } item && item.IsValid()
+			&& Renderer.TryGetBoneTransform( "weapon_hand_R", out var hand ) )
+			item.WorldTransform = hand;
+	}
+}

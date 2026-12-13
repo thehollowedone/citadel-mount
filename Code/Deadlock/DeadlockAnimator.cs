@@ -15,12 +15,18 @@ namespace Deadlock;
 /// under their parents.
 /// </remarks>
 [Title( "Deadlock Animator" ), Category( "Deadlock" ), Icon( "directions_run" )]
-public sealed class DeadlockAnimator : Component, Component.ExecuteInEditor
+public sealed partial class DeadlockAnimator : Component, Component.ExecuteInEditor
 {
 	/// <summary>
 	/// The renderer animated. Its own animation graph is turned off while this plays.
 	/// </summary>
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
+
+	[Property, Hide] public DeadlockPracticeTarget Patron { get; set; }
+	[Property, Hide] public DeadlockPracticeTarget Walker { get; set; }
+	private bool walkerShielded;
+	private bool corePhase;
+	private float transitionDuration, transitionRemaining;
 
 	/// <summary>
 	/// The graph played. Unset, the model's own graph is (the first of its <see cref="DeadlockAnimGraphs"/>).
@@ -50,6 +56,8 @@ public sealed class DeadlockAnimator : Component, Component.ExecuteInEditor
 	/// Whether a graph is loaded and playing.
 	/// </summary>
 	public bool IsPlaying => graph is not null;
+	internal bool NeutralUsesShoot { get; private set; }
+	internal bool NeutralCanDeploy { get; private set; }
 
 	private GraphRuntime graph;
 	private Model boundModel;
@@ -143,8 +151,22 @@ public sealed class DeadlockAnimator : Component, Component.ExecuteInEditor
 		if ( !renderer.IsValid() || renderer.Model is not { } model || renderer.SceneModel is not { } sceneModel )
 			return;
 
+		// The Endgame graph transitions forward only. Re-enter the original
+		// phase when the objective resets in practice or a new match starts.
+		if ( Patron.IsValid() && corePhase && !Patron.PhaseTwo ) Release();
+		// The Walker graph tests its own Shielded exit event to enter the
+		// unshielding branch. The stationary mount has no external exit event.
+		bool unshield = Walker.IsValid() && walkerShielded && !Walker.ProtectionVisible;
+		if ( unshield ) Release();
 		if ( !Bind( model ) )
 			return;
+		if ( Walker.IsValid() )
+		{
+			if ( unshield ) graph.Context.TrySetInitialState( "T2 Walkers/Unshielding Transition" );
+			walkerShielded = Walker.ProtectionVisible;
+			SetBool( "b_Shielded", walkerShielded );
+			SetId( "boss_activity", walkerShielded ? "idle_shielded" : "idle" );
+		}
 
 		if ( renderer.UseAnimGraph )
 			renderer.UseAnimGraph = false;
@@ -156,7 +178,15 @@ public sealed class DeadlockAnimator : Component, Component.ExecuteInEditor
 
 		try
 		{
-			pose = graph.Update( MathF.Max( 0f, timeStep * TimeScale ), worldBone );
+			float dt = MathF.Max( 0f, timeStep * TimeScale );
+			if ( Patron.IsValid() )
+			{
+				if ( Patron.PhaseTwo && !corePhase ) transitionRemaining = transitionDuration;
+				corePhase = Patron.PhaseTwo;
+				SetId( "base_action", !corePhase ? "idle" : transitionRemaining > 0 ? "transition_to_phase_2" : "phase_2_idle" );
+				transitionRemaining = MathF.Max( 0, transitionRemaining - dt );
+			}
+			pose = graph.Update( dt, worldBone );
 		}
 		catch ( Exception e )
 		{
@@ -200,6 +230,27 @@ public sealed class DeadlockAnimator : Component, Component.ExecuteInEditor
 		try
 		{
 			graph = new GraphRuntime( source.Root, definition, source );
+			if ( Walker.IsValid() && !Walker.ProtectionVisible )
+				graph.Context.TrySetInitialState( "T2 Walkers/Unshielded Idle" );
+			if ( Patron.IsValid() )
+			{
+				graph.Context.TrySetInitialState( "Endgame/Phase 1" );
+				var transition = graph.DataSlots.FirstOrDefault( slot => slot != null &&
+					(slot.Animation.Name.Contains( "phase_one_to_phase_two_transition", StringComparison.OrdinalIgnoreCase ) ||
+					 slot.Animation.Name.Contains( "patron_sapphire_phase1_transition", StringComparison.OrdinalIgnoreCase )) );
+				transitionDuration = transition?.Duration ?? 0;
+			}
+			// Book Moth and Underhand have no deploy or melee clips. Lanterns also fly but use
+			// melee, so choose the animation from the clips bound to this graph variation.
+			if ( graph.BoolParameters.ContainsKey( "shielded" ) && graph.IdParameters.ContainsKey( "base_action" ) )
+			{
+				var context = graph.Context;
+				NeutralCanDeploy = context.HasClipInBranch( "SM_Neutral_NPC/Deploy/" );
+				if ( !NeutralCanDeploy )
+					context.TrySetInitialState( "SM_Neutral_NPC/Active" );
+				NeutralUsesShoot = !context.HasClipInBranch( "SM_Neutral_NPC/Active/SM/Melee/" )
+					&& context.HasClipInBranch( "SM_Neutral_NPC/Active/SM/Movement/SM_Shoot/" );
+			}
 		}
 		catch ( Exception e )
 		{
@@ -265,6 +316,11 @@ public sealed class DeadlockAnimator : Component, Component.ExecuteInEditor
 		graph = null;
 		boundModel = null;
 		boundGraph = null;
+		corePhase = false;
+		walkerShielded = false;
+		transitionDuration = transitionRemaining = 0;
+		NeutralUsesShoot = false;
+		NeutralCanDeploy = false;
 		failed = false;
 		RootMotion = global::Transform.Zero;
 	}

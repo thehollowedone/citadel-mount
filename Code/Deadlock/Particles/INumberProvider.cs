@@ -279,9 +279,14 @@ namespace Deadlock.Particles
         {
             // Mapping input ranges are normalized 0-1. Index is the alive-list slot; UniqueParticleId is a lifetime counter
             // that would exceed the count. From behavior version 12 the last live particle reads 1, not count/(count+1).
+            var count = renderState.ParticleCount;
+            if (renderState.PendingBurstParticles > 0 && renderState.Data is { } simulation)
+            {
+                count = Math.Min(count + renderState.PendingBurstParticles, simulation.ParticleCapacity);
+            }
             var divisor = renderState.Data?.BehaviorVersion >= 12
-                ? Math.Max(renderState.ParticleCount - 1, 1)
-                : Math.Max(renderState.ParticleCount, 1);
+                ? Math.Max(count - 1, 1)
+                : Math.Max(count, 1);
             return attributeMapping.ApplyMapping(particle.Index / (float)divisor);
         }
 

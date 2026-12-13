@@ -35,6 +35,9 @@ namespace Deadlock.Particles.Initializers
         /// </summary>
         public abstract ulong WrittenFields { get; }
 
+        /// <summary>Supplies an explicit trail endpoint that must survive spawn velocity conversion.</summary>
+        public virtual bool SetsPreviousPosition(ParticleSystemState state) => false;
+
         /// <summary>
         /// Position of this initializer in the definition's initializer list, counting entries the
         /// renderer dropped. The pre-version-6 first-writer-wins rule stops applying at

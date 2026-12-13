@@ -53,7 +53,7 @@ internal sealed class ParticleTextureLayer
 	public UvTransform ResolveUvTransform( ParticleSystemState systemState ) => new(
 		new Vector2( ScaleU.NextNumber( systemState ), ScaleV.NextNumber( systemState ) ),
 		new Vector2( OffsetU.NextNumber( systemState ), OffsetV.NextNumber( systemState ) ),
-		Rotation.NextNumber( systemState ),
+		float.DegreesToRadians( Rotation.NextNumber( systemState ) ),
 		ClampUVs );
 
 	/// <summary>
@@ -165,13 +165,17 @@ internal sealed class ParticleTextureLayer
 
 			Texture texture;
 			ParticleSpriteSheet sheet = null;
+			var channels = textureInput.Enum( "m_nTextureChannels", SpriteCardTextureChannel.SPRITECARD_TEXTURE_CHANNEL_MIX_RGBA );
 			var srgb = !isMotionVectors;
 
 			// A gradient layer builds its ramp from m_Gradient rather than loading a texture.
 			if ( textureInput.Boolean( "m_bReplaceTextureWithGradient", false ) )
 			{
 				texture = GradientTexture( textureInput );
-				srgb = false;
+				// Colour stops are authored in sRGB. Opacity ramps such as street steam encode coverage directly.
+				srgb &= channels is not (SpriteCardTextureChannel.SPRITECARD_TEXTURE_CHANNEL_MIX_A
+					or SpriteCardTextureChannel.SPRITECARD_TEXTURE_CHANNEL_MIX_A_RGBALPHA
+					or SpriteCardTextureChannel.SPRITECARD_TEXTURE_CHANNEL_MIX_RGB_A_RGBALPHA);
 			}
 			else
 			{
@@ -192,7 +196,7 @@ internal sealed class ParticleTextureLayer
 				Texture = texture,
 				SpriteSheet = sheet,
 				Srgb = srgb,
-				Channels = textureInput.Enum( "m_nTextureChannels", SpriteCardTextureChannel.SPRITECARD_TEXTURE_CHANNEL_MIX_RGBA ),
+				Channels = channels,
 				BlendMode = textureInput.Enum( "m_nTextureBlendMode", ParticleTextureLayerBlendType.SPRITECARD_TEXTURE_BLEND_MULTIPLY ),
 				Blend = textureInput.NumberProvider( "m_flTextureBlend", One ),
 				EffectMode = textureType,
@@ -229,6 +233,11 @@ internal sealed class ParticleTextureLayer
 	}
 
 	private static readonly Dictionary<string, Texture> Textures = new( StringComparer.OrdinalIgnoreCase );
+
+	internal static void ClearCache()
+	{
+		lock ( Textures ) Textures.Clear();
+	}
 
 	private static Texture LoadTexture( string path )
 	{
@@ -302,6 +311,6 @@ internal sealed class ParticleTextureLayer
 			pixels[x * 4 + 3] = 255;
 		}
 
-		return Texture.Create( Width, 1 ).WithData( pixels ).WithName( "deadlock particle gradient" ).Finish();
+		return Texture.Create( Width, 1, ImageFormat.RGBA8888 ).WithData( pixels ).WithName( "deadlock particle gradient" ).Finish();
 	}
 }

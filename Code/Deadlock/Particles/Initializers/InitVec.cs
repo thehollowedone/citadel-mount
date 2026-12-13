@@ -28,10 +28,14 @@ namespace Deadlock.Particles.Initializers
             ? FieldMask(ParticleField.Position) | FieldMask(ParticleField.PositionPrevious)
             : FieldMask(outputField);
 
-        // todo: these (operators and initializers) can reference either the current value and the initial value. do we need to store the initial value of all attributes?
+        public override bool SetsPreviousPosition(ParticleSystemState state) => outputField == ParticleField.PositionPrevious
+            || (writePreviousPosition && outputField == ParticleField.Position);
+
         public override Particle Initialize(ref Particle particle, ParticleCollection particles, ParticleSystemState particleSystemState)
         {
             particle.SetVector(outputField, inputValue.NextVector(ref particle, particleSystemState));
+            if (writePreviousPosition && outputField == ParticleField.Position)
+                particle.PositionPrevious = particle.Position;
 
             return particle;
         }

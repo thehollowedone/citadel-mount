@@ -12,22 +12,56 @@ internal sealed partial class MapLoader
 	/// </summary>
 	private void AddPostProcessing( MapEntity entity, GameObject gameObject )
 	{
-		var volume = gameObject.Components.Create<PostProcessVolume>();
-		volume.Priority = entity.GetBool( "master" ) ? 0 : 1;
+		var master = entity.GetBool( "master" );
+		BBox? bounds = null;
+		if ( !master )
+		{
+			var brush = LoadModel( GetEntityModel( entity ).Path );
+			if ( brush is not null )
+			{
+				var box = brush.MeshCount == 0 ? brush.PhysicsBounds : brush.Bounds;
+				if ( box.Size.x > 0 && box.Size.y > 0 && box.Size.z > 0 )
+					bounds = box;
+			}
 
-		var bounds = LoadModel( GetEntityModel( entity ).Path )?.Bounds;
-		volume.SceneVolume = entity.GetBool( "master" ) || bounds is null
-			? new SceneVolume { Type = SceneVolume.VolumeTypes.Infinite }
-			: new SceneVolume { Type = SceneVolume.VolumeTypes.Box, Box = bounds.Value };
+			if ( bounds is null )
+				return;
+		}
+
+		var volume = gameObject.Components.Create<PostProcessVolume>();
+		volume.Priority = master ? 0 : 1;
+		volume.SceneVolume = bounds is { } localBounds
+			? new SceneVolume { Type = SceneVolume.VolumeTypes.Box, Box = localBounds }
+			: new SceneVolume { Type = SceneVolume.VolumeTypes.Infinite };
 
 		var effect = gameObject.Components.Create<DeadlockPostProcess>();
 
-		// The camera's exposure stays within the entity's range, which the game's maps close to one value.
-		var exposure = 0f;
 		if ( entity.GetBool( "enableexposure", true ) )
-			exposure = Math.Clamp( 0f, entity.GetFloat( "minlogexposure" ), MathF.Max( entity.GetFloat( "minlogexposure" ), entity.GetFloat( "maxlogexposure" ) ) );
+		{
+			var minimum = entity.GetFloat( "minlogexposure" );
+			var maximum = MathF.Max( minimum, entity.GetFloat( "maxlogexposure" ) );
+			if ( float.IsFinite( minimum ) && float.IsFinite( maximum ) )
+			{
+				if ( maximum > minimum )
+				{
+					// A localized meter can sit inside a larger fixed-exposure region.
+					if ( !master )
+					{
+						volume.Priority = 2;
+						volume.BlendDistance = 0f;
+					}
+					effect.AdaptiveExposureMinimum = minimum;
+					effect.AdaptiveExposureMaximum = maximum;
+					effect.AdaptiveExposureRate = entity.GetFloat( "exposurespeedup", 1f );
+				}
+				else
+				{
+					effect.Exposure = minimum;
+				}
+			}
+		}
 
-		effect.Exposure = exposure + entity.GetFloat( "exposurecompensation" );
+		effect.Exposure += entity.GetFloat( "exposurecompensation" );
 
 		var path = CompiledWorld.NormalizePath( entity.GetString( "postprocessing", "" ) );
 		if ( path.Length == 0 || !Host.FileExists( path + "_c" ) )
@@ -52,8 +86,12 @@ internal sealed partial class MapLoader
 		if ( data.GetBool( "m_bHasBloomParams" ) && data.GetObject( "m_bloomParams" ) is { } bloom )
 		{
 			effect.BloomMode = bloom.GetString( "m_blendMode" ) == "BLOOM_BLEND_SCREEN" ? DeadlockPostProcess.BloomBlend.Screen : DeadlockPostProcess.BloomBlend.Add;
-			effect.BloomStrength = bloom.GetFloat( "m_flBloomStrength" );
-			effect.BloomThreshold = bloom.GetFloat( "m_flBloomThreshold", 1 );
+			// Prefer the lower-energy HDR profile on maps that supply one. Preserve
+			// explicit zeroes and fall back to the legacy fields on older maps.
+			effect.BloomStrength = bloom.GetFloat( "m_flComputeBloomStrength", bloom.GetFloat( "m_flBloomStrength" ) );
+			effect.BloomThreshold = bloom.GetFloat( "m_flComputeBloomThreshold", bloom.GetFloat( "m_flBloomThreshold", 1 ) );
+			effect.BloomEffectsScale = bloom.GetFloat( "m_flComputeBloomEffectsScale", 1 );
+			effect.BloomRadius = bloom.GetFloat( "m_flComputeBloomRadius", 0 );
 			effect.BloomThresholdWidth = bloom.GetFloat( "m_flBloomThresholdWidth", 0.999f );
 
 			if ( bloom.GetFloatArray( "m_flBlurWeight" ) is { Length: > 0 } weights )

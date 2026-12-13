@@ -15,7 +15,7 @@ namespace Deadlock;
 /// starts.
 /// </remarks>
 [Title( "Deadlock Hero" ), Category( "Deadlock" ), Icon( "sports_martial_arts" )]
-public sealed class DeadlockHero : Component
+public sealed partial class DeadlockHero : Component
 {
 	public enum HeroMoveState
 	{
@@ -48,6 +48,11 @@ public sealed class DeadlockHero : Component
 	/// Whether the hero starts at one of the map's spawn points rather than where this GameObject is.
 	/// </summary>
 	[Property] public bool StartAtSpawnPoint { get; set; } = true;
+
+	/// <summary>Placement only. The hosting mode owns team relationships.</summary>
+	[Property] public int SpawnTeam { get; set; } = 2;
+	/// <summary>Preferred authored lane. Zero accepts any lane on the selected team.</summary>
+	[Property] public int SpawnLane { get; set; }
 
 	/// <summary>
 	/// The camera that follows the hero. Unset, the scene's main camera.
@@ -134,6 +139,22 @@ public sealed class DeadlockHero : Component
 	public bool IsCrouching { get; private set; }
 	public bool IsOutOfCombat => combatTime <= 0f;
 	public CharacterController Controller => controller;
+	public float EffectiveGravity => Gravity * DeadlockVents.Movement( GameObject ).Gravity;
+
+	// CharacterController movement does not reliably register a touching rigidbody.
+	// Check the capsule against the brush itself, including rotated and non-box volumes.
+	internal bool TouchesVolume( Collider brush )
+	{
+		if ( !Active || KnockedOut || !controller.IsValid() || !controller.Active || !brush.IsValid() ||
+			!brush.Active || !brush.IsTrigger ) return false;
+		var radius = controller.Radius * MathF.Abs( WorldScale.x );
+		var height = MathF.Max( controller.Height * MathF.Abs( WorldScale.z ), radius * 2 );
+		var bottom = WorldPosition + Vector3.Up * radius;
+		var top = WorldPosition + Vector3.Up * (height - radius);
+		var closest = brush.FindClosestPoint( (bottom + top) * .5f );
+		var axis = bottom.WithZ( Math.Clamp( closest.z, bottom.z, top.z ) );
+		return brush.FindClosestPoint( axis ).DistanceSquared( axis ) <= radius * radius;
+	}
 	public SkinnedModelRenderer Body => body;
 	public DeadlockAnimator Animator => animator;
 
@@ -202,6 +223,9 @@ public sealed class DeadlockHero : Component
 	private MeleePhase meleePhase;
 	private float meleeTime;
 	private float meleeCooldown;
+	private DeadlockHideoutButton practiceButton;
+	private float toggleDelay;
+	public bool FastCooldowns => practiceButton.IsValid() && practiceButton.CanTrain;
 	private bool meleeSecondSwing;
 	private bool meleeHeavy;
 	private bool meleeAir;
@@ -252,13 +276,22 @@ public sealed class DeadlockHero : Component
 		public bool DuckPressed;
 		public bool DuckHeld;
 		public bool Attack;
+		public bool PrimaryHeld;
+		public bool Reload;
+		public int Signature;
 		public bool MeleePressed;
 		public bool MeleeHeld;
+		public bool Use;
 
 		/// <summary>
 		/// This frame's input actions: move, Jump, Run (dash), Duck (crouch and slide), Attack1 and Attack2.
 		/// </summary>
-		public static HeroInput FromActions() => new()
+		// The standalone project defines Melee. Stock Sandbox only supplies secondary attack.
+		public static string MeleeAction => Input.GetActions().Any( a => string.Equals( a.Name, "Melee", StringComparison.OrdinalIgnoreCase ) ) ? "Melee" : "Attack2";
+
+		public static HeroInput FromActions() => FromActions( MeleeAction );
+
+		internal static HeroInput FromActions( string melee ) => new()
 		{
 			Move = new Vector2( Input.AnalogMove.x, Input.AnalogMove.y ),
 			Look = Input.AnalogLook,
@@ -267,13 +300,19 @@ public sealed class DeadlockHero : Component
 			DuckPressed = Input.Pressed( "Duck" ),
 			DuckHeld = Input.Down( "Duck" ),
 			Attack = Input.Pressed( "Attack1" ) || Input.Pressed( "Attack2" ),
-			MeleePressed = Input.Pressed( "Melee" ),
-			MeleeHeld = Input.Down( "Melee" ),
+			PrimaryHeld = Input.Down( "Attack1" ),
+			Reload = Input.Pressed( "Reload" ),
+			MeleePressed = Input.Pressed( melee ),
+			MeleeHeld = Input.Down( melee ),
+			Use = Input.Pressed( "Use" ),
 		};
 	}
 
+	private string meleeAction;
+
 	protected override void OnStart()
 	{
+		meleeAction = HeroInput.MeleeAction;
 		Spawn();
 	}
 
@@ -296,6 +335,8 @@ public sealed class DeadlockHero : Component
 		WorldRotation = Rotation.Identity;
 		bodyYaw = EyeAngles.yaw;
 
+		practiceStart = WorldPosition;
+		practiceFacing = EyeAngles;
 		LoadHero();
 	}
 
@@ -319,6 +360,7 @@ public sealed class DeadlockHero : Component
 		pendingAction = null;
 
 		Data = DeadlockHeroData.Load( Hero );
+		ResetActions();
 		if ( Data is null )
 		{
 			Log.Warning( $"{GameObject.Name}: no hero '{Hero}' in Deadlock's scripts/heroes.vdata. Is the Deadlock mount enabled?" );
@@ -326,18 +368,20 @@ public sealed class DeadlockHero : Component
 		}
 
 		Stamina = Data.Stamina;
+		LoadVitals();
 		CreateBody();
 	}
 
 	protected override void OnUpdate()
 	{
+		UpdateVitals();
 		if ( IsProxy || controller is null )
 			return;
 
 		if ( Hero != loadedHero )
 			LoadHero();
 
-		Simulate( HeroInput.FromActions(), Time.Delta );
+		Simulate( HeroInput.FromActions( meleeAction ), Time.Delta );
 		UpdateCamera();
 		DrawHud();
 	}
@@ -348,7 +392,7 @@ public sealed class DeadlockHero : Component
 	/// </summary>
 	public void Simulate( HeroInput input, float dt )
 	{
-		if ( controller is null || Data is null || dt <= 0f )
+		if ( controller is null || Data is null || KnockedOut || !float.IsFinite( dt ) || dt <= 0f )
 			return;
 
 		this.input = input;
@@ -356,8 +400,10 @@ public sealed class DeadlockHero : Component
 		var wishDirection = WishDirection();
 
 		Tick( dt );
+		if ( input.Use ) TryPracticeButton( use: true );
 		HandleActions( wishDirection );
 		UpdateMelee( dt );
+		UpdateActions( dt );
 		UpdateCrouch();
 		Move( wishDirection, dt );
 		UpdateFacing( wishDirection, dt );
@@ -406,7 +452,7 @@ public sealed class DeadlockHero : Component
 	/// Map colliders heroes walk through in game get <see cref="PassableTag"/>: the mount keeps each collision
 	/// attribute's tags, and only some of them block players.
 	/// </summary>
-	private void MarkPassableMapColliders()
+	internal void MarkPassableMapColliders()
 	{
 		foreach ( var map in Scene.GetAllComponents<DeadlockMap>() )
 		{
@@ -422,13 +468,33 @@ public sealed class DeadlockHero : Component
 		}
 	}
 
+	public SpawnPoint FindSpawnPoint()
+	{
+		// Uniform reservoir sampling within the best available group. A spectator
+		// or opposing team's marker is never a fallback for a missing lane.
+		SpawnPoint choice = null;
+		int best = -1, count = 0;
+		foreach ( var point in Scene.GetAllComponents<SpawnPoint>() )
+		{
+			if ( !point.Active ) continue;
+			int rank = 0;
+			if ( point.GetComponent<DeadlockEntity>() is { Classname: "info_team_spawn" } marker )
+			{
+				if ( SpawnTeam is not (2 or 3) || !int.TryParse( marker.Get( "teamnumber" ), out var team ) ||
+					team != SpawnTeam ) continue;
+				rank = SpawnLane > 0 && int.TryParse( marker.Get( "LaneNum" ), out var lane ) && lane == SpawnLane ? 2 : 1;
+			}
+			if ( rank < best ) continue;
+			if ( rank > best ) { best = rank; count = 0; }
+			if ( Game.Random.Next( ++count ) == 0 ) choice = point;
+		}
+		return choice;
+	}
+
 	private void MoveToSpawnPoint()
 	{
-		var spawns = Scene.GetAllComponents<SpawnPoint>().ToList();
-		if ( spawns.Count == 0 )
-			return;
-
-		var spawn = spawns[Game.Random.Next( spawns.Count )];
+		var spawn = FindSpawnPoint();
+		if ( !spawn.IsValid() ) return;
 		WorldPosition = spawn.WorldPosition;
 		EyeAngles = new Angles( 0f, spawn.WorldRotation.Yaw(), 0f );
 	}
@@ -453,28 +519,36 @@ public sealed class DeadlockHero : Component
 
 	private float GroundSpeed()
 	{
-		var speed = IsCrouching ? Data.CrouchSpeed : Data.MaxMoveSpeed + (IsOutOfCombat ? Data.SprintSpeed : 0f);
+		var speed = IsCrouching ? Data.CrouchSpeed : Data.MaxMoveSpeed +
+			(IsOutOfCombat ? Data.SprintSpeed + GearSprint + BridgeStat( "MODIFIER_VALUE_SPRINT_SPEED_BONUS" ) : 0f);
 		return meleePhase == MeleePhase.Charging ? MathF.Min( speed, Data.MeleeChargeMoveSpeed ) : speed;
 	}
 
 	private void Tick( float dt )
 	{
+		if ( !FastCooldowns ) practiceButton = null;
+		toggleDelay -= dt;
+		// Practice speeds up recovery only. Keep animation, lunges and physical movement in real time.
+		var recovery = FastCooldowns ? dt * 4f : dt;
 		// A wall jump slows stamina regeneration for a while.
 		var regen = Data.StaminaRegenPerSecond * (staminaPenaltyTime > 0f ? 1f - Data.WallJumpStaminaRegenReduction : 1f);
-		Stamina = MathF.Min( Data.Stamina, Stamina + regen * dt );
+		regen *= 1 + BridgeStat( "MODIFIER_VALUE_STAMINA_REGEN_PER_SECOND_PERCENTAGE" ) * .01f;
+		regen *= DeadlockVents.Movement( GameObject ).Recovery;
+		regen /= MathF.Max( .1f, 1 - GearRecovery * .01f );
+		Stamina = MathF.Min( Data.Stamina + GearStamina + BridgeStat( "MODIFIER_VALUE_STAMINA" ), Stamina + regen * dt );
 		staminaPenaltyTime -= dt;
-		timeSinceWallJump += dt;
+		timeSinceWallJump += recovery;
 		returnToWallTime -= dt;
 		timeSinceMantle += dt;
 
 		var speed = controller.Velocity.WithZ( 0f ).Length;
 		recentSpeed = MathF.Max( speed, recentSpeed * MathF.Max( 0f, 1f - 4f * dt ) );
-		meleeCooldown -= dt;
+		meleeCooldown -= recovery;
 
 		if ( InfiniteStamina )
-			Stamina = Data.Stamina;
+			Stamina = Data.Stamina + GearStamina + BridgeStat( "MODIFIER_VALUE_STAMINA" );
 		combatTime -= dt;
-		slideCooldown -= dt;
+		slideCooldown -= recovery;
 		timeSinceDash += dt;
 		timeSinceAirDash += dt;
 		timeSinceSlideEnd += dt;
@@ -526,6 +600,8 @@ public sealed class DeadlockHero : Component
 			TrySlide();
 	}
 
+	internal int DashSerial { get; private set; }
+
 	private void TryDash( Vector3 wishDirection )
 	{
 		if ( MoveState is HeroMoveState.GroundDash or HeroMoveState.AirDash || Stamina < 1f )
@@ -540,6 +616,7 @@ public sealed class DeadlockHero : Component
 			return;
 
 		Stamina -= 1f;
+		DashSerial++;
 		dashDirection = direction;
 		dashTime = 0f;
 
@@ -590,7 +667,7 @@ public sealed class DeadlockHero : Component
 				if ( dashTime >= Data.DashJumpStartTime && dashTime <= Data.DashJumpEndTime )
 				{
 					// A dash jump: the distance over the jump's own airtime.
-					var airtime = 2f * Data.DashJumpSpeed / MathF.Max( Gravity, 1f );
+					var airtime = 2f * Data.DashJumpSpeed / MathF.Max( EffectiveGravity, 1f );
 					Launch( dashDirection * (Data.DashJumpDistance / airtime), Data.DashJumpSpeed );
 					dashJumpAirControlTime = Data.DashJumpExtraAirControlTime;
 					Trigger( "dash_jump" );
@@ -942,7 +1019,7 @@ public sealed class DeadlockHero : Component
 			if ( returnToWallTime > 0f && toward > 0f && Data.WallJumpReturnToWallBonusAccel > 0f )
 				velocity -= wallJumpNormal * (Data.WallJumpReturnToWallBonusAccel * toward * (returnToWallTime / Data.WallJumpLateralInputSuppressTime) * dt);
 
-			velocity -= Vector3.Up * Gravity * dt;
+			velocity -= Vector3.Up * EffectiveGravity * dt;
 			wasMoving = false;
 
 			if ( TryMantle( wishDirection, dt ) )
@@ -1069,7 +1146,7 @@ public sealed class DeadlockHero : Component
 		// The dash moves the hero along its position curve; ground dashes follow the ground and fall off ledges.
 		var curve = Data.GroundDashCurve;
 		var moved = dashDistance * (curve.Evaluate( dashTime / dashDuration ) - curve.Evaluate( previous / dashDuration ));
-		var vertical = controller.IsOnGround ? 0f : controller.Velocity.z - Gravity * dt;
+		var vertical = controller.IsOnGround ? 0f : controller.Velocity.z - EffectiveGravity * dt;
 		controller.Velocity = (dashDirection * (moved / dt)).WithZ( vertical );
 		controller.Move();
 
@@ -1169,7 +1246,7 @@ public sealed class DeadlockHero : Component
 			velocity = velocity.ClampLength( MathF.Max( before, limit ) );
 		}
 
-		controller.Velocity = velocity.WithZ( controller.IsOnGround ? 0f : controller.Velocity.z - Gravity * dt );
+		controller.Velocity = velocity.WithZ( controller.IsOnGround ? 0f : controller.Velocity.z - EffectiveGravity * dt );
 		controller.Move();
 
 		if ( slideEffect.IsValid() && slideEffect.ControlPoints.Count > 2 && slideEffect.ControlPoints[2].IsValid() && velocity.Length > 1f )
@@ -1470,6 +1547,7 @@ public sealed class DeadlockHero : Component
 				if ( meleeHeavy && !meleeHit && meleeTime >= lungeEnd )
 				{
 					meleeHit = true;
+					StrikePracticeObject();
 					Trigger( "melee_heavy" );
 					PlayEffect( meleeAttack?.SwingParticle, WorldPosition + Vector3.Up * (StandingHeight * 0.6f), Rotation.LookAt( meleeDirection ), false );
 				}
@@ -1486,6 +1564,7 @@ public sealed class DeadlockHero : Component
 		meleeAir = !controller.IsOnGround;
 		meleeAttack = heavy ? (meleeAir ? Data.HeavyAirMelee : Data.HeavyMelee) : Data.LightMelee;
 		meleePhase = MeleePhase.Attacking;
+		DeadlockVents.Reveal( GameObject );
 		meleeTime = 0f;
 		meleeHit = false;
 		meleeDirection = MeleeAim( heavy && meleeAir );
@@ -1505,9 +1584,67 @@ public sealed class DeadlockHero : Component
 		}
 		else
 		{
+			StrikePracticeObject();
 			Trigger( meleeSecondSwing ? "melee_light2" : "melee_light1" );
 			meleeSecondSwing = !meleeSecondSwing;
 			PlayEffect( meleeAttack?.SwingParticle, chest, facing, false );
+		}
+	}
+
+	private void StrikePracticeObject()
+	{
+		if ( Scene.IsEditor || IsProxy ) return;
+		if ( Networking.IsHost && float.IsFinite( Data.MeleeReach ) && Data.MeleeReach > 0 )
+		{
+			// Use full view pitch for floor props even when the lunge is horizontal.
+			var eye = WorldPosition + Vector3.Up * MathX.Lerp( CameraHeight, CameraCrouchingHeight, crouchFraction );
+			var trace = Scene.Trace.Ray( eye, eye + EyeAngles.ToRotation().Forward * Data.MeleeReach )
+				.Radius( 8 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( PassableTag, "trigger" ).Run();
+			if ( trace.Hit && !trace.StartedSolid && trace.GameObject.IsValid() &&
+				trace.GameObject.GetComponentInParent<Component.IDamageable>() is { } receiver &&
+				(receiver is DeadlockCourtBall or DeadlockPracticeBall ||
+				 receiver is DeadlockPracticeTarget cabinet && cabinet.Sacrifice.IsValid()) )
+			{
+				var contact = new DamageInfo { Attacker = GameObject, Position = trace.EndPosition, Damage = 1 };
+				contact.Tags.Add( "melee" );
+				if ( meleeHeavy ) contact.Tags.Add( "heavy" );
+				receiver.OnDamage( contact );
+				return;
+			}
+		}
+		TryPracticeButton();
+	}
+
+	private void TryPracticeButton( bool use = false )
+	{
+		if ( toggleDelay > 0f || Scene.IsEditor || IsProxy ) return;
+		if ( use && Networking.IsHost )
+		{
+			var hit = Aim( 256 );
+			if ( hit.Hit && !hit.StartedSolid && hit.GameObject.IsValid() &&
+				hit.GameObject.GetComponentInParent<DeadlockHideoutButton>() is { Present.IsValid: true } gift )
+			{
+				if ( gift.TryOpen( GameObject ) ) toggleDelay = .5f;
+				return;
+			}
+		}
+		foreach ( var pickup in Scene.GetAllComponents<DeadlockTeamPickup>() )
+		{
+			if ( !pickup.TryPunch( this, meleeDirection ) ) continue;
+			toggleDelay = .5f;
+			return;
+		}
+		foreach ( var button in Scene.GetAllComponents<DeadlockHideoutButton>() )
+		{
+			if ( use && input.DuckHeld && button.CanTrain && button.Practice.SupportsLaneTest )
+			{
+				if ( button.TryDrill( this ) ) toggleDelay = .5f;
+				continue;
+			}
+			if ( !button.TryToggle( this, !FastCooldowns ) ) continue;
+			practiceButton = FastCooldowns ? null : button;
+			toggleDelay = .5f;
+			return;
 		}
 	}
 
@@ -1532,7 +1669,7 @@ public sealed class DeadlockHero : Component
 
 		// Ground lunges follow the ground; an air heavy attack flies where it aims.
 		if ( !(meleeHeavy && meleeAir) )
-			velocity = velocity.WithZ( controller.IsOnGround ? 0f : controller.Velocity.z - Gravity * dt );
+			velocity = velocity.WithZ( controller.IsOnGround ? 0f : controller.Velocity.z - EffectiveGravity * dt );
 
 		controller.Velocity = velocity;
 		controller.Move();
@@ -1657,12 +1794,22 @@ public sealed class DeadlockHero : Component
 		hud.Fill = Color.White.WithAlpha( 0.9f );
 		hud.Circle( center, 2f );
 
-		var count = Math.Max( 1, (int)MathF.Round( Data.Stamina ) );
+		var count = Math.Max( 1, (int)MathF.Round( Data.Stamina + GearStamina + BridgeStat( "MODIFIER_VALUE_STAMINA" ) ) );
 		const float width = 26f;
 		const float height = 5f;
 		const float gap = 5f;
 		var left = center.x - (count * width + (count - 1) * gap) * 0.5f;
 		var top = center.y + 34f;
+		if ( MaxHealth > 0 )
+		{
+			hud.Fill = Color.Black.WithAlpha( .55f );
+			hud.Rect( new Rect( center.x - 55, top + 11, 110, 5 ), 2f );
+			if ( Health > 0 )
+			{
+				hud.Fill = new Color( .36f, .85f, .65f );
+				hud.Rect( new Rect( center.x - 55, top + 11, 110 * Math.Clamp( Health / MaxHealth, 0, 1 ), 5 ), 2f );
+			}
+		}
 
 		for ( var i = 0; i < count; i++ )
 		{

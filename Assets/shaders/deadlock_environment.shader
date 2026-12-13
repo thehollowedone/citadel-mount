@@ -14,7 +14,7 @@ HEADER
 
 FEATURES
 {
-	#include "common/features.hlsl"
+	#include "sbox/common_features.slangh"
 }
 
 MODES
@@ -29,7 +29,7 @@ COMMON
 	#define CUSTOM_MATERIAL_INPUTS
 	#define S_UV2 1
 	StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
-	#include "common/shared.hlsl"
+	#include "sbox/shared.slangh"
 
 	// environment_simple: one texture, with roughness, metalness, self illumination and tint amount painted per vertex.
 	float g_flSimple < Default( 0 ); >;
@@ -42,7 +42,7 @@ struct VertexInput
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vPaint : TEXCOORD5;
 	float4 vBlendParams : TEXCOORD8;
 	float3 vPositionOs : TEXCOORD9;
@@ -77,8 +77,8 @@ PS
 {
 	// sbox_pixel supplies culling; suppress the duplicate declaration in vr_common_ps_code.
 	#define CULL_MODE_ALREADY_SET
-	#include "common/pixel.hlsl"
-	#include "common/classes/Light.hlsl"
+	#include "sbox/pixel.slangh"
+	#include "sbox/classes/light.slangh"
 	#include "deadlock_lighting.hlsl"
 
 	//
@@ -707,6 +707,7 @@ PS
 			if ( !DeadlockLightingEnabled() )
 				return ShadingModelStandard::Shade( m );
 
+			Decals::Apply( m.WorldPosition, m );
 			if ( DepthNormals::WantsDepthNormals() )
 				return DepthNormals::Output( m.Normal, m.Roughness, m.Opacity );
 

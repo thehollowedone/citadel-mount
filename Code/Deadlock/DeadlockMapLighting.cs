@@ -14,7 +14,7 @@ namespace Deadlock;
 /// the shaders bring what they light into the map's space first.
 /// </remarks>
 [Title( "Deadlock Map Lighting" ), Category( "Deadlock" ), Icon( "wb_sunny" )]
-public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
+public sealed partial class DeadlockMapLighting : Component, Component.ExecuteInEditor
 {
 	/// <summary>
 	/// Every texture the lighting reads, by mounted path. The other properties refer to them by index in this list.
@@ -26,6 +26,7 @@ public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
 	/// The constant band of the lightmaps' second order spherical harmonics (directional_irradiance_sh2_dc).
 	/// </summary>
 	[Property, Group( "Lightmaps" )] public int LightmapIrradiance { get; set; } = -1;
+	[Property, Group( "Lightmaps" )] public int LightmapDirection { get; set; } = -1;
 	[Property, Group( "Lightmaps" )] public int LightmapIrradianceRed { get; set; } = -1;
 	[Property, Group( "Lightmaps" )] public int LightmapIrradianceGreen { get; set; } = -1;
 	[Property, Group( "Lightmaps" )] public int LightmapIrradianceBlue { get; set; } = -1;
@@ -76,6 +77,7 @@ public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
 	/// The stationary and dynamic lights, as the game hands them to its shaders. Omni lights are several faces.
 	/// </summary>
 	[Property, Group( "Lights" )] public List<DeadlockBarnLight> Lights { get; set; } = [];
+	[Property, Group( "Lights" )] public List<DeadlockLightDimmer> LightDimmers { get; set; } = [];
 
 	/// <summary>
 	/// The shadow maps the map compiler rendered for lights with precomputed shadows.
@@ -104,6 +106,7 @@ public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
 	private GpuBuffer<DeadlockProbeVolume.Gpu> _probes;
 	private GpuBuffer<DeadlockBarnLight> _lights;
 	private GpuBuffer<uint> _grid;
+	private List<DeadlockBarnLight> _lightRows = [];
 
 	/// <summary>
 	/// The most cells the volume and light grid has; its cells grow until it fits.
@@ -111,11 +114,16 @@ public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
 	private const int MaxGridCells = 196608;
 
 	private bool _applied;
+	private float _lightDimmerStart;
 	private Transform? _mapTransform;
 
 	// Applied on the first update rather than on enable: the mount builds map scenes in a scene that is never
 	// updated, and loading the lightmaps there would be wasted.
-	protected override void OnEnabled() => _applied = false;
+	protected override void OnEnabled()
+	{
+		_applied = false;
+		_lightDimmerStart = Time.Now;
+	}
 
 	protected override void OnUpdate()
 	{
@@ -127,11 +135,14 @@ public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
 
 		if ( _mapTransform != WorldTransform )
 			SetMapTransform();
+
+		UpdateLightDimmers( Time.Now - _lightDimmerStart );
 	}
 
 	protected override void OnDisabled()
 	{
 		_applied = false;
+		RestoreExposure();
 		Clear();
 	}
 
@@ -154,6 +165,7 @@ public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
 		SetMapTransform();
 
 		attributes.Set( "DeadlockLightmapIrradiance", TextureIndex( LightmapIrradiance ) );
+		attributes.Set( "DeadlockLightmapDirection", TextureIndex( LightmapDirection ) );
 		attributes.Set( "DeadlockLightmapIrradianceR", TextureIndex( LightmapIrradianceRed ) );
 		attributes.Set( "DeadlockLightmapIrradianceG", TextureIndex( LightmapIrradianceGreen ) );
 		attributes.Set( "DeadlockLightmapIrradianceB", TextureIndex( LightmapIrradianceBlue ) );
@@ -177,7 +189,8 @@ public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
 		attributes.Set( "DeadlockSunColor", SunColor );
 		attributes.Set( "DeadlockSunShadowMask", SunShadowMask );
 
-		_lights = Upload( "DeadlockBarnLights", Lights.Select( WithCookie ).ToList() );
+		_lightRows = Lights.Select( WithCookie ).ToList();
+		_lights = Upload( "DeadlockBarnLights", _lightRows );
 		attributes.Set( "DeadlockBarnLightCount", Lights.Count );
 		attributes.Set( "DeadlockShadowAtlas", TextureIndex( ShadowAtlas ) );
 
@@ -186,6 +199,33 @@ public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
 		attributes.Set( "DeadlockBrdfLookup", TextureIndex( BrdfLookup ) );
 		attributes.Set( "DeadlockCubemapNormalization", CubemapNormalization );
 		attributes.Set( "DeadlockLightmapSpecular", LightmapSpecular );
+	}
+
+	private void UpdateLightDimmers( float time )
+	{
+		if ( _lights is null || (LightDimmers.Count == 0 && MovingBarnLights.Count == 0) )
+			return;
+
+		foreach ( var dimmer in LightDimmers )
+		{
+			if ( dimmer.FirstFace < 0 || dimmer.FaceCount <= 0 || dimmer.FirstFace > _lightRows.Count - dimmer.FaceCount )
+				continue;
+
+			var multiplier = dimmer.Sample( time );
+			if ( dimmer.LightObject is { IsValid: true } lightObject && lightObject.Components.Get<Light>() is { } nativeLight )
+				nativeLight.LightColor = dimmer.NativeColor * multiplier;
+
+			for ( var i = dimmer.FirstFace; i < dimmer.FirstFace + dimmer.FaceCount; i++ )
+			{
+				var row = _lightRows[i];
+				var color = Lights[i].Color;
+				row.Color = new Vector4( color.x * multiplier, color.y * multiplier, color.z * multiplier, row.Color.w );
+				_lightRows[i] = row;
+			}
+		}
+
+		UpdateMovingBarnLights();
+		_lights.SetData( _lightRows );
 	}
 
 	/// <summary>
@@ -225,6 +265,12 @@ public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
 		_lights = null;
 		_grid = null;
 		_textures.Clear();
+		_lightRows.Clear();
+		foreach ( var dimmer in LightDimmers )
+		{
+			if ( dimmer.LightObject is { IsValid: true } lightObject && lightObject.Components.Get<Light>() is { } nativeLight )
+				nativeLight.LightColor = dimmer.NativeColor;
+		}
 	}
 
 	/// <summary>
@@ -239,6 +285,11 @@ public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
 		attributes.Set( "DeadlockGridSize", Vector4.Zero );
 
 		List<BBox?>[] lists = [Volumes.Select( VolumeReach ).ToList(), Lights.Select( LightReach ).ToList()];
+		// A moving projector may leave its original cell. Keep its single row
+		// available throughout the grid and clip with its current frustum.
+		foreach ( var light in MovingBarnLights )
+			if ( light.Face >= 0 && light.Face < lists[1].Count )
+				lists[1][light.Face] = null;
 
 		BBox? union = null;
 		foreach ( var reach in lists.SelectMany( x => x ) )
@@ -251,84 +302,90 @@ public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
 		if ( union is not { } grid )
 			return;
 
-		var size = grid.Size;
-		var cellSize = MathF.Max( 256f, MathF.Max( size.x, MathF.Max( size.y, size.z ) ) / 128f );
-		int nx, ny, nz;
-
-		while ( true )
-		{
-			nx = Math.Max( 1, (int)MathF.Ceiling( size.x / cellSize ) );
-			ny = Math.Max( 1, (int)MathF.Ceiling( size.y / cellSize ) );
-			nz = Math.Max( 1, (int)MathF.Ceiling( size.z / cellSize ) );
-			if ( (long)nx * ny * nz <= MaxGridCells )
-				break;
-
-			cellSize *= 1.25f;
-		}
-
-		var cells = nx * ny * nz;
-
-		void ForEachCell( BBox? reach, Action<int> action )
-		{
-			if ( reach is not { } box )
-			{
-				for ( var cell = 0; cell < cells; cell++ )
-					action( cell );
-
-				return;
-			}
-
-			int Clamp( float value, int count ) => Math.Clamp( (int)MathF.Floor( value / cellSize ), 0, count - 1 );
-
-			var min = box.Mins - grid.Mins;
-			var max = box.Maxs - grid.Mins;
-
-			for ( var z = Clamp( min.z, nz ); z <= Clamp( max.z, nz ); z++ )
-			for ( var y = Clamp( min.y, ny ); y <= Clamp( max.y, ny ); y++ )
-			for ( var x = Clamp( min.x, nx ); x <= Clamp( max.x, nx ); x++ )
-				action( (z * ny + y) * nx + x );
-		}
-
-		// Count, then lay the lists out after the cells' headers (first and count of each list), and fill them.
-		var counts = new int[cells * 2];
-		for ( var list = 0; list < 2; list++ )
-		{
-			var index = list;
-			foreach ( var reach in lists[list] )
-				ForEachCell( reach, cell => counts[cell * 2 + index]++ );
-		}
-
-		var data = new uint[cells * 4 + counts.Sum()];
-		var cursors = new int[cells * 2];
-		var next = cells * 4;
-
-		for ( var cell = 0; cell < cells; cell++ )
-		{
-			for ( var list = 0; list < 2; list++ )
-			{
-				data[cell * 4 + list * 2] = (uint)next;
-				data[cell * 4 + list * 2 + 1] = (uint)counts[cell * 2 + list];
-				cursors[cell * 2 + list] = next;
-				next += counts[cell * 2 + list];
-			}
-		}
-
-		for ( var list = 0; list < 2; list++ )
-		{
-			for ( var item = 0; item < lists[list].Count; item++ )
-			{
-				var index = list;
-				var value = (uint)item;
-				ForEachCell( lists[list][item], cell => data[cursors[cell * 2 + index]++] = value );
-			}
-		}
-
+		var data = PackGrid( lists, grid, out var cellSize, out var nx, out var ny, out var nz );
+		if ( data is null ) return;
 		_grid = new GpuBuffer<uint>( data.Length, debugName: "DeadlockGrid" );
 		_grid.SetData( data.AsSpan() );
 
 		attributes.Set( "DeadlockGrid", _grid );
 		attributes.Set( "DeadlockGridOrigin", new Vector4( grid.Mins, 1f / cellSize ) );
 		attributes.Set( "DeadlockGridSize", new Vector4( nx, ny, nz, 1 ) );
+	}
+
+	// Cap the complete index buffer at 16 MiB, including lights that reach every cell.
+	// Coarser cells retain all candidates. The shader still tests each light's actual reach.
+	internal static uint[] PackGrid( List<BBox?>[] lists, BBox grid, out float cellSize, out int nx, out int ny, out int nz )
+	{
+		const int maxWords = 4 * 1024 * 1024;
+		var size = grid.Size;
+		cellSize = MathF.Max( 256f, MathF.Max( size.x, MathF.Max( size.y, size.z ) ) / 128f );
+		int cells;
+		long words;
+		while ( true )
+		{
+			nx = Math.Max( 1, (int)MathF.Ceiling( size.x / cellSize ) );
+			ny = Math.Max( 1, (int)MathF.Ceiling( size.y / cellSize ) );
+			nz = Math.Max( 1, (int)MathF.Ceiling( size.z / cellSize ) );
+			cells = nx * ny * nz;
+			if ( cells <= MaxGridCells )
+			{
+				words = cells * 4;
+				foreach ( var list in lists )
+				foreach ( var reach in list )
+				{
+					var (x0, x1, y0, y1, z0, z1) = Bounds( reach, grid.Mins, cellSize, nx, ny, nz );
+					if ( x0 <= x1 && y0 <= y1 && z0 <= z1 )
+						words += (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
+				}
+				if ( words <= maxWords ) break;
+				if ( cells == 1 ) return null;
+			}
+			cellSize *= 1.25f;
+		}
+
+		// Reuse counts as write cursors once each header is in place.
+		var slots = new int[cells * 2];
+		var data = new uint[(int)words];
+		for ( var pass = 0; pass < 2; pass++ )
+		{
+			if ( pass == 1 )
+			{
+				var next = cells * 4;
+				for ( var slot = 0; slot < slots.Length; slot++ )
+				{
+					var count = slots[slot];
+					data[slot * 2] = (uint)next;
+					data[slot * 2 + 1] = (uint)count;
+					slots[slot] = next;
+					next += count;
+				}
+			}
+
+			for ( var list = 0; list < 2; list++ )
+			for ( var item = 0; item < lists[list].Count; item++ )
+			{
+				var (x0, x1, y0, y1, z0, z1) = Bounds( lists[list][item], grid.Mins, cellSize, nx, ny, nz );
+				for ( var z = z0; z <= z1; z++ )
+				for ( var y = y0; y <= y1; y++ )
+				for ( var x = x0; x <= x1; x++ )
+				{
+					var slot = ((z * ny + y) * nx + x) * 2 + list;
+					if ( pass == 0 ) slots[slot]++;
+					else data[slots[slot]++] = (uint)item;
+				}
+			}
+		}
+		return data;
+
+		static (int,int,int,int,int,int) Bounds( BBox? reach, Vector3 origin, float step, int width, int height, int depth )
+		{
+			if ( reach is not { } box ) return (0, width - 1, 0, height - 1, 0, depth - 1);
+			int Cell( float value, int count ) => Math.Clamp( (int)MathF.Floor( value / step ), 0, count - 1 );
+			var min = box.Mins - origin;
+			var max = box.Maxs - origin;
+			return (Cell( min.x, width ), Cell( max.x, width ), Cell( min.y, height ), Cell( max.y, height ),
+				Cell( min.z, depth ), Cell( max.z, depth ));
+		}
 	}
 
 	/// <summary>
@@ -428,6 +485,37 @@ public sealed class DeadlockMapLighting : Component, Component.ExecuteInEditor
 
 		Scene.RenderAttributes.Set( name, buffer );
 		return buffer;
+	}
+}
+
+/// <summary>
+/// A dimmer curve from the installed game's light styles, applied to all faces of one light.
+/// </summary>
+public sealed class DeadlockLightDimmer
+{
+	[Property] public int FirstFace { get; set; }
+	[Property] public int FaceCount { get; set; }
+	[Property] public Vector2[] Points { get; set; } = [];
+	[Property] public bool HoldLast { get; set; }
+	[Property] public GameObject LightObject { get; set; }
+	[Property] public Color NativeColor { get; set; } = Color.White;
+
+	public float Sample( float time )
+	{
+		if ( Points.Length < 2 || Points[^1].x <= 0 )
+			return 1;
+
+		if ( HoldLast && time >= Points[^1].x ) return Points[^1].y;
+		var elapsed = MathF.Max( 0, time ) % Points[^1].x;
+		for ( var i = 1; i < Points.Length; i++ )
+		{
+			var right = Points[i];
+			var left = Points[i - 1];
+			if ( elapsed <= right.x && right.x > left.x )
+				return left.y + (right.y - left.y) * ((elapsed - left.x) / (right.x - left.x));
+		}
+
+		return Points[^1].y;
 	}
 }
 

@@ -10,7 +10,7 @@
 #ifndef DEADLOCK_LIGHTING_HLSL
 #define DEADLOCK_LIGHTING_HLSL
 
-#include "common/classes/Bindless.hlsl"
+#include "sbox/classes/bindless.slangh"
 
 //
 // Layouts, matching the structs in DeadlockMapLighting.cs
@@ -82,6 +82,7 @@ float4 g_vDeadlockWorldToMap1 < Attribute( "DeadlockWorldToMap1" ); Default4( 0,
 float4 g_vDeadlockWorldToMap2 < Attribute( "DeadlockWorldToMap2" ); Default4( 0, 0, 1, 0 ); >;
 
 int g_nDeadlockLightmapIrradiance < Attribute( "DeadlockLightmapIrradiance" ); Default( 0 ); >;
+int g_nDeadlockLightmapDirection < Attribute( "DeadlockLightmapDirection" ); Default( 0 ); >;
 int g_nDeadlockLightmapIrradianceR < Attribute( "DeadlockLightmapIrradianceR" ); Default( 0 ); >;
 int g_nDeadlockLightmapIrradianceG < Attribute( "DeadlockLightmapIrradianceG" ); Default( 0 ); >;
 int g_nDeadlockLightmapIrradianceB < Attribute( "DeadlockLightmapIrradianceB" ); Default( 0 ); >;
@@ -213,6 +214,15 @@ float3 DeadlockDirectionToMap( float3 direction )
 // Second order harmonics: a constant band and a linear band per colour channel. The linear bands are stored y, z, x
 // against the normal, as (dc, -y, z, -x).
 //
+
+float3 DeadlockReadLightmapDirection( int textureIndex, float2 uv )
+{
+	if ( textureIndex == 0 )
+		return 0.0;
+
+	float3 packed = Bindless::GetTexture2D( textureIndex ).SampleLevel( g_sTrilinearClamp, uv, 0 ).rgb;
+	return ( packed * 2.0 - 1.0 ) * 1.73205078;
+}
 
 float4 DeadlockSHBasis( float3 direction )
 {
@@ -614,9 +624,33 @@ float3 DeadlockProbeIrradiance( float3 position, float3 normal )
 	return irradiance;
 }
 
+// Sandbox's flashlight is a clustered light. Its falloff, shadows and cookie
+// are evaluated in world space. Leave map lights to the imported light grid.
+void DeadlockFlashlights( float3 worldPos, float4 screen, float3 receiver, float3 normal, float3 toCamera,
+	float roughness, float3 specularColor, float3 scatter, inout float3 diffuse, inout float3 specular )
+{
+	ClusterRange range = Cluster::Query( ClusterItemType_Light, screen );
+	[loop]
+	for ( uint n = 0; n < range.Count; n++ )
+	{
+		BinnedLight data = DynamicLightConstantByIndex( Cluster::LoadItem( range, n ) );
+		// The light binner can remap the cookie to a device-local descriptor.
+		// Select projected spots with a penumbra instead. Imported projectors
+		// use equal cone angles and are already shaded by DeadlockBarnLights.
+		if ( !data.HasLightCookie() || !data.IsSpotLight() ||
+			data.SpotLightInnerOuterConeCosines.x - data.SpotLightInnerOuterConeCosines.y < 0.001 ) continue;
+		Light lamp = {};
+		lamp.Init( worldPos, data, screen, receiver );
+		float3 energy = lamp.Color * lamp.Attenuation * lamp.Visibility;
+		if ( any( energy > 0.0 ) )
+			DeadlockDirectLight( normal, toCamera, DeadlockDirectionToMap( lamp.Direction ), roughness,
+				specularColor, scatter, energy, diffuse, specular );
+	}
+}
+
 float3 DeadlockShade( DeadlockSurface s )
 {
-	// Everything from here on is in the map's space; only s&box's sun shadows stay in the world's.
+	float3 worldPos = s.Position;
 	float3 toCamera = DeadlockDirectionToMap( CalculatePositionToCameraDirWs( s.Position ) );
 	s.Position = DeadlockToMap( s.Position );
 	s.Normal = DeadlockDirectionToMap( s.Normal );
@@ -648,14 +682,25 @@ float3 DeadlockShade( DeadlockSurface s )
 		float2 uv = s.LightmapUV * g_vDeadlockLightmapUvScale;
 
 		float3 dc = Bindless::GetTexture2D( g_nDeadlockLightmapIrradiance ).SampleLevel( g_sTrilinearClamp, uv, 0 ).rgb;
-		float3 r = ( Bindless::GetTexture2D( g_nDeadlockLightmapIrradianceR ).SampleLevel( g_sTrilinearClamp, uv, 0 ).rgb * 2.0 - 1.0 ) * dc.r * 1.73205078;
-		float3 g = ( Bindless::GetTexture2D( g_nDeadlockLightmapIrradianceG ).SampleLevel( g_sTrilinearClamp, uv, 0 ).rgb * 2.0 - 1.0 ) * dc.g * 1.73205078;
-		float3 b = ( Bindless::GetTexture2D( g_nDeadlockLightmapIrradianceB ).SampleLevel( g_sTrilinearClamp, uv, 0 ).rgb * 2.0 - 1.0 ) * dc.b * 1.73205078;
+		float3 r, g, b;
+		if ( g_nDeadlockLightmapDirection != 0 )
+		{
+			// Lightmap 8.5 stores one normalized direction shared by all three color channels.
+			// See ValveResourceFormat's LIGHTMAP_SH_LUMINANCE path in common/lighting.slang.
+			r = DeadlockReadLightmapDirection( g_nDeadlockLightmapDirection, uv );
+			g = r;
+			b = r;
+		}
+		else
+		{
+			r = DeadlockReadLightmapDirection( g_nDeadlockLightmapIrradianceR, uv );
+			g = DeadlockReadLightmapDirection( g_nDeadlockLightmapIrradianceG, uv );
+			b = DeadlockReadLightmapDirection( g_nDeadlockLightmapIrradianceB, uv );
+		}
 
-		shR = float4( dc.r, r );
-		shG = float4( dc.g, g );
-		shB = float4( dc.b, b );
-
+		shR = float4( dc.r, r * dc.r );
+		shG = float4( dc.g, g * dc.g );
+		shB = float4( dc.b, b * dc.b );
 		lightmapIrradiance = DeadlockEvaluateSH( shR, shG, shB, normal );
 
 		if ( g_nDeadlockLightmapShadows != 0 )
@@ -717,6 +762,8 @@ float3 DeadlockShade( DeadlockSurface s )
 	}
 
 	DeadlockBarnLights( s, bakedShadows, toCamera, roughness, specularColor, directMultiScatter, directDiffuse, directSpecular );
+	DeadlockFlashlights( worldPos, s.ScreenPosition, s.ShadowReceiverNormal, normal, toCamera,
+		roughness, specularColor, directMultiScatter, directDiffuse, directSpecular );
 
 	//
 	// Composite

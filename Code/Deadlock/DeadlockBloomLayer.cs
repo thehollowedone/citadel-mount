@@ -11,6 +11,12 @@ public sealed class DeadlockBloomLayer : DeadlockModelPass
 	private static readonly Dictionary<string, Material> BloomMaterials = new();
 	private static Material _nothing;
 
+	internal static void ClearCache()
+	{
+		lock ( BloomMaterials ) BloomMaterials.Clear();
+		_nothing = null;
+	}
+
 	protected override string PassName => "Bloom Layer";
 
 	protected override Material CopyOf( Material material ) => BloomOf( material );

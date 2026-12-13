@@ -1,0 +1,84 @@
+var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+if(mount?.IsMounted!=true)return new{Ready=false};
+var scene=new Scene();
+try
+{
+    using var scope=scene.Push();
+    var map=new GameObject(true,"Round").Components.Create<Deadlock.DeadlockMap>();
+    map.MapName="dl_midtown";
+    map.SpawnHero="";
+    map.LoadMap();
+    void Tick(int n){for(int f=0;f<n;f++)scene.GameTick(1f/30);}
+    Tick(3);
+    var routes=scene.GetAllComponents<Deadlock.DeadlockLaneRoutes>().Single();
+    var ledger=scene.GetSystem<Deadlock.DeadlockSoulLedger>();
+    var rows=new List<object>();
+    var errors=new List<string>();
+    void CheckDraftButtons(string phase)
+    {
+        var buttons=scene.GetAllComponents<Deadlock.DeadlockEntity>().Where(e=>e.Classname=="citadel_pregame_hero_draft_button").ToArray();
+        if(buttons.Length!=2 || buttons.Any(e=>e.Get("model")!="models/match_intro/game_change_hero_cards.vmdl" ||
+            e.GameObject.GetComponentsInChildren<ModelRenderer>(true).Any() ||
+            e.GameObject.GetComponentsInChildren<Collider>(true).Any() ||
+            e.GameObject.GetComponentsInChildren<Deadlock.DeadlockAnimator>(true).Any()))
+            errors.Add("draft buttons in "+phase);
+    }
+    CheckDraftButtons("practice");
+    var targets=scene.GetAllComponents<Deadlock.DeadlockPracticeTarget>().ToArray();
+    var player=new GameObject(false,"Amber");
+    player.WorldPosition=Vector3.Up*16000;
+    player.Components.Create<Deadlock.DeadlockHero>().StartAtSpawnPoint=false;
+    player.Enabled=true;
+    foreach(var team in new[]{2,3})
+    {
+        if(!routes.StartMatch())return new{Ready=true,Passed=false,reason="cannot start",count=targets.Length,stations=scene.GetAllComponents<Deadlock.DeadlockOrbStation>().Count(),rows};
+        if(routes.StartMatch() || !ledger.InRound)errors.Add("double start or ledger");
+        Tick(190);
+        CheckDraftButtons("round "+team);
+        var count=routes.Departures.Count(d=>routes.UnitAt(d).IsValid());
+        if(count!=24 || routes.Wave!=1)errors.Add("wave");
+        var casualty=routes.UnitAt(routes.Departures.First(d=>d.Team==3 && d.TrackIndex==0));
+        ((Component.IDamageable)casualty).OnDamage(new DamageInfo{Attacker=player,Damage=100000,Position=casualty.WorldPosition});
+        Tick(2);
+        if(!scene.GetAllComponents<Deadlock.DeadlockSouls>().Any(s=>s.OwnerTeam==2 && s.Flying && s.Amount==100))errors.Add("wave soul value");
+        var actor=team==2?player:routes.UnitAt(routes.Departures.First(d=>d.Team==team && d.TrackIndex==5)).GameObject;
+        Deadlock.DeadlockPracticeTarget[] Group(string kind,int lane,int side=0)=>targets.Where(t=>{
+            var e=t.GetComponent<Deadlock.DeadlockEntity>();
+            return e.Classname==kind && e.Get("teamnumber")== (side==0?5-team:side).ToString() && e.Get("LaneNum")==lane.ToString();
+        }).ToArray();
+        void Hit(Deadlock.DeadlockPracticeTarget t)=>((Component.IDamageable)t).OnDamage(new DamageInfo{Attacker=actor,Damage=1000000,Position=t.WorldPosition});
+        var patron=Group("npc_boss_tier3",3).Single();
+        var own=Group("info_super_trooper_spawn",4,team).Single();
+        var walker=Group("npc_boss_tier2",4).Single();
+        var shrines=new[]{Group("destroyable_building",1).Single(),Group("destroyable_building",6).Single()};
+        Hit(own);Hit(walker);Hit(patron);Hit(shrines[0]);
+        if(own.DamageTaken+walker.DamageTaken+patron.DamageTaken+shrines[0].DamageTaken!=0)errors.Add("bypass");
+        var guardian=Group("info_super_trooper_spawn",4).Single();
+        guardian.ResetDelay=1;
+        var prior=ledger.Balance(player);
+        Hit(guardian);
+        Hit(guardian);
+        var payout=ledger.Balance(player)-prior;
+        if(payout!=(team==2?1375:0)) errors.Add("guardian payout");
+        Tick(36);
+        if(guardian.DamageTaken!=guardian.TotalHealth)errors.Add("reset");
+        Hit(walker);
+        var watchers=Group("npc_barrack_boss",4);
+        Hit(watchers[0]);Hit(shrines[0]);
+        if(shrines[0].DamageTaken!=0)errors.Add("watcher");
+        Hit(watchers[1]);Hit(shrines[0]);Hit(patron);
+        if(patron.DamageTaken!=0)errors.Add("single shrine");
+        Hit(shrines[1]);Hit(patron);Tick(2);
+        Hit(patron);
+        if(!patron.PhaseTwo || patron.BlockingBrush.Enabled || routes.Winner!=0)errors.Add("shield");
+        actor.WorldPosition=patron.Shield.WorldTransform.PointToWorld(patron.Shield.Model.PhysicsBounds.Center)-Vector3.Up*30;
+        Hit(patron);Tick(3);
+        if(routes.Winner!=team || routes.RoundLive || routes.Departures.Any(d=>routes.UnitAt(d).IsValid()))errors.Add("finish");
+        rows.Add(new{team,count,payout,routes.Winner,routes.RoundStatus,guardian.DamageTaken,walker=walker.DamageTaken,patron=patron.DamageTaken});
+    }
+    routes.EndMatch();Tick(3);
+    CheckDraftButtons("reset");
+    bool restored=routes.Winner==0 && !ledger.InRound && targets.Where(t=>t.PhaseTwoHealth>0).All(t=>t.DamageTaken==0 && t.BlockingBrush.Enabled && t.Body.Enabled);
+    return new{Ready=true,Passed=errors.Count==0 && restored,restored,errors,rows};
+}
+finally{scene.Destroy();}

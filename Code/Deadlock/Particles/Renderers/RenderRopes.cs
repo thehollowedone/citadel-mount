@@ -317,7 +317,8 @@ internal sealed class RenderRopes : ParticleFunctionRenderer
 		var vertices = Quads.Begin( segmentCount * subdivisions );
 		var maxQuads = vertices.Length / 4;
 		var quadCount = 0;
-		var arcLength = scrollRate * systemState.Age;
+		var scroll = scrollRate * systemState.Age;
+		var arcLength = scroll;
 		var stripAxis = Vector3.Zero;
 
 		for ( var segment = 0; segment < segmentCount && quadCount < maxQuads; segment++ )
@@ -343,8 +344,8 @@ internal sealed class RenderRopes : ParticleFunctionRenderer
 
 			if ( useScalarForTextureCoordinate )
 			{
-				vStart = n1.ScalarCoordinate;
-				vEnd = n2.ScalarCoordinate;
+				vStart = n1.ScalarCoordinate + scroll;
+				vEnd = n2.ScalarCoordinate + scroll;
 			}
 
 			var previous = EvaluateSample( n0, n1, n2, n3, 0f, view );
@@ -376,7 +377,9 @@ internal sealed class RenderRopes : ParticleFunctionRenderer
 
 	private float MapV( float coordinate, float oneOverWorldSize, float vOffset )
 	{
-		var v = useScalarForTextureCoordinate ? coordinate : (coordinate * oneOverWorldSize) + vOffset;
+		// A scalar replaces distance along the strip, not the final UV.
+		// The streetlight ramp spans 0..100 with one tile per 100 units.
+		var v = (coordinate * oneOverWorldSize) + vOffset;
 		return clampV ? MathUtils.Saturate( v ) : v;
 	}
 

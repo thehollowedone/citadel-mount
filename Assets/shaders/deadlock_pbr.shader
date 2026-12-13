@@ -16,7 +16,7 @@ HEADER
 
 FEATURES
 {
-	#include "common/features.hlsl"
+	#include "sbox/common_features.slangh"
 	Feature( F_ALPHA_TEST, 0..1, "Transparency" );
 	Feature( F_TRANSLUCENT, 0..1, "Transparency" );
 	Feature( F_UNLIT, 0..1, "Deadlock" );
@@ -49,7 +49,7 @@ COMMON
 	StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
 	// pbr.vfx's outline pass, drawn by a second renderer (Deadlock NPR Outline) with copies of the materials.
 	StaticCombo( S_NPR_OUTLINE, F_NPR_OUTLINE, Sys( ALL ) );
-	#include "common/shared.hlsl"
+	#include "sbox/shared.slangh"
 }
 
 struct VertexInput
@@ -59,7 +59,7 @@ struct VertexInput
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vMeshColor : COLOR0;
 	float4 vMeshTint : TEXCOORD5;
 	#if S_NPR_OUTLINE
@@ -199,8 +199,9 @@ PS
 
 	// sbox_pixel supplies culling; suppress the duplicate declaration in vr_common_ps_code.
 	#define CULL_MODE_ALREADY_SET
-	#include "common/pixel.hlsl"
-	#include "common/classes/Light.hlsl"
+	#include "sbox/pixel.slangh"
+	#include "sbox/classes/fog.slangh"
+	#include "sbox/classes/light.slangh"
 	#include "deadlock_lighting.hlsl"
 
 	#if S_NPR_SOLID_OUTLINE
@@ -401,16 +402,16 @@ PS
 		if ( !g_bFogEnabled )
 			return color;
 
-		float3 positionToCameraWs = positionWs - g_vCameraPositionWs;
+		float3 viewRay = positionWs - g_vCameraPositionWs;
 
 		// Blending additively, what's behind already has the fog, so the fog in front fades this out instead.
 		if ( additive )
 		{
-			if ( g_bGradientFogEnabled )
-				color.a *= 1.0 - CalculateGradientFog( positionWs, positionToCameraWs ).a * g_flGradientFogAmount;
+			if ( Fog::GradientAffects( positionWs, viewRay ) )
+				color.a *= 1.0 - Fog::CalculateGradient( positionWs, viewRay ).a * g_flGradientFogAmount;
 
-			if ( g_bCubemapFogEnabled )
-				color.a *= 1.0 - CalculateCubemapFog( positionWs, positionToCameraWs ).a * g_flCubemapFogAmount;
+			if ( Fog::CubemapAffects( positionWs, viewRay ) )
+				color.a *= 1.0 - Fog::CalculateCubemap( positionWs, viewRay ).a * g_flCubemapFogAmount;
 
 			if ( g_bVolumetricFogEnabled )
 				color.a *= lerp( 1.0, CalculateVolumetricFog( positionWs, positionSs ).a, g_flVolumeFogAmount );
@@ -418,8 +419,16 @@ PS
 			return color;
 		}
 
-		color.rgb = lerp( color.rgb, ApplyGradientFog( color.rgb, positionWs, positionToCameraWs ), g_flGradientFogAmount );
-		color.rgb = lerp( color.rgb, ApplyCubemapFog( color.rgb, positionWs, positionToCameraWs ), g_flCubemapFogAmount );
+		if ( Fog::GradientAffects( positionWs, viewRay ) )
+		{
+			float4 fog = Fog::CalculateGradient( positionWs, viewRay );
+			color.rgb = lerp( color.rgb, fog.rgb, fog.a * g_flGradientFogAmount );
+		}
+		if ( Fog::CubemapAffects( positionWs, viewRay ) )
+		{
+			float4 fog = Fog::CalculateCubemap( positionWs, viewRay );
+			color.rgb = lerp( color.rgb, fog.rgb, fog.a * g_flCubemapFogAmount );
+		}
 		color.rgb = lerp( color.rgb, ApplyVolumetricFog( color.rgb, positionWs, positionSs ), g_flVolumeFogAmount );
 		return color;
 	}
@@ -681,6 +690,8 @@ PS
 		float3 directDiffuse = 0;
 		float3 directSpecular = 0;
 		float3 unusedDiffuse = 0;
+		DeadlockFlashlights( m.WorldPosition, m.ScreenPosition, receiverNormal, normal, toCamera,
+			roughness, specularColor, directMultiScatter, directDiffuse, directSpecular );
 		float sunVisibility = 1;
 
 		[branch]
@@ -985,7 +996,10 @@ PS
 
 			[branch]
 			if ( DeadlockLightingEnabled() )
+			{
+				Decals::Apply( m.WorldPosition, m );
 				return ShadeDeadlock( m, i.vLightmapUV, receiverNormal );
+			}
 
 			return ShadingModelStandard::Shade( m );
 		#endif

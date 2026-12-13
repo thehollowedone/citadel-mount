@@ -60,6 +60,7 @@ namespace Deadlock.Particles
                 initializer.Reset();
             }
 
+            systemState.FirstModelPoint = -1;
             foreach (var particleOperator in operators)
             {
                 particleOperator.Reset();
@@ -148,6 +149,7 @@ namespace Deadlock.Particles
             // Below behavior version 6 the first writer of an attribute wins: a later initializer whose
             // declared write set is already fully initialized is skipped, up to firstMultipleOverride.
             var written = SpawnWrittenFields;
+            var explicitPreviousPosition = false;
 
             foreach (var initializer in initializers)
             {
@@ -166,13 +168,16 @@ namespace Deadlock.Particles
                 }
 
                 initializer.Initialize(ref particleCollection.Current[index], particleCollection, systemState);
+                explicitPreviousPosition |= initializer.SetsPreviousPosition(systemState);
                 written |= fields;
             }
 
             // The initial velocity is encoded into the Verlet state at spawn (prev = pos - vel*dt);
             // BasicMovement then derives motion purely from the position pair.
             ref var emitted = ref particleCollection.Current[index];
-            emitted.PositionPrevious = emitted.Position - (emitted.Velocity * currentFrameTime);
+            // Some fixed trails explicitly initialize their endpoint even at zero velocity.
+            if (!explicitPreviousPosition)
+                emitted.PositionPrevious = emitted.Position - (emitted.Velocity * currentFrameTime);
 
             // Snapshot the fully-initialized spawn state into the initial array so operators that scale a
             // particle's initial value (fade out/in, radius interpolation) read the initialized value rather
@@ -354,6 +359,7 @@ namespace Deadlock.Particles
             systemState.Age = 0f;
             systemState.RestartAge = 0f;
             systemState.RewindControlPointChanges();
+            pendingCandleTicks = 0;
             targetDrawTime = 0f;
             previousSimTime = 1e23f;
 
@@ -420,6 +426,24 @@ namespace Deadlock.Particles
                 Start();
             }
 
+            if (!useCandleClock || presimulating)
+            {
+                AdvanceFrame(frameTime, presimulating);
+                return;
+            }
+
+            // Preserve the 60 FPS trajectory, including spawn times. Carry fractional ticks across
+            // frames and refresh bounds/renderers once, even if the frame spans multiple ticks.
+            const int tickRate = 60;
+            pendingCandleTicks += Math.Clamp((double)frameTime * tickRate, 0, 10);
+            var ticks = (int)(pendingCandleTicks + 1e-6);
+            pendingCandleTicks -= ticks;
+            for (var i = 0; i < ticks; ++i)
+                AdvanceFrame(1f / tickRate, presimulating: i + 1 < ticks);
+        }
+
+        private void AdvanceFrame(float frameTime, bool presimulating)
+        {
             var maximumStep = maximumTimeStep > 0f ? maximumTimeStep : 0.1f;
 
             // m_flMaximumSimTime caps the system's total simulated lifetime, measured against the
@@ -561,6 +585,7 @@ namespace Deadlock.Particles
 
             systemState.Random.OperatorOffset = 0;
 
+            systemState.FirstModelPoint = -1;
             foreach (var particleOperator in operators)
             {
                 var strength = particleOperator.GetOperatorRunStrength(systemState);
@@ -666,10 +691,18 @@ namespace Deadlock.Particles
 
             foreach (var childSimulation in childSimulations)
             {
-                // An endcap child never counts toward whether the system has finished.
-                if (childSimulation.isEndCapChild || !childSimulation.childEnabled)
+                // A dormant endcap cannot keep a loop alive. Once triggered, let its final burst finish.
+                if (!childSimulation.childEnabled || childSimulation.detailLevel > systemState.DetailLevel ||
+                    (childSimulation.isEndCapChild && (!systemState.InEndCap ||
+                        !childSimulation.IsWithinDrawDistance(systemState.CameraPosition) ||
+                        (stopSimulationAfterTime > 0f && systemState.Age >= stopSimulationAfterTime))))
                 {
                     continue;
+                }
+
+                if (childSimulation.isEndCapChild && !childSimulation.hasStarted)
+                {
+                    return false;
                 }
 
                 if (!childSimulation.IsFinished())

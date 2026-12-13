@@ -1,0 +1,207 @@
+var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+if(mount?.IsMounted!=true)return new{Ready=false};
+var rows=new List<object>();
+var ok=true;
+foreach(var name in new[]{"dl_hideout","dl_midtown"})
+{
+    var scene=new Scene();
+    try
+    {
+        using var scope=scene.Push();
+        var map=new GameObject(true,"Store check").Components.Create<Deadlock.DeadlockMap>();
+        map.MapName=name;map.SpawnHero="";map.LoadMap();
+        void Tick(int n){for(int i=0;i<n;i++)scene.GameTick(1f/30);}
+        Tick(3);
+        var store=scene.GetAllComponents<Deadlock.DeadlockStore>().Single();
+        var ledger=scene.GetSystem<Deadlock.DeadlockSoulLedger>();
+        var catalog=store.Catalog.Select(i=>new{i.Key,i.Title,i.IconPath,i.Category,i.ShowDescription,i.Price,i.Primary,i.Secondary}).ToArray();
+        var teams=store.Shops.Select(s=>s.ShopTeam).ToArray();
+        var shop=store.Shops.FirstOrDefault(s=>s.Active && s.ShopTeam!=3 && s.ShopAudio.IsValid());
+        if(shop==null || catalog.Length!=4)return new{Ready=true,Passed=false,name,teams,catalog};
+        var type=Game.TypeLibrary.GetType<Component>("Player");
+        var at=shop.WorldTransform.PointToWorld(shop.Volume.LocalBounds.Center);
+        var player=GameObject.Clone(PrefabFile.Load("prefabs/engine/player.prefab"),
+            new CloneConfig{StartEnabled=false,Transform=new Transform(at)});
+        var stock=player.Components.Get(type.TargetType,FindMode.Enabled|FindMode.Disabled|FindMode.InSelf);
+        foreach(var c in player.GetComponentsInChildren<Component>(true))
+            if(c!=stock && c is not PlayerController and not Rigidbody and not SkinnedModelRenderer and not Collider and not Sandbox.Movement.MoveModeWalk)c.Enabled=false;
+        player.Enabled=true;
+        Tick(3);
+        var pc=player.GetComponent<PlayerController>();
+        pc.Body.Gravity=false;
+        var speed=pc.RunSpeed;
+        float Max()=>(float)type.GetProperty("MaxHealth").GetValue(stock);
+        type.GetProperty("MaxHealth").SetValue(stock,100f);
+        type.GetProperty("Health").SetValue(stock,80f);
+        const string health="upgrade_health", boots="upgrade_sprint_booster", ammo="upgrade_clip_size";
+        bool Buy(string key)=>store.TryBuy(shop,player,key);
+        int opening=name=="dl_midtown"?800:0;
+        bool allowance=ledger.Balance(player)==opening;
+        ledger.BeginRound();
+        allowance &= ledger.Balance(player)==opening && Buy(health)==(opening>0);
+        ledger.BeginRound();
+        bool poor=ledger.Balance(player)==0 && !Buy(boots);
+        ledger.EndRound();
+        allowance &= ledger.Balance(player)==opening && store.Items(player).Length==0;
+        type.GetProperty("Health").SetValue(stock,80f);
+        var grant=Deadlock.DeadlockSouls.Emit(player,player,2400-opening);
+        Tick(26);
+        var before=ledger.Balance(player);
+        var entered=shop.Inside;
+        bool rejected=!Buy("invalid") && !Buy(ammo);
+        var team=shop.ShopTeam;
+        shop.ShopTeam=3;
+        rejected &= !Buy(health);
+        shop.ShopTeam=team;
+        var other=store.Shops.FirstOrDefault(s=>s!=shop);
+        if(other!=null) rejected &= !store.TryBuy(other,player,health);
+        var bridge=scene.GetAllComponents<Deadlock.DeadlockBridge>().FirstOrDefault();
+        if(bridge!=null)
+        {
+            var spec=bridge.Items.Single(i=>i.Name=="survival_powerup_pickup");
+            var go=new GameObject(false,"Temporary boost");
+            var effect=go.Components.Create<Deadlock.DeadlockBridgeBonus>();
+            effect.Spec=spec;effect.Pawn=player;
+            go.Enabled=true;
+            rejected &= Max()==300;
+            var bought=Buy(health);
+            go.Enabled=false;
+            rejected &= bought;
+        }
+        else rejected &= Buy(health);
+        var raised=Max();
+        var purchased=raised==310 && !Buy(health) && Buy(boots) && pc.RunSpeed>speed &&
+            ledger.Balance(player)==800 && store.Items(player).SequenceEqual(new[]{health,boots});
+        var labels=catalog.Select(i=>i.Title).SequenceEqual(new[]{"Extra Health","Sprint Boots","Extra Stamina","Extended Magazine"});
+        var icons=catalog.Select(i=>i.IconPath).Distinct().Count()==4 && catalog.All(i=>
+            i.IconPath?.StartsWith("mount://deadlock/panorama/images/items/")==true &&
+            Texture.Load(i.IconPath,false) is {IsValid:true,IsError:false,Width:>0,Height:>0});
+        var camera=new GameObject(true,"Shop HUD check").Components.Create<CameraComponent>();
+        camera.IsMainCamera=true;
+        camera.WorldPosition=at+Vector3.Up*48;
+        Tick(1);
+        var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        // Exercise the registered input hook before either stock or mounted updates run.
+        var browsing=store.GetType().GetProperty("Browsing");
+        var edge=store.GetType().GetField("menuClick",flags);
+        var conflicts=new[]{"Score","View","Chat","Use","Reload","SlotPrev","SlotNext","Melee"}
+            .Where(key=>Input.ActionNames.Contains(key,StringComparer.OrdinalIgnoreCase)).ToArray();
+        bool CheckInput(bool open)
+        {
+            bool injected=false,observed=false;
+            using var inject=scene.AddHook(GameObjectSystem.Stage.StartUpdate,-300,()=>{
+                browsing.SetValue(store,open);
+                Input.SetLastAction("Attack1",false);
+                Input.SetAction("Attack1",true);
+                Input.SetLastAction("Attack2",true);
+                Input.SetAction("Attack2",true);
+                foreach(var key in conflicts) Input.SetAction(key,true);
+                Input.SetAction("Jump",true);
+                Input.MouseWheel=new Vector2(0,1);
+                injected=Input.Pressed("Attack1") && Input.Down("Attack2") && conflicts.All(key=>Input.Down(key));
+            },"Shop test","Inject click and held alternate");
+            using var observe=scene.AddHook(GameObjectSystem.Stage.StartUpdate,-150,()=>{
+                var actions=Deadlock.DeadlockHero.HeroInput.FromActions();
+                observed=(bool)edge.GetValue(store)==open && actions.Attack==!open &&
+                    actions.PrimaryHeld==!open && Input.Down("Attack2")==!open &&
+                    Input.Down("Jump") && Input.MouseWheel.y==(open?0:1) &&
+                    conflicts.All(key=>Input.Down(key)==!open && !Input.Released(key)) &&
+                    !Input.Released("Attack1") && !Input.Released("Attack2");
+                browsing.SetValue(store,false);
+                edge.SetValue(store,false);
+                Input.MouseWheel=default;
+                Input.Clear("Jump");
+                foreach(var key in conflicts)
+                {
+                    Input.Clear(key);
+                    Input.SetLastAction(key,false);
+                }
+                Input.Clear("Attack1");
+                Input.Clear("Attack2");
+                Input.SetLastAction("Attack1",false);
+                Input.SetLastAction("Attack2",false);
+            },"Shop test","Check gameplay input");
+            Tick(1);
+            return injected && observed;
+        }
+        var inputPass=CheckInput(false);
+        var inputBlocked=CheckInput(true);
+        var draw=store.GetType().GetMethod("DrawCatalog",flags);
+        using var frame=new Sandbox.Bitmap(1600,900);
+        var counts=store.ShopItems.GroupBy(i=>i.Category).Select(g=>new{g.Key,count=g.Count(),tiers=g.Select(i=>i.Tier).Distinct().Count()}).ToArray();
+        var art=store.ShopArt.Count;
+        var links=store.ShopItems.Count(i=>i.Components.Length>0);
+        var browse=store.ShopItems.FirstOrDefault(i=>!i.Supported);
+        var safe=browse!=null && !Buy(browse.Key) && ledger.Balance(player)==800;
+        var wells=new List<int>();
+        foreach(var section in new[]{0,2,1})
+        {
+            store.GetType().GetField("section",flags).SetValue(store,section);
+            for(int i=0;i<3;i++)
+            {
+                Tick(1);
+                draw.Invoke(store,new object[]{player,false,new Vector2(1600,900),null});
+                scene.Camera.RenderToBitmap(frame,true);
+            }
+            System.IO.File.WriteAllBytes(System.IO.Path.Combine(__CAPTURE_DIR__,$"store-{name}-{section}-{mount.GetType().Assembly.GetName().Version}.png"),frame.ToPng());
+            wells.Add(Contrast(560,211,24));
+        }
+        int Contrast(int cx,int cy,int radius)
+        {
+            var sample=frame.GetPixel(cx-radius,cy-radius);
+            var different=0;
+            for(int y=cy-radius;y<cy+radius;y++)
+            for(int x=cx-radius;x<cx+radius;x++)
+            {
+                var pixel=frame.GetPixel(x,y);
+                if(Math.Abs(sample.r-pixel.r)+Math.Abs(sample.g-pixel.g)+Math.Abs(sample.b-pixel.b)>.15f)different++;
+            }
+            return different;
+        }
+        var filled=Contrast(68,751,22);
+        var empty=Contrast(363,751,22);
+        var highlight=frame.GetPixel(58,154);
+        var menu=counts.Length==3 && counts.All(c=>c.tiers==4) && links>0 && safe && art>=18 &&
+            store.ShopItems.Count(i=>i.Supported)==4 && wells.All(n=>n>20) && filled>20 && empty<filled;
+        camera.GameObject.DestroyImmediate();
+        ledger.BeginRound();
+        var isolated=ledger.Balance(player)==opening && store.Items(player).Length==0 && Max()==100 && Math.Abs(pc.RunSpeed-speed)<.01f;
+        ledger.EndRound();
+        Tick(10);
+        var restored=Max()==310 && pc.RunSpeed>speed && ledger.Balance(player)==800 && store.Items(player).Length==2;
+        store.Enabled=false;
+        var clean=Max()==100 && Math.Abs(pc.RunSpeed-speed)<.01f && !Buy(health);
+        type.GetProperty("Health").SetValue(stock,52f);
+        store.Enabled=true;
+        Tick(10);
+        var noHeal=Max()==310 && (float)type.GetProperty("Health").GetValue(stock)==52f;
+        player.Enabled=false;
+        var actor=new GameObject(false,"Mounted buyer");
+        var hero=actor.Components.Create<Deadlock.DeadlockHero>();
+        hero.StartAtSpawnPoint=false;
+        hero.InfiniteStamina=true;
+        actor.WorldPosition=at;
+        actor.Enabled=true;
+        Tick(3);
+        var clip=hero.LoadedCapacity;
+        allowance &= ledger.Balance(actor)==opening;
+        var funded=Deadlock.DeadlockSouls.Emit(actor,actor,1600-opening);
+        Tick(26);
+        actor.WorldPosition=at;
+        var mounted=funded && store.TryBuy(shop,actor,ammo) && store.TryBuy(shop,actor,"upgrade_improved_stamina");
+        hero.Simulate(new Deadlock.DeadlockHero.HeroInput(),1f/30);
+        mounted &= clip>0 && hero.LoadedCapacity==(int)MathF.Ceiling(clip*1.3f) && hero.Stamina==hero.Data.Stamina+1 &&
+            ledger.Balance(actor)==0 && store.Items(actor).Length==2;
+        ledger.BeginRound();
+        hero.Simulate(new Deadlock.DeadlockHero.HeroInput(),1f/30);
+        var cleared=hero.LoadedCapacity==clip && hero.Stamina==hero.Data.Stamina && store.Items(actor).Length==0;
+        var inputRestored=CheckInput(false);
+        rows.Add(new{name,opening,allowance,teams,catalog,labels,icons,menu,inputPass,inputBlocked,inputRestored,counts,links,art,safe,wells,filled,empty,highlight=highlight.ToString(),poor,grant,before,entered,rejected,raised,purchased,isolated,restored,clean,noHeal,mounted,cleared});
+        ok &= allowance && inputPass && inputBlocked && inputRestored;
+        ok &= labels && icons && menu && poor && grant && before==2400 && entered && rejected && purchased && isolated && restored && clean &&
+            noHeal && mounted && cleared && catalog.All(i=>i.Price==800 && i.Category==(i.Key==ammo?"Weapon":"Vitality") &&
+                i.ShowDescription==(i.Key==boots || i.Key=="upgrade_improved_stamina"));
+    }
+    finally{scene.Destroy();}
+}
+return new{Ready=true,Passed=ok,rows};

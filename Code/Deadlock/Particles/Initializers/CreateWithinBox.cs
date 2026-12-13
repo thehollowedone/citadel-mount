@@ -9,8 +9,7 @@ namespace Deadlock.Particles.Initializers
     using Vector4 = System.Numerics.Vector4;
 
     /// <summary>
-    /// Places particles at random positions within an axis-aligned box defined by a minimum and
-    /// maximum corner vector, offset by a control point.
+    /// Samples a box relative to a control point. Local boxes rotate with the point.
     /// </summary>
     /// <seealso href="https://s2v.app/SchemaExplorer/cs2/particles/C_INIT_CreateWithinBox">C_INIT_CreateWithinBox</seealso>
     class CreateWithinBox : ParticleFunctionInitializer
@@ -19,6 +18,7 @@ namespace Deadlock.Particles.Initializers
         private readonly IVectorProvider max = new LiteralVectorProvider(Vector3.Zero);
 
         private readonly int controlPointNumber;
+        private readonly bool localSpace;
         private readonly RangeSampler rangeSampler;
 
         public CreateWithinBox(ParticleDefinitionParser parse) : base(parse)
@@ -26,6 +26,7 @@ namespace Deadlock.Particles.Initializers
             min = parse.VectorProvider("m_vecMin", min);
             max = parse.VectorProvider("m_vecMax", max);
             controlPointNumber = parse.Int32("m_nControlPointNumber", controlPointNumber);
+            localSpace = parse.Boolean("m_bLocalSpace");
             rangeSampler = RangeSampler.Parse(parse);
         }
 
@@ -38,9 +39,13 @@ namespace Deadlock.Particles.Initializers
 
             var position = rangeSampler.NextVectorBetween(ref particle, particleSystemState, posMin, posMax);
 
-            var offset = particleSystemState.GetControlPoint(controlPointNumber).Position;
+            var point = particleSystemState.GetControlPoint(controlPointNumber);
+            if (localSpace)
+            {
+                position = Vector3.Transform(position, point.GetRotation());
+            }
 
-            particle.Position = position + offset;
+            particle.Position = point.Position + position;
 
             return particle;
         }

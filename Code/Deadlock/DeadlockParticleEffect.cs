@@ -14,7 +14,7 @@ namespace Deadlock;
 /// GameObjects they're bound to, as an info_particle_system's cpoint keys make them.
 /// </remarks>
 [Title( "Deadlock Particle Effect" ), Category( "Deadlock" ), Icon( "auto_awesome" )]
-public sealed class DeadlockParticleEffect : Component, Component.ExecuteInEditor
+public sealed partial class DeadlockParticleEffect : Component, Component.ExecuteInEditor
 {
 	/// <summary>
 	/// The longest step one frame simulates, so a hitch doesn't throw particles across the map.
@@ -49,6 +49,8 @@ public sealed class DeadlockParticleEffect : Component, Component.ExecuteInEdito
 	/// Starts the effect over once everything it emitted has died.
 	/// </summary>
 	[Property] public bool Loop { get; set; }
+	internal bool BurstAtAnchor { get; set; }
+	internal int? DirectionControlPoint { get; set; }
 
 	/// <summary>
 	/// The GameObjects control points follow, by control point: element 0 is control point 0, which places the whole
@@ -68,12 +70,16 @@ public sealed class DeadlockParticleEffect : Component, Component.ExecuteInEdito
 	[Property] public bool PlayInEditor { get; set; } = true;
 
 	private ParticleSystemSimulation simulation;
+	private float nextCarve;
+	private float carveAngle;
 	private ParticleSystemRenderer renderer;
 	private SceneCustomObject sceneObject;
 	private bool playing;
+	private bool draining;
 	private bool started;
-	private System.Numerics.Vector3 viewPosition;
-	private bool hasView;
+	// The render thread publishes position and orientation as one pose, including editor views.
+	private readonly object viewLock = new();
+	private Transform? lastCamera;
 
 	// Set when a view draws the effect (on the render thread); like the game, an effect left undrawn for its
 	// system's sleep time stops simulating until it's drawn again.
@@ -88,6 +94,8 @@ public sealed class DeadlockParticleEffect : Component, Component.ExecuteInEdito
 	protected override void OnEnabled()
 	{
 		playing = StartActive;
+		draining = false;
+		undrawnTime = 0;
 		started = false;
 
 		sceneObject = new SceneCustomObject( Scene.SceneWorld )
@@ -113,8 +121,8 @@ public sealed class DeadlockParticleEffect : Component, Component.ExecuteInEdito
 	/// </summary>
 	public void Play()
 	{
-		playing = true;
 		Restart();
+		playing = true;
 	}
 
 	/// <summary>
@@ -122,9 +130,15 @@ public sealed class DeadlockParticleEffect : Component, Component.ExecuteInEdito
 	/// </summary>
 	public void StopEmission()
 	{
+		if ( !playing || draining ) return;
 		if ( simulation is null )
+		{
+			// A trigger can close between Play and the first simulation tick.
+			playing = false;
 			return;
+		}
 
+		draining = true;
 		simulation.Stop();
 		simulation.PlayEndCap();
 	}
@@ -140,6 +154,9 @@ public sealed class DeadlockParticleEffect : Component, Component.ExecuteInEdito
 
 	private void Restart()
 	{
+		if ( draining ) playing = false;
+		draining = false;
+		undrawnTime = 0;
 		Release();
 		started = false;
 	}
@@ -149,6 +166,7 @@ public sealed class DeadlockParticleEffect : Component, Component.ExecuteInEdito
 		renderer?.Dispose();
 		renderer = null;
 		simulation = null;
+		nextCarve = 0;
 	}
 
 	private bool ShouldRun => playing && (Game.IsPlaying || PlayInEditor);
@@ -171,32 +189,41 @@ public sealed class DeadlockParticleEffect : Component, Component.ExecuteInEdito
 		// mount building a map) doesn't load the system.
 		if ( simulation is null && !started )
 			Create();
+		else if ( simulation is not null )
+			PlaceControlPoints();
 
 		if ( simulation is null )
 			return;
 
-		PlaceControlPoints();
-
-		var cameraPosition = hasView ? viewPosition : (System.Numerics.Vector3)(Scene.Camera?.WorldPosition ?? WorldPosition);
 		var frameTime = MathF.Min( Time.Delta, MaxFrameTime );
 
 		undrawnTime = drawn ? 0f : undrawnTime + Time.Delta;
 		drawn = false;
-		var asleep = undrawnTime > simulation.NoDrawTimeToGoToSleep;
+		var asleep = !draining && undrawnTime > simulation.NoDrawTimeToGoToSleep;
 
 		if ( frameTime > 0f && !asleep )
 		{
-			simulation.SetCameraPosition( cameraPosition );
+			Transform? view;
+			lock ( viewLock )
+				view = lastCamera;
+			var camera = view ?? Scene.Camera?.WorldTransform ?? new Transform( WorldPosition, Rotation.Identity );
+			var rotation = camera.Rotation;
+			simulation.RenderState.CameraRotation = new System.Numerics.Quaternion( rotation.x, rotation.y, rotation.z, rotation.w );
+			simulation.SetCameraPosition( camera.Position );
 			simulation.Update( frameTime, Time.Now );
-			renderer.Act( cameraPosition, true );
+			if ( !draining && particle?.Carver is { } carver && Time.Now >= nextCarve ) CarveSnow( carver );
+			renderer.Act( camera.Position, true );
 		}
 
 		UpdateBounds();
 
 		if ( simulation.IsFinished() )
 		{
-			if ( Loop )
+			if ( Loop && !draining )
+			{
 				simulation.Replay();
+				nextCarve = 0;
+			}
 			else
 				playing = false;
 		}
@@ -214,10 +241,14 @@ public sealed class DeadlockParticleEffect : Component, Component.ExecuteInEdito
 		{
 			var files = new ParticleResourceFiles();
 			simulation = new ParticleSystemSimulation( resource.Definition, files, ParticleLog.Instance );
+			simulation.RenderState.BurstAtAnchor = BurstAtAnchor;
+			simulation.RenderState.DirectionControlPoint = DirectionControlPoint;
 			simulation.RenderState.Collision = new ParticleSceneCollision( Scene );
+			simulation.RenderState.BonePose = ResolveBonePose;
+			simulation.RenderState.ModelPoint = ResolveModelPoint;
 
 			// The first update starts it, with the control points placed.
-			renderer = new ParticleSystemRenderer( simulation, resource, files, ParticleLog.Instance );
+			renderer = new ParticleSystemRenderer( simulation, resource, files, ParticleLog.Instance, Scene.SceneWorld );
 
 			PlaceControlPoints();
 
@@ -241,6 +272,26 @@ public sealed class DeadlockParticleEffect : Component, Component.ExecuteInEdito
 	{
 		if ( renderer is not null && IsPlaying )
 			renderer.CollectLights( output );
+	}
+
+	private void CarveSnow( SnowCarver profile )
+	{
+		if ( nextCarve == 0 ) carveAngle = profile.RandomRotation ? Random.Shared.NextSingle() * MathF.Tau : 0;
+		nextCarve = Time.Now + .05f;
+		var cp = simulation.GetControlPoint( profile.PositionPoint );
+		if ( profile.PositionPoint != 0 && cp.ChangeTime < 0 ) return;
+		float radius = profile.Scale;
+		if ( profile.RadiusPoint >= 0 )
+		{
+			var input = simulation.GetControlPoint( profile.RadiusPoint );
+			if ( input.ChangeTime < 0 ) return;
+			radius *= input.Position.X;
+		}
+		if ( !float.IsFinite( radius ) || radius <= 0 ) return;
+		float angle = profile.RandomRotation ? carveAngle : MathF.Atan2( cp.Orientation.Y, cp.Orientation.X );
+		foreach ( var field in Scene.GetAllComponents<DeadlockSnowSurface>() )
+			if ( field.Active ) field.Carve( cp.Position, Math.Min( 512, radius ), profile, angle );
+		if ( !profile.Follow ) nextCarve = float.PositiveInfinity;
 	}
 
 	private void PlaceControlPoints()
@@ -295,9 +346,10 @@ public sealed class DeadlockParticleEffect : Component, Component.ExecuteInEdito
 		if ( pass is null || renderer is null )
 			return;
 
-		var view = ParticleView.FromCamera( Graphics.CameraTransform, Graphics.FieldOfView );
-		viewPosition = view.Location;
-		hasView = true;
+		var camera = Graphics.CameraTransform;
+		lock ( viewLock )
+			lastCamera = camera;
+		var view = ParticleView.FromCamera( camera, Graphics.FieldOfView );
 
 		if ( renderer.Simulation.IsWithinDrawDistance( view.Location ) )
 			drawn = true;

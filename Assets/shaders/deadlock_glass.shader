@@ -1,7 +1,7 @@
 //=========================================================================================================================
 // Deadlock's pbr.vfx with F_GLASS: windows and display cases. The glass is drawn opaque, after everything behind it,
 // with what's behind it composited in: the part of the light the reflection leaves goes through, tinted by the glass
-// colour the more steeply it's looked through, while the rest of the surface is lit as ordinary pbr. What's behind
+// colour once, while the rest of the surface is lit as ordinary pbr. What's behind
 // is blurred and refracted as the game's glass does it, and the glass can glow (shop signs).
 //
 // It's lit as the game's deferred lighting pass lights a surface (deadlock_lighting.hlsl).
@@ -14,7 +14,8 @@ HEADER
 
 FEATURES
 {
-	#include "common/features.hlsl"
+	#include "sbox/common_features.slangh"
+	Feature( F_CLEAR_PANE, 0..1, "Transparency" );
 }
 
 MODES
@@ -28,10 +29,10 @@ COMMON
 {
 	#define CUSTOM_MATERIAL_INPUTS
 	#define S_UV2 1
-	// The glass composites what's behind it itself, so nothing blends.
+	// Clear panes blend against the live scene. Refracting glass samples a copy.
 	#define BLEND_MODE_ALREADY_SET 1
 	StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
-	#include "common/shared.hlsl"
+	#include "sbox/shared.slangh"
 }
 
 struct VertexInput
@@ -41,7 +42,7 @@ struct VertexInput
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vMeshColor : COLOR0;
 	float4 vMeshTint : TEXCOORD5;
 };
@@ -61,21 +62,28 @@ VS
 
 PS
 {
-	// Drawn with the translucent objects, after what it shows, without blending.
+	StaticCombo( S_CLEAR_PANE, F_CLEAR_PANE, Sys( ALL ) );
 	#define DEPTH_STATE_ALREADY_SET 1
 	#define S_TRANSLUCENT 1
 
 	// sbox_pixel supplies culling; suppress the duplicate declaration in vr_common_ps_code.
 	#define CULL_MODE_ALREADY_SET
-	#include "common/pixel.hlsl"
-	#include "common/classes/Light.hlsl"
+	#include "sbox/pixel.slangh"
+	#include "sbox/classes/light.slangh"
 	#include "deadlock_lighting.hlsl"
 
 	RenderState( DepthEnable, true );
 	RenderState( DepthFunc, GREATER_EQUAL );
 	RenderState( DepthWriteEnable, false );
 
-	BoolAttribute( bWantsFBCopyTexture, true );
+	#if S_CLEAR_PANE
+		BoolAttribute( translucent, true );
+		RenderState( BlendEnable, true );
+		RenderState( SrcBlend, ONE );
+		RenderState( DstBlend, INV_SRC_ALPHA );
+	#else
+		BoolAttribute( bWantsFBCopyTexture, true );
+	#endif
 	Texture2D g_tFrameBufferCopyTexture < Attribute( "FrameBufferCopyTexture" ); SrgbRead( false ); >;
 
 	CreateInputTexture2D( DeadlockColor, Srgb, 8, "None", "_color", "Deadlock", Default4( 1, 1, 1, 0 ) );
@@ -171,14 +179,38 @@ PS
 		return g_tFrameBufferCopyTexture.SampleLevel( g_sBilinearClamp, uv * g_vFrameBufferCopyInvSizeAndUvScale.zw, 0 ).rgb;
 	}
 
+	float g_flWindowFrost < Default( 0 ); >;
+	float g_flWindowFilm < Default( 0 ); >;
+
 	float4 MainPs( PixelInput i ) : SV_Target0
 	{
+		#if S_CLEAR_PANE && S_MODE_DEPTH
+			discard;
+		#endif
 		float2 uv = i.vTextureCoords.xy;
 
 		float4 color = g_tColor.Sample( g_sAniso, uv );
+		#if S_CLEAR_PANE
+			// Separate ice and clear film. Neither layer samples the scene or its lighting buffers.
+			if ( g_flWindowFrost > 0 )
+			{
+				float coverage = saturate( color.a * g_flWindowFrost * i.vMeshColor.a * i.vMeshTint.a * i.vVertexColor.a );
+				float ice = coverage * ( 1.35 - 0.63 * coverage );
+				float grain = dot( color.rgb, DeadlockLuminance );
+				float3 frost = float3( 0.74, 0.84, 0.93 ) * ( 0.36 + 0.72 * grain );
+				return float4( frost * ice, ice );
+			}
+			if ( g_flWindowFilm > 0 )
+			{
+				float3 toEye = CalculatePositionToCameraDirWs( i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz );
+				float glancing = 1.0 - saturate( abs( dot( normalize( i.vNormalWs ), toEye ) ) );
+				float film = 0.014 + 0.08 * glancing * glancing;
+				return float4( float3( 0.38, 0.46, 0.55 ) * film, film );
+			}
+		#endif
 		float4 normalRoughness = g_tNormalRoughness.Sample( g_sAniso, uv );
 		float tintMask = g_tTintMask.Sample( g_sAniso, uv ).r;
-		float glass = g_tGlass.Sample( g_sAniso, uv ).r;
+		float glass = saturate( g_tGlass.Sample( g_sAniso, uv ).r );
 
 		// The object tint and the vertex colour, both authored in gamma space, either side of the colour correction.
 		float4 objectTint = i.vVertexColor * i.vMeshTint;
@@ -196,10 +228,11 @@ PS
 			albedo = lerp( albedo, albedo * vertexColor, vertexColorAmount );
 
 		float3 normalTs = DecodeHemiOctahedronNormal( normalRoughness.rg );
-		float3 normalWs = TransformNormal( normalTs, i.vNormalWs, i.vTangentUWs, i.vTangentVWs );
+		float3 vertexNormalWs = i.vNormalWs;
 		#if S_RENDER_BACKFACES
-			normalWs *= i.face ? 1 : -1;
+			vertexNormalWs *= i.face ? 1 : -1;
 		#endif
+		float3 normalWs = TransformNormal( normalTs, vertexNormalWs, i.vTangentUWs, i.vTangentVWs );
 
 		float3 positionWs = i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz;
 		float3 view = CalculatePositionToCameraDirWs( positionWs );
@@ -230,12 +263,13 @@ PS
 		m.Albedo = albedo;
 		m.Emission = emission;
 		m.Normal = normalWs;
-		m.GeometricNormal = i.vNormalWs;
+		m.GeometricNormal = vertexNormalWs;
 		m.WorldTangentU = i.vTangentUWs;
 		m.WorldTangentV = i.vTangentVWs;
 		m.TextureCoords = uv;
 		m.Roughness = saturate( normalRoughness.b );
-		m.Metalness = saturate( color.a );
+		// Glass is dielectric. Keep packed metalness on opaque details such as frames.
+		m.Metalness = saturate( color.a ) * ( 1.0 - glass );
 		m.AmbientOcclusion = 1;
 		m.Opacity = 1;
 
@@ -245,14 +279,20 @@ PS
 			float3 receiverNormal = ComputeShadowReceiverNormal( m.WorldPositionWithOffset );
 
 			float depth = dot( positionWs - g_vCameraPositionWs, g_vCameraDirWs );
-			float3 background = GlassBackground( i.vPositionSs.xy, m.Normal, view, m.Roughness, depth );
+			#if !S_CLEAR_PANE
+				float3 background = GlassBackground( i.vPositionSs.xy, m.Normal, view, m.Roughness, depth );
+			#endif
 
 			[branch]
 			if ( !DeadlockLightingEnabled() )
 			{
 				m.Opacity = 1.0 - glass;
 				float4 lit = ShadingModelStandard::Shade( m );
-				return float4( lerp( background, lit.rgb, m.Opacity ), 1 );
+				#if S_CLEAR_PANE
+					return float4( lit.rgb * m.Opacity, m.Opacity );
+				#else
+					return float4( lerp( background, lit.rgb, m.Opacity ), 1 );
+				#endif
 			}
 
 			DeadlockSurface s = DeadlockSurfaceDefaults();
@@ -268,9 +308,30 @@ PS
 			s.LightmapUV = i.vLightmapUV;
 			s.Reflectance = g_flGlassReflectance;
 			s.Transmission = glass;
-			s.Background = background;
-
-			return DoAtmospherics( m.WorldPosition, m.ScreenPosition.xy, float4( DeadlockShade( s ), 1 ) );
+			// Let the shared pass shade the pane and suppress its diffuse term. Composite
+			// the captured scene separately so the mask and sky fog each apply once.
+			s.Background = 0;
+			float3 surface = DeadlockShade( s );
+			float facing = saturate( dot( m.Normal, view ) );
+			float3 f0 = saturate( g_flGlassReflectance ).xxx;
+			float3 reflected = lerp( f0, float3( 1, 1, 1 ), pow( 1.0 - facing, 5.0 ) );
+			if ( g_nDeadlockBrdfLookup != 0 )
+			{
+				float3 scatter;
+				DeadlockEnvironmentBrdf( max( m.Roughness, 0.05 ), facing, f0, reflected, scatter );
+				reflected += scatter;
+			}
+			float3 through = glass * saturate( m.Albedo ) * saturate( 1.0 - reflected );
+			if ( g_bFogEnabled )
+			{
+				float3 haze = Fog::Apply( m.WorldPosition, m.ScreenPosition.xy, float3( 0, 0, 0 ) );
+				surface = Fog::Apply( m.WorldPosition, m.ScreenPosition.xy, surface ) - haze * through;
+			}
+			#if S_CLEAR_PANE
+				return float4( surface, 1.0 - dot( through, DeadlockLuminance ) );
+			#else
+				return float4( surface + through * background, 1 );
+			#endif
 		#endif
 	}
 }

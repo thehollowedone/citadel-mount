@@ -29,13 +29,18 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 	public const string EnvironmentShader = "shaders/deadlock_environment.shader";
 	public const string ParallaxShader = "shaders/deadlock_parallax_layered.shader";
 	public const string OverlayShader = "shaders/deadlock_overlay.shader";
+	internal static bool IsRoadPaint( string path ) => path is
+		"materials/asphalt/asphalt_road_paint_overlay_01.vmat" or
+		"materials/asphalt/asphalt_road_paint_overlay_01b.vmat" or
+		"materials/asphalt/asphalt_road_paint_overlay_01c.vmat";
 	public const string GlassShader = "shaders/deadlock_glass.shader";
 	public const string VeilShader = "shaders/deadlock_cosmic_veil.shader";
+	public const string SmokeShader = "shaders/deadlock_smoke.shader";
 
 	/// <summary>
 	/// How strongly the luminance preserving tint mode keeps saturation.
 	/// </summary>
-	private const float TintStrength = 0.85f;
+	internal const float TintStrength = 0.85f;
 
 	private static readonly float[] Red = [1, 0, 0, 0];
 	private static readonly float[] Green = [0, 1, 0, 0];
@@ -58,6 +63,12 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 			("g_tRimLightMask", false, new( 1, 1, 1, 1 )),
 			("g_tNprTransmissiveColor", true, new( 0, 0, 0, 1 )),
 			("g_tNprOutlineMask", false, new( 1, 0, 0, 0 )),
+			("g_tJitterMask", false, new( 1, 0, 0, 0 )),
+		],
+		[SmokeShader] =
+		[
+			("g_tColor", true, new( 1, 1, 1, 0 )),
+			("g_tAltTranslucency", false, new( 1, 0, 0, 0 )),
 			("g_tJitterMask", false, new( 1, 0, 0, 0 )),
 		],
 		[EnvironmentShader] =
@@ -111,7 +122,7 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		],
 	};
 
-	private static readonly Dictionary<uint, Texture> SolidTextures = [];
+	private readonly Dictionary<uint, Texture> _solidTextures = mount.SolidTextures;
 
 	private Material _material;
 	private readonly HashSet<string> _boundTextures = [];
@@ -123,12 +134,18 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 
 		var environment = source.ShaderName is "environment_blend.vfx" or "environment_layer.vfx" or "environment_simple.vfx"
 			&& !Combo( "F_TRANSLUCENT" ) && !Combo( "F_ALPHA_TEST" );
-		var glass = source.ShaderName == "pbr.vfx" && Combo( "F_GLASS" );
+		var frost = source.Name == "models/hideout/materials/hideout_winter_frosted_pane01.vmat";
+		var glass = frost || (source.ShaderName == "pbr.vfx" && Combo( "F_GLASS" ));
+		// Only the two known smoke cards share this additive mask and jitter layout.
+		var smoke = source.ShaderName == "pbr.vfx" && Combo( "F_ADVANCED_TRANSLUCENCY" ) &&
+			source.Name is "models/effects/materials/chimney_smoke_card.vmat" or "models/effects/materials/coffee_smoke_card.vmat";
 		var shader = source.ShaderName switch
 		{
 			_ when environment => EnvironmentShader,
 			_ when glass => GlassShader,
+			_ when smoke => SmokeShader,
 			"environment_parallax_layered.vfx" => ParallaxShader,
+			"citadel_overlay.vfx" when IsRoadPaint( source.Name ) => Shader,
 			"citadel_overlay.vfx" => OverlayShader,
 			"cosmic_veil.vfx" => VeilShader,
 			_ => Shader,
@@ -144,7 +161,11 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 				break;
 
 			case var _ when glass:
-				SetupGlass();
+				SetupGlass( frost );
+				break;
+
+			case var _ when smoke:
+				SetupSmoke();
 				break;
 
 			case "environment_parallax_layered.vfx":
@@ -152,6 +173,12 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 				break;
 
 			case "citadel_overlay.vfx":
+				// The dedicated overlay pass intermittently drops the entire crossing on Vulkan.
+				if ( IsRoadPaint( source.Name ) )
+				{
+					SetFeature( "F_TRANSLUCENT", true );
+					SetFeature( "F_RENDER_BACKFACES", true );
+				}
 				SetupOverlay();
 				break;
 
@@ -227,17 +254,17 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 	/// <summary>
 	/// A 1x1 texture that reads as <paramref name="value"/>, sRGB encoded for a texture read as sRGB.
 	/// </summary>
-	private static Texture SolidTexture( Vector4 value, bool srgb )
+	private Texture SolidTexture( Vector4 value, bool srgb )
 	{
 		byte Channel( float x, bool encode ) => (byte)MathF.Round( Math.Clamp( encode ? ColorMatrices.LinearToSrgb( x ) : x, 0f, 1f ) * 255f );
 
 		var pixel = new[] { Channel( value.x, srgb ), Channel( value.y, srgb ), Channel( value.z, srgb ), Channel( value.w, false ) };
 		var key = BitConverter.ToUInt32( pixel );
 
-		lock ( SolidTextures )
+		lock ( _solidTextures )
 		{
-			if ( !SolidTextures.TryGetValue( key, out var texture ) || !texture.IsValid() )
-				SolidTextures[key] = texture = Texture.Create( 1, 1 ).WithName( $"deadlock_solid_{key:x8}" ).WithData( pixel ).Finish();
+			if ( !_solidTextures.TryGetValue( key, out var texture ) || !texture.IsValid() )
+				_solidTextures[key] = texture = Texture.Create( 1, 1 ).WithName( $"deadlock_solid_{key:x8}" ).WithData( pixel ).Finish();
 
 			return texture;
 		}
@@ -271,7 +298,10 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 	{
 		var npr = Combo( "F_USE_NPR_LIGHTING" );
 		var unlit = Combo( "F_UNLIT" );
-		var translucent = Combo( "F_TRANSLUCENT" );
+		// Street steam emits overlapping solid meshes. In the regular s&box view
+		// treat them as density shells with a soft edge, preserving vertex jitter.
+		bool steam = source.Name == "materials/effects/vent_steam_01.vmat";
+		var translucent = steam || Combo( "F_TRANSLUCENT" );
 		var alphaTest = Combo( "F_ALPHA_TEST" ) && !translucent;
 
 		SetFeature( "F_USE_NPR_LIGHTING", npr );
@@ -283,7 +313,13 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		SetFeature( "F_RENDER_BACKFACES", Combo( "F_RENDER_BACKFACES" ) );
 		SetFeature( "F_DO_NOT_CAST_SHADOWS", Combo( "F_DO_NOT_CAST_SHADOWS" ) );
 
-		BindTexture( "g_tColor", "g_tColor" );
+		if ( steam )
+		{
+			// Opaque albedo alpha encodes metalness and cannot supply coverage.
+			_material.Set( "g_tColor", SolidTexture( new Vector4( .74f, .89f, .84f, 1f ), true ) );
+			_boundTextures.Add( "g_tColor" );
+		}
+		else BindTexture( "g_tColor", "g_tColor" );
 		BindTexture( "g_tNormalRoughness", "g_tNormalRoughness" );
 
 		// The colour alpha is the opacity when the material is cut out or see-through, which moves
@@ -316,8 +352,9 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 			SetupSelfIllum( "g_tSelfIllumMask", Red );
 
 		_material.Set( "g_flAlphaTestReference", Float( "g_flAlphaTestReference1", 0.5f ) );
-		_material.Set( "g_flOpacityScale", Float( "g_flOpacityScale1", 1f ) );
-		_material.Set( "g_flAlphaAnglePower", Float( "g_flAlphaAnglePower1", 0f ) );
+		_material.Set( "g_flOpacityScale", steam ? .24f : Float( "g_flOpacityScale1", 1f ) );
+		_material.Set( "g_flAlphaAnglePower", steam ? 1.8f : Float( "g_flAlphaAnglePower1", 0f ) );
+		if ( steam ) _material.Set( "g_flVertexColorStrength", .24f );
 		_material.Set( "g_flAlphaBoostStrength", Float( "g_flAlphaBoostStrength", 3f ) );
 		_material.Set( "g_flAlphaBoostDistance", MathF.Max( Float( "g_flAlphaBoostDistance", 20000f ), 1f ) );
 		_material.Set( "g_flUseFrontFaceNormalsForBackFaces", Combo( "F_USE_FRONT_FACE_NORMALS_FOR_BACK_FACES" ) ? 1f : 0f );
@@ -331,6 +368,20 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		_material.Set( "g_flCubemapFogAmount", Float( "g_flCubmapFogAmount", 1f ) );
 		_material.Set( "g_flVolumeFogAmount", Float( "g_flVolumeFogAmount", 1f ) );
 
+		SetupJitter();
+	}
+
+	private void SetupSmoke()
+	{
+		BindTexture( "g_tColor", "g_tColor" );
+		BindTexture( "g_tAltTranslucency", "g_tAltTranslucency" );
+		var first = GetVector2( "g_vTranslucentScrollSpeed0_1", 0 );
+		var second = GetVector2( "g_vTranslucentScrollSpeed1_1", 0 );
+		_material.Set( "g_vSmokeScroll", new Vector4( first.x, first.y, second.x, second.y ) );
+		_material.Set( "g_vSmokeQuantize", new Vector2( Float( "g_flTranslucentScrollQuantize0_1", 0 ),
+			Float( "g_flTranslucentScrollQuantize1_1", 0 ) ) );
+		_material.Set( "g_flOpacityScale", Float( "g_flOpacityScale1", 1 ) );
+		_material.Set( "g_flUnlitAdditiveScale", Float( "g_flUnlitAdditiveScale1", 1 ) );
 		SetupJitter();
 	}
 
@@ -551,7 +602,7 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 	/// pbr.vfx with F_GLASS, on deadlock_glass.shader: g_tGlass says how much of what's behind shows through, blurred
 	/// and refracted by the game's cloak parameters.
 	/// </summary>
-	private void SetupGlass()
+	private void SetupGlass( bool frost )
 	{
 		SetFeature( "F_RENDER_BACKFACES", Combo( "F_RENDER_BACKFACES" ) );
 
@@ -566,10 +617,18 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		if ( Combo( "F_SELF_ILLUM" ) )
 			SetupSelfIllum( "g_tSelfIllumMask", Red );
 
-		_material.Set( "g_flGlassBlur", Float( "g_flCloakBlurAmount", 0.005f ) );
-		_material.Set( "g_vGlassBlurRoughnessFactors", new Vector2( Float( "g_flCloakBlurFactorMinRoughness", 1f ), Float( "g_flCloakBlurFactorMaxRoughness", 1f ) ) );
-		_material.Set( "g_flGlassBlurNoise", Float( "g_flCloakBlurNoiseAmount", 0.5f ) );
-		_material.Set( "g_flGlassRefract", Float( "g_flCloakRefractAmount", 0.075f ) * Float( "g_flCloakFactor1", 1f ) * Float( "g_flFullyCloakedRefractFactor1", 1f ) );
+		float Layer( string name, float fallback ) => Float( name + "1", Float( name, fallback ) );
+		var blur = Layer( "g_flCloakBlurAmount", 0.005f );
+		var refract = Layer( "g_flCloakRefractAmount", 0.075f ) * Layer( "g_flCloakFactor", 1f ) * Layer( "g_flFullyCloakedRefractFactor", 1f );
+		// A transmissive cover in front of moving reels must not sample an unbound framebuffer.
+		bool vaultCover = source.Name.EndsWith( "/sinners_sacrifice_glass.vmat", StringComparison.OrdinalIgnoreCase );
+		SetFeature( "F_CLEAR_PANE", frost || ((blur == 0 || vaultCover) && refract == 0) );
+		_material.Set( "g_flWindowFrost", frost ? Float( "g_flOpacityScale1", 1f ) : 0f );
+		_material.Set( "g_flWindowFilm", source.Name == "materials/glass/glass_structure_trans_noblur_01.vmat" ? 1f : 0f );
+		_material.Set( "g_flGlassBlur", blur );
+		_material.Set( "g_vGlassBlurRoughnessFactors", new Vector2( Layer( "g_flCloakBlurFactorMinRoughness", 1f ), Layer( "g_flCloakBlurFactorMaxRoughness", 1f ) ) );
+		_material.Set( "g_flGlassBlurNoise", Layer( "g_flCloakBlurNoiseAmount", 0.5f ) );
+		_material.Set( "g_flGlassRefract", refract );
 	}
 
 	/// <summary>

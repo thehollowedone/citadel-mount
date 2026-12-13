@@ -11,6 +11,12 @@ public sealed class DeadlockNprOutline : DeadlockModelPass
 	private static readonly Dictionary<string, Material> OutlineMaterials = new();
 	private static Material _nothing;
 
+	internal static void ClearCache()
+	{
+		lock ( OutlineMaterials ) OutlineMaterials.Clear();
+		_nothing = null;
+	}
+
 	protected override string PassName => "NPR Outline";
 
 	protected override Material CopyOf( Material material ) => OutlineOf( material );

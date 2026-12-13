@@ -27,7 +27,7 @@ namespace Deadlock.Particles.Utils
 
         public ParticlePathParameters(ParticleDefinitionParser parse)
         {
-            var pathParams = parse.Data.GetSubCollection("m_PathParams");
+            var pathParams = parse.Data.GetSubCollection("m_PathParams") ?? parse.Data.GetSubCollection("m_PathParameters");
             if (pathParams == null)
             {
                 return;

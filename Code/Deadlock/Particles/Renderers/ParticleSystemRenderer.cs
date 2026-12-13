@@ -15,7 +15,7 @@ internal sealed class ParticleSystemRenderer : IParticleSystemObserver, IDisposa
 
 	public ParticleSystemSimulation Simulation { get; }
 
-	public ParticleSystemRenderer( ParticleSystemSimulation simulation, DeadlockParticleSystem resource, IFileLoader files, ILogger logger )
+	public ParticleSystemRenderer( ParticleSystemSimulation simulation, DeadlockParticleSystem resource, IFileLoader files, ILogger logger, SceneWorld world )
 	{
 		Simulation = simulation;
 		simulation.Observer = this;
@@ -31,7 +31,7 @@ internal sealed class ParticleSystemRenderer : IParticleSystemObserver, IDisposa
 
 			try
 			{
-				renderer = Create( rendererClass, parse, resource );
+				renderer = Create( rendererClass, parse, resource, world );
 			}
 			catch ( Exception e )
 			{
@@ -45,6 +45,8 @@ internal sealed class ParticleSystemRenderer : IParticleSystemObserver, IDisposa
 				continue;
 			}
 
+			if ( renderer is RenderSceneModels models )
+				models.BindSequences( simulation );
 			renderers.Add( renderer );
 		}
 
@@ -54,11 +56,11 @@ internal sealed class ParticleSystemRenderer : IParticleSystemObserver, IDisposa
 		foreach ( var childSimulation in simulation.Children )
 		{
 			var childResource = files is ParticleResourceFiles resources ? resources.Resource( childSimulation.Name ) : null;
-			childRenderers.Add( new ParticleSystemRenderer( childSimulation, childResource, files, logger ) );
+			childRenderers.Add( new ParticleSystemRenderer( childSimulation, childResource, files, logger, world ) );
 		}
 	}
 
-	private static ParticleFunctionRenderer Create( string className, ParticleDefinitionParser parse, DeadlockParticleSystem resource ) => className switch
+	private static ParticleFunctionRenderer Create( string className, ParticleDefinitionParser parse, DeadlockParticleSystem resource, SceneWorld world ) => className switch
 	{
 		"C_OP_RenderSprites" => new RenderSprites( parse, resource ),
 		"C_OP_RenderRopes" => new RenderRopes( parse, resource ),
@@ -66,6 +68,9 @@ internal sealed class ParticleSystemRenderer : IParticleSystemObserver, IDisposa
 		"C_OP_RenderStandardLight" => new RenderStandardLight( parse ),
 		"C_OP_RenderOmni2Light" => new RenderOmni2Light( parse ),
 		"C_OP_RenderLightBeam" => new RenderLightBeam( parse ),
+		"C_OP_RenderModels" => RenderSceneModels.TryCreate( parse, resource, world ),
+		"C_OP_RenderSound" => RenderParticleSound.TryCreate( parse, resource ),
+		"C_OP_RenderBlobs" => RenderBlobs.TryCreate( parse ),
 		_ => null,
 	};
 
@@ -130,7 +135,12 @@ internal sealed class ParticleSystemRenderer : IParticleSystemObserver, IDisposa
 		}
 
 		foreach ( var childRenderer in childRenderers )
-			childRenderer.Act( cameraPosition, stepped );
+		{
+			if ( childRenderer.Simulation.ShouldRunAsChildOf( Simulation.RenderState ) )
+				childRenderer.Act( cameraPosition, stepped );
+			else
+				childRenderer.Hide();
+		}
 	}
 
 	/// <summary>

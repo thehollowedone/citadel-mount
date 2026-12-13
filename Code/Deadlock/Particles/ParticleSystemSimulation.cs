@@ -28,6 +28,13 @@ namespace Deadlock.Particles
 
         private readonly List<ParticleFunctionInitializer> initializers = [];
 
+        internal void BindModelSequences(ParticleField field, DeadlockLegacySequence[] clips)
+        {
+            foreach (var initializer in initializers)
+                if (initializer is RandomNamedModelSequence named)
+                    named.Bind(field, clips);
+        }
+
         private readonly List<ParticleFunctionOperator> operators = [];
 
         // Run by C_OP_BasicMovement (not the operator loop): each of its instances asks every force
@@ -127,6 +134,8 @@ namespace Deadlock.Particles
         private readonly int maxParticles;
         private readonly float minimumTimeStep;
         private readonly float maximumTimeStep;
+        private readonly bool useCandleClock;
+        private double pendingCandleTicks;
 
         // The simulation step currently being run; spawn-time velocity encoding (prev = pos - vel*dt)
         // uses it.
@@ -272,10 +281,18 @@ namespace Deadlock.Particles
 
             Name = particleSystem.Name ?? "<unnamed>";
 
+            // These rope flames oscillate Position after BasicMovement. Verlet interprets each
+            // displacement as velocity on the next tick, so more render frames mean faster sway.
+            // Respect any timestep the asset supplies in a later revision.
+            useCandleClock = (Name is "particles/environment/candle_flame.vpcf" or "particles/fire/simple_candle.vpcf")
+                && !rootData.ContainsKey("m_flMinimumTimeStep") && !rootData.ContainsKey("m_flMaximumTimeStep");
+
             IReadOnlyList<KVObject> Functions(string key) => rootData.GetArray(key) ?? [];
 
             SetupFunctions(Functions("m_Emitters"), ParticleControllerFactory.TryCreateEmitter, emitters, "emitter");
             SetupFunctions(Functions("m_Initializers"), ParticleControllerFactory.TryCreateInitializer, initializers, "initializer");
+            if (initializers.Any(x => x is Initializers.InitFromParentKilled))
+                parentSystemState?.Data?.particleCollection.TrackDeaths();
             SetupFunctions(Functions("m_ForceGenerators"), ParticleControllerFactory.TryCreateForceGenerator, ForceGenerators, "force generator");
             SetupFunctions(Functions("m_Operators"), ParticleControllerFactory.TryCreateOperator, operators, "operator");
             SetupFunctions(Functions("m_Constraints"), ParticleControllerFactory.TryCreateConstraint, constraints, "constraint");
@@ -299,6 +316,7 @@ namespace Deadlock.Particles
 
         /// <summary>How many particles the last prune removed from this system.</summary>
         internal int KilledLastPass => particleCollection.KilledLastPass;
+        internal IReadOnlyList<Particle>? Deaths => particleCollection.Deaths;
 
         /// <summary>
         /// Sets the particle detail tier for this system; child systems inherit it.

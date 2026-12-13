@@ -1,4 +1,3 @@
-using Microsoft.Win32.SafeHandles;
 using System;
 using System.Buffers.Binary;
 using System.IO;
@@ -8,8 +7,8 @@ using System.Threading;
 namespace Sandbox.Mounting.Deadlock;
 
 /// <summary>
-/// A Valve Pak (VPK) directory and the archive chunks it indexes. Reads are positional
-/// and thread safe, so loaders can pull files out in parallel.
+/// A Valve Pak (VPK) directory and the archive chunks it indexes. Reads to each archive stream
+/// are serialized so concurrent loaders can seek safely.
 /// </summary>
 internal sealed class VpkArchive : IDisposable
 {
@@ -18,11 +17,12 @@ internal sealed class VpkArchive : IDisposable
 
 	private readonly record struct Entry( ushort ArchiveIndex, uint Offset, uint Length, int PreloadOffset, ushort PreloadLength );
 
-	private readonly string _archivePathFormat;
+	private readonly string _archivePathPrefix;
+	private readonly Func<string, Stream> _openRead;
 	private readonly byte[] _tree;
 	private readonly long _embeddedDataOffset;
 	private readonly Dictionary<string, Entry> _entries = new( StringComparer.OrdinalIgnoreCase );
-	private readonly Dictionary<ushort, SafeFileHandle> _archives = [];
+	private readonly Dictionary<ushort, Stream> _archives = [];
 	private readonly Lock _archiveLock = new();
 	private bool _disposed;
 
@@ -38,14 +38,15 @@ internal sealed class VpkArchive : IDisposable
 
 	public int Count => _entries.Count;
 
-	public VpkArchive( string path )
+	public VpkArchive( string path, Func<string, Stream> openRead )
 	{
 		FilePath = path;
+		_openRead = openRead;
 
 		var suffixLength = path.EndsWith( "_dir.vpk", StringComparison.OrdinalIgnoreCase ) ? 8 : 4;
-		_archivePathFormat = path[..^suffixLength] + "_{0:000}.vpk";
+		_archivePathPrefix = path[..^suffixLength];
 
-		using var stream = File.OpenRead( path );
+		using var stream = _openRead( path );
 		using var reader = new BinaryReader( stream );
 
 		if ( reader.ReadUInt32() != Signature )
@@ -59,7 +60,7 @@ internal sealed class VpkArchive : IDisposable
 		if ( version == 2 )
 			stream.Position += 16; // file data, archive md5, other md5 and signature section sizes
 
-		if ( treeSize == 0 || stream.Position + treeSize > stream.Length )
+		if ( treeSize == 0 || treeSize > Array.MaxLength || stream.Position + treeSize > stream.Length )
 			throw new InvalidDataException( $"'{path}' has an invalid directory tree size." );
 
 		_tree = GC.AllocateUninitializedArray<byte>( (int)treeSize );
@@ -95,6 +96,8 @@ internal sealed class VpkArchive : IDisposable
 					if ( name.Length == 0 )
 						break;
 
+					if ( _tree.Length - position < 18 )
+						throw new InvalidDataException( $"'{FilePath}' has a truncated directory entry." );
 					var entry = _tree.AsSpan( position, 18 );
 					position += 18;
 
@@ -104,7 +107,7 @@ internal sealed class VpkArchive : IDisposable
 					var offset = BinaryPrimitives.ReadUInt32LittleEndian( entry[8..] );
 					var length = BinaryPrimitives.ReadUInt32LittleEndian( entry[12..] );
 
-					if ( BinaryPrimitives.ReadUInt16LittleEndian( entry[16..] ) != 0xFFFF )
+					if ( BinaryPrimitives.ReadUInt16LittleEndian( entry[16..] ) != 0xFFFF || preloadLength > _tree.Length - position )
 						throw new InvalidDataException( $"'{FilePath}' has a corrupt directory entry." );
 
 					_entries[prefix + name + suffix] = new Entry( archiveIndex, offset, length, position, preloadLength );
@@ -132,49 +135,47 @@ internal sealed class VpkArchive : IDisposable
 	/// </summary>
 	public byte[] ReadFile( string path, int maxLength = int.MaxValue )
 	{
+		ArgumentOutOfRangeException.ThrowIfNegative( maxLength );
 		if ( !_entries.TryGetValue( path, out var entry ) )
 			throw new FileNotFoundException( $"'{path}' is not in '{FilePath}'.", path );
 
 		var length = (int)Math.Min( (long)entry.PreloadLength + entry.Length, maxLength );
 		var preloadLength = Math.Min( (int)entry.PreloadLength, length );
 
-		var data = GC.AllocateUninitializedArray<byte>( length );
-		_tree.AsSpan( entry.PreloadOffset, preloadLength ).CopyTo( data );
-
 		if ( length == preloadLength )
-			return data;
+			return _tree.AsSpan( entry.PreloadOffset, preloadLength ).ToArray();
+		if ( length > Array.MaxLength )
+			throw new InvalidDataException( $"'{path}' is too large to read into memory." );
 
-		var handle = GetArchive( entry.ArchiveIndex );
+		var stream = GetArchive( entry.ArchiveIndex );
 		var offset = (long)entry.Offset + (entry.ArchiveIndex == EmbeddedArchiveIndex ? _embeddedDataOffset : 0);
-		var destination = data.AsSpan( preloadLength );
-
-		while ( !destination.IsEmpty )
+		lock ( stream )
 		{
-			var read = RandomAccess.Read( handle, destination, offset );
-			if ( read <= 0 )
+			if ( offset + length - preloadLength > stream.Length )
 				throw new EndOfStreamException( $"'{path}' is truncated in '{FilePath}'." );
 
-			destination = destination[read..];
-			offset += read;
+			var data = GC.AllocateUninitializedArray<byte>( length );
+			_tree.AsSpan( entry.PreloadOffset, preloadLength ).CopyTo( data );
+			stream.Position = offset;
+			stream.ReadExactly( data.AsSpan( preloadLength ) );
+			return data;
 		}
-
-		return data;
 	}
 
-	private SafeFileHandle GetArchive( ushort index )
+	private Stream GetArchive( ushort index )
 	{
 		lock ( _archiveLock )
 		{
 			ObjectDisposedException.ThrowIf( _disposed, this );
 
-			if ( !_archives.TryGetValue( index, out var handle ) )
+			if ( !_archives.TryGetValue( index, out var stream ) )
 			{
-				var path = index == EmbeddedArchiveIndex ? FilePath : string.Format( _archivePathFormat, index );
-				handle = File.OpenHandle( path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess );
-				_archives.Add( index, handle );
+				var path = index == EmbeddedArchiveIndex ? FilePath : FormattableString.Invariant( $"{_archivePathPrefix}_{index:000}.vpk" );
+				stream = _openRead( path );
+				_archives.Add( index, stream );
 			}
 
-			return handle;
+			return stream;
 		}
 	}
 
@@ -187,8 +188,11 @@ internal sealed class VpkArchive : IDisposable
 
 			_disposed = true;
 
-			foreach ( var handle in _archives.Values )
-				handle.Dispose();
+			foreach ( var stream in _archives.Values )
+			{
+				lock ( stream )
+					stream.Dispose();
+			}
 
 			_archives.Clear();
 		}

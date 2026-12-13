@@ -14,7 +14,7 @@ HEADER
 
 FEATURES
 {
-	#include "common/features.hlsl"
+	#include "sbox/common_features.slangh"
 }
 
 MODES
@@ -27,7 +27,7 @@ COMMON
 {
 	#define CUSTOM_MATERIAL_INPUTS
 	#define S_TRANSLUCENT 1
-	#include "common/shared.hlsl"
+	#include "sbox/shared.slangh"
 }
 
 struct VertexInput
@@ -37,7 +37,7 @@ struct VertexInput
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vTint : TEXCOORD5;
 };
 
@@ -45,16 +45,13 @@ VS
 {
 	#include "deadlock_vertex.hlsl"
 
-	// How far, as a fraction of the distance to the camera, overlays are pulled towards it.
-	#define OVERLAY_DEPTH_OFFSET 0.0005
-
 	PixelInput MainVs( VertexInput v )
 	{
 		PixelInput i = ProcessDeadlockVertex( v );
 
-		float3 toCamera = g_vCameraPositionWs - i.vPositionWs.xyz;
-		i.vPositionWs.xyz += toCamera * OVERLAY_DEPTH_OFFSET;
-		i.vPositionPs = Position3WsToPs( i.vPositionWs.xyz );
+		// Offset only reversed-Z clip depth. Preserve world positions for lighting,
+		// UV interpolation and derivatives, including on the bridge road surface.
+		i.vPositionPs.z = min( i.vPositionPs.w, i.vPositionPs.z * 1.001 );
 
 		// The object tint, authored in gamma space.
 		float4 tint = i.vVertexColor * v.vMeshTint;
@@ -67,9 +64,14 @@ PS
 {
 	// sbox_pixel supplies culling; suppress the duplicate declaration in vr_common_ps_code.
 	#define CULL_MODE_ALREADY_SET
-	#include "common/pixel.hlsl"
-	#include "common/classes/Light.hlsl"
+	#define DEPTH_STATE_ALREADY_SET
+	#include "sbox/pixel.slangh"
+	#include "sbox/classes/light.slangh"
 	#include "deadlock_lighting.hlsl"
+
+	RenderState( DepthEnable, true );
+	RenderState( DepthFunc, GREATER_EQUAL );
+	RenderState( DepthWriteEnable, false );
 
 	CreateInputTexture2D( DeadlockColor, Srgb, 8, "None", "_color", "Overlay", Default4( 1, 1, 1, 0 ) );
 	CreateInputTexture2D( DeadlockNormalRoughness, Linear, 8, "None", "_normal", "Overlay", Default4( 0.5, 0.5, 1, 1 ) );
@@ -96,7 +98,9 @@ PS
 
 	float RemapTranslucency( float translucency, float2 input, float2 output )
 	{
-		return saturate( ( translucency - input.x ) / ( input.y - input.x ) ) * ( output.y - output.x ) + output.x;
+		float width = input.y - input.x;
+		float factor = abs( width ) > 1e-6 ? saturate( ( translucency - input.x ) / width ) : step( input.x, translucency );
+		return lerp( output.x, output.y, factor );
 	}
 
 	float4 MainPs( PixelInput i ) : SV_Target0

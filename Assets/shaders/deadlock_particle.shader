@@ -16,7 +16,7 @@ HEADER
 
 FEATURES
 {
-	#include "common/features.hlsl"
+	#include "sbox/common_features.slangh"
 }
 
 MODES
@@ -28,7 +28,7 @@ MODES
 COMMON
 {
 	#define CUSTOM_MATERIAL_INPUTS
-	#include "common/shared.hlsl"
+	#include "sbox/shared.slangh"
 }
 
 struct VertexInput
@@ -46,7 +46,7 @@ struct VertexInput
 
 struct PixelInput
 {
-	#include "common/pixelinput.hlsl"
+	#include "sbox/common_pixel_input.slangh"
 	float4 vLayer1 : TEXCOORD5;
 	float4 vLayer2 : TEXCOORD8;
 	float4 vLayer3 : TEXCOORD9;
@@ -102,17 +102,23 @@ PS
 	#define DEPTH_STATE_ALREADY_SET 1
 	#define CULL_MODE_ALREADY_SET 1
 
-	#include "common/pixel.hlsl"
-	#include "common/classes/Light.hlsl"
+	#include "sbox/pixel.slangh"
+	#include "sbox/classes/light.slangh"
 	#include "deadlock_lighting.hlsl"
 
 	// Modulate (mod2x) multiplies what's behind; opaque ropes write depth and don't blend.
 	DynamicCombo( D_MOD2X, 0..1, Sys( ALL ) );
 	DynamicCombo( D_OPAQUE, 0..1, Sys( ALL ) );
+	DynamicCombo( D_REVERSE_Z, 0..1, Sys( ALL ) );
 
 	RenderState( CullMode, NONE );
 	RenderState( DepthEnable, true );
-	RenderState( DepthFunc, GREATER_EQUAL );
+	// Street lights pair the visible card with a soft glow just behind nearby geometry.
+	#if D_REVERSE_Z
+		RenderState( DepthFunc, LESS );
+	#else
+		RenderState( DepthFunc, GREATER_EQUAL );
+	#endif
 
 	#if D_OPAQUE
 		RenderState( DepthWriteEnable, true );
@@ -540,6 +546,10 @@ PS
 			float sub = blendMode == SPRITECARD_TEXTURE_BLEND_SUBTRACT ? 1.0 : 0.0;
 			float4 masked = ApplyChannelMask( accum, layer, maskMode, sub );
 			float4 blended = ApplyLayerBlend( accum, masked, blendMode );
+			// Opacity masks can change coverage only. A multiply blend would
+			// otherwise square the incoming colour of steam and fog cards.
+			if ( maskMode == SPRITECARD_TEXTURE_CHANNEL_MIX_A || maskMode == SPRITECARD_TEXTURE_CHANNEL_MIX_A_RGBALPHA )
+				blended.rgb = accum.rgb;
 			accum = max( lerp( accum, blended, settings.z ), 0.0 );
 		}
 
@@ -570,8 +580,8 @@ PS
 		color = lerp( color, dot( color, ParticleLuma ), g_flDesaturation );
 		alpha *= i.vVertexColor.a;
 
-		// Soft particles: fade out where the card nears the scene behind it.
-		if ( g_vFeatheringRange.y > g_vFeatheringRange.x )
+		// A decreasing range fades with depth behind the surface. Equal endpoints disable feathering.
+		if ( g_vFeatheringRange.y != g_vFeatheringRange.x )
 		{
 			float3 scenePosition = Depth::GetWorldPosition( i.vPositionSs.xy );
 			float spread = 1.0 - alpha;
@@ -612,10 +622,15 @@ PS
 			bool additive = g_nBlendMode == PARTICLE_OUTPUT_BLEND_MODE_ADD;
 
 			#if D_OPAQUE
-				return DoAtmospherics( positionWs, i.vPositionSs.xy, float4( color, 1.0 ) );
+				return float4( g_bFogEnabled ? Fog::Apply( positionWs, i.vPositionSs.xy, color ) : color, 1.0 );
 			#else
 				// Additive draws over a fogged scene, so it's dimmed by the fog in front of it rather than fogged again.
-				float4 fogged = DoAtmospherics( positionWs, i.vPositionSs.xy, float4( color, 1.0 ), additive );
+				float4 fogged = float4( color, 1.0 );
+				if ( g_bFogEnabled )
+				{
+					if ( additive ) fogged.a = Fog::Transmittance( positionWs, i.vPositionSs.xy );
+					else fogged.rgb = Fog::Apply( positionWs, i.vPositionSs.xy, color );
+				}
 				color = additive ? color * fogged.a : fogged.rgb;
 
 				return float4( color * alpha, additive ? 0.0 : alpha );

@@ -54,7 +54,7 @@ internal sealed partial class ModelImporter( DeadlockMount mount, CompiledModel 
 		public bool IsDefault;
 	}
 
-	public Model Import()
+	public Model Import( bool includeLegacyAnimation = false )
 	{
 		var builder = Model.Builder.WithName( name );
 		ReadBodyGroups();
@@ -97,9 +97,12 @@ internal sealed partial class ModelImporter( DeadlockMount mount, CompiledModel 
 		AddMaterialGroups( builder );
 
 		var boneNames = AddBones( builder, skeleton );
+		if ( includeLegacyAnimation )
+			AddLegacyAnimations( builder, skeleton );
 		AddAttachments( builder, boneNames );
 		AddHitboxes( builder, boneNames );
 		AddPhysics( builder, boneNames );
+		MountedBreakable.AddModelData( builder, mount, model );
 
 		if ( bounds is { } viewBounds )
 			builder.WithViewBounds( viewBounds );

@@ -9,12 +9,16 @@ namespace Deadlock;
 /// should have one or the other.
 /// </summary>
 [Title( "Deadlock Post Processing" ), Category( "Post Processing" ), Icon( "camera" )]
-public sealed class DeadlockPostProcess : BasePostProcess<DeadlockPostProcess>
+public sealed class DeadlockPostProcess : Tonemapping
 {
 	/// <summary>
-	/// The camera's exposure, in stops. Deadlock maps fix it with their post processing volume's exposure range.
+	/// Fixed exposure or compensation, in stops.
 	/// </summary>
 	[Property, Group( "Exposure" )] public float Exposure { get; set; } = 0;
+
+	[Property, Group( "Exposure" )] public float AdaptiveExposureMinimum { get; set; }
+	[Property, Group( "Exposure" )] public float AdaptiveExposureMaximum { get; set; }
+	[Property, Group( "Exposure" )] public float AdaptiveExposureRate { get; set; } = 1;
 
 	/// <summary>
 	/// Stops added before the curve.
@@ -36,7 +40,10 @@ public sealed class DeadlockPostProcess : BasePostProcess<DeadlockPostProcess>
 	/// How the bloom goes on: added to the image before the curve, or screened over it after.
 	/// </summary>
 	[Property, Group( "Bloom" )] public BloomBlend BloomMode { get; set; } = BloomBlend.Add;
-	[Property, Group( "Bloom" )] public float BloomStrength { get; set; } = 0.5f;
+	[Property, Group( "Bloom" )] public float BloomStrength { get; set; } = 0.03f;
+	[Property, Group( "Bloom" )] public float BloomEffectsScale { get; set; } = 1f;
+	/// <summary>Upsampling radius in mip texels. Zero selects the fixed two-by-two box filter.</summary>
+	[Property, Group( "Bloom" )] public float BloomRadius { get; set; }
 
 	/// <summary>
 	/// Where the bloom starts and how far over it a pixel blooms fully, in exposed luminance.
@@ -88,8 +95,7 @@ public sealed class DeadlockPostProcess : BasePostProcess<DeadlockPostProcess>
 
 	public override void Render()
 	{
-		// The game's exposure is fixed by the map, not adapted to the image.
-		Camera.AutoExposure.Enabled = false;
+		var adaptive = ConfigureExposureMeter();
 
 		if ( !_warned && Camera.GetComponent<Tonemapping>() is { Enabled: true } )
 		{
@@ -99,14 +105,15 @@ public sealed class DeadlockPostProcess : BasePostProcess<DeadlockPostProcess>
 
 		_commands ??= new CommandList( "Deadlock Post Processing" );
 		_commands.Reset();
+		_commands.Attributes.Set( "DeadlockAdaptiveExposure", adaptive ? 1f : 0f );
 
 		var color = _commands.Attributes.GrabFrameTexture( "ColorBuffer" );
-		var bloomStrength = GetWeighted( x => x.BloomStrength, 0 );
+		var bloomStrength = GetDeadlockWeighted( x => x.BloomStrength, 0 );
 
 		if ( bloomStrength > 0 )
 			RenderBloom( color, bloomStrength );
 
-		var exposure = MathF.Pow( 2, GetWeighted( x => x.Exposure, 0 ) + GetWeighted( x => x.ExposureBias, 0 ) );
+		var exposure = MathF.Pow( 2, GetDeadlockWeighted( x => x.Exposure, 0 ) + GetDeadlockWeighted( x => x.ExposureBias, 0 ) );
 		_commands.Attributes.Set( "Exposure", exposure );
 
 		// Heroes' NPR bounce light is held to fixed brightnesses after this exposure.
@@ -114,17 +121,17 @@ public sealed class DeadlockPostProcess : BasePostProcess<DeadlockPostProcess>
 
 		// The bloom texture already has the strength in it; it goes on added or screened.
 		var bloom = bloomStrength > 0 ? 1f : 0f;
-		var screen = GetWeighted( x => x.BloomMode == BloomBlend.Screen ? 1f : 0f, 0 );
+		var screen = GetDeadlockWeighted( x => x.BloomMode == BloomBlend.Screen ? 1f : 0f, 0 );
 		_commands.Attributes.Set( "BloomAdd", bloom * (1 - screen) );
 		_commands.Attributes.Set( "BloomScreen", bloom * screen );
 
-		var shoulder = GetWeighted( x => x.ShoulderStrength, 0.15f );
-		var linear = GetWeighted( x => x.LinearStrength, 0.5f );
-		var angle = GetWeighted( x => x.LinearAngle, 0.1f );
-		var toe = GetWeighted( x => x.ToeStrength, 0.2f );
-		var toeNumerator = GetWeighted( x => x.ToeNumerator, 0.02f );
-		var toeDenominator = GetWeighted( x => x.ToeDenominator, 0.3f );
-		var white = MathF.Pow( 2, GetWeighted( x => x.WhitePoint, 4 ) );
+		var shoulder = GetDeadlockWeighted( x => x.ShoulderStrength, 0.15f );
+		var linear = GetDeadlockWeighted( x => x.LinearStrength, 0.5f );
+		var angle = GetDeadlockWeighted( x => x.LinearAngle, 0.1f );
+		var toe = GetDeadlockWeighted( x => x.ToeStrength, 0.2f );
+		var toeNumerator = GetDeadlockWeighted( x => x.ToeNumerator, 0.02f );
+		var toeDenominator = GetDeadlockWeighted( x => x.ToeDenominator, 0.3f );
+		var white = MathF.Pow( 2, GetDeadlockWeighted( x => x.WhitePoint, 4 ) );
 
 		float Curve( float x ) => (x * (x * shoulder + angle * linear) + toe * toeNumerator) / (x * (x * shoulder + linear) + toe * toeDenominator) - toeNumerator / toeDenominator;
 
@@ -133,19 +140,42 @@ public sealed class DeadlockPostProcess : BasePostProcess<DeadlockPostProcess>
 
 		// Packed as the game packs them: negative strengths darken the edges by up to all of it, positive ones add
 		// 3 s^2; the feather is twice as wide; roundness 0 to 1 takes the superellipse from exponent 8 to 2.
-		var strength = GetWeighted( x => x.VignetteStrength, 0 );
+		var strength = GetDeadlockWeighted( x => x.VignetteStrength, 0 );
 		var darken = Math.Clamp( -strength, 0f, 1f );
 		var brighten = Math.Clamp( strength, 0f, 1f );
-		var exponent = 2 / (0.25f + 0.75f * Math.Clamp( GetWeighted( x => x.VignetteRoundness, 1 ), 0f, 1f ));
+		var exponent = 2 / (0.25f + 0.75f * Math.Clamp( GetDeadlockWeighted( x => x.VignetteRoundness, 1 ), 0f, 1f ));
 
 		_commands.Attributes.Set( "Vignette", strength != 0 ? 1f : 0f );
-		var center = GetWeighted( x => x.VignetteCenter, Vector2.Zero );
+		var center = GetDeadlockWeighted( x => x.VignetteCenter, Vector2.Zero );
 		_commands.Attributes.Set( "VignetteCenter", new Vector4( center.x, -center.y, 1 - darken, 3 * brighten * brighten ) );
-		_commands.Attributes.Set( "VignetteTint", GetWeighted( x => x.VignetteTint, Color.White ) );
-		_commands.Attributes.Set( "VignetteShape", new Vector4( MathF.Max( GetWeighted( x => x.VignetteRadius, 0.5f ), 0.01f ), MathF.Max( 2 * GetWeighted( x => x.VignetteFeather, 0.5f ), 0.001f ), exponent, -1 / exponent ) );
+		_commands.Attributes.Set( "VignetteTint", GetDeadlockWeighted( x => x.VignetteTint, Color.White ) );
+		_commands.Attributes.Set( "VignetteShape", new Vector4( MathF.Max( GetDeadlockWeighted( x => x.VignetteRadius, 0.5f ), 0.01f ), MathF.Max( 2 * GetDeadlockWeighted( x => x.VignetteFeather, 0.5f ), 0.001f ), exponent, -1 / exponent ) );
 
 		_commands.Blit( Shader );
 		InsertCommandList( _commands, Stage.Tonemapping, 0, "Deadlock Post Processing" );
+	}
+
+	private bool ConfigureExposureMeter()
+	{
+		var minimum = GetDeadlockWeighted( x => x.AdaptiveExposureMinimum, 0f );
+		var maximum = GetDeadlockWeighted( x => x.AdaptiveExposureMaximum, 0f );
+		var adaptive = maximum > minimum;
+		var owner = Scene.Get<DeadlockMapLighting>();
+		owner?.RememberExposure( Camera );
+		Camera.AutoExposure.Enabled = adaptive;
+		if ( !adaptive )
+		{
+			owner?.RecordExposure( Camera );
+			return false;
+		}
+
+		// The view exposes a linear multiplier. Compensation and the filmic curve stay in the custom pass.
+		Camera.AutoExposure.MinimumExposure = MathF.Pow( 2, minimum );
+		Camera.AutoExposure.MaximumExposure = MathF.Pow( 2, maximum );
+		Camera.AutoExposure.Compensation = 0;
+		Camera.AutoExposure.Rate = GetDeadlockWeighted( x => x.AdaptiveExposureRate, 1f );
+		owner?.RecordExposure( Camera );
+		return true;
 	}
 
 	/// <summary>
@@ -155,12 +185,14 @@ public sealed class DeadlockPostProcess : BasePostProcess<DeadlockPostProcess>
 	/// </summary>
 	private void RenderBloom( RenderTargetHandle color, float strength )
 	{
-		var threshold = GetWeighted( x => x.BloomThreshold, 1 );
-		var width = MathF.Max( GetWeighted( x => x.BloomThresholdWidth, 0.999f ), 0.001f );
+		var threshold = GetDeadlockWeighted( x => x.BloomThreshold, 1 );
+		var width = MathF.Max( GetDeadlockWeighted( x => x.BloomThresholdWidth, 0.999f ), 0.001f );
 		_commands.Attributes.Set( "BloomThreshold", new Vector2( 1 / width, -threshold / width ) );
-		_commands.Attributes.Set( "BloomExposure", MathF.Pow( 2, GetWeighted( x => x.Exposure, 0 ) ) );
+		_commands.Attributes.Set( "BloomExposure", MathF.Pow( 2, GetDeadlockWeighted( x => x.Exposure, 0 ) ) );
 		_commands.Attributes.Set( "BloomScale", strength );
-		_commands.Attributes.Set( "BloomEffectsRange", BloomLayerRange );
+		var radius = GetDeadlockWeighted( x => x.BloomRadius, 0f );
+		_commands.Attributes.Set( "DeadlockBloomTentRadius", float.IsFinite( radius ) && radius > 0 ? radius : 0f );
+		_commands.Attributes.Set( "BloomEffectsRange", BloomLayerRange * Math.Clamp( GetDeadlockWeighted( x => x.BloomEffectsScale, 1 ), 0, 1 ) );
 
 		var bloom = BloomLevel( 0, color );
 
@@ -198,7 +230,10 @@ public sealed class DeadlockPostProcess : BasePostProcess<DeadlockPostProcess>
 		return blur;
 	}
 
-	private float BloomWeight( int level ) => GetWeighted( x => x.BloomWeights is { } weights && level < weights.Count ? weights[level] : 0f, 0 );
+	// Sandbox recognizes an infinite volume with a Tonemapping effect and leaves its default camera curve off.
+	private T GetDeadlockWeighted<T>( Func<DeadlockPostProcess, T> read, T fallback )
+		=> GetWeighted( effect => read( (DeadlockPostProcess)effect ), fallback );
+	private float BloomWeight( int level ) => GetDeadlockWeighted( x => x.BloomWeights is { } weights && level < weights.Count ? weights[level] : 0f, 0 );
 
 	private void BloomPass( int pass, RenderTargetHandle source, RenderTargetHandle target )
 	{
