@@ -459,7 +459,9 @@ public sealed partial class DeadlockHero : Component
 			foreach ( var collider in map.Components.GetAll<Collider>( FindMode.EverythingInDescendants ) )
 			{
 				var tags = collider.GameObject.Tags;
-				if ( collider.IsTrigger || !tags.TryGetAll().Any() )
+				// Snow marks even the untagged, solid default group as terrain.
+				// Only authored collision tags can opt a surface out of hero collision.
+				if ( collider.IsTrigger || !tags.TryGetAll().Any( tag => tag != "dlterrain" ) )
 					continue;
 
 				if ( !BlockingTags.Any( tags.Has ) )

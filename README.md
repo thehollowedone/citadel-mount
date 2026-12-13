@@ -33,14 +33,14 @@ For editor development, move the installed copy out of `mounts` before opening `
 
 ## Limits
 
-Practice state stays in the local session. There is no Deadlock account progression or matchmaking. Hero abilities, item effects, AI and map rules have partial coverage. Expect differences in animation, particles, sound and lighting. Large maps can use considerable memory while loading. Local scene tests do not establish multiplayer or saved-game compatibility. Game updates can change resource formats and break the mount.
+Hero abilities, item effects, AI and map rules have partial coverage. Expect differences in animation, particles, sound and lighting. Large maps can use considerable memory while loading. Local scene tests do not establish multiplayer or saved-game compatibility. Game updates can change resource formats and break the mount.
 
 ## Run focused checks
 
 Install your build, close s&box and run the following from the checkout with Python 3. The runner starts a temporary Sandbox session through `sbox-cli`. It writes results, logs and captures under `Build/Tests` where Git ignores them.
 
 ```powershell
-python Build/Tests/run.py health-hud store-check rewards-check lane-check io-check pit-check match-check portal-check
+python Build/Tests/run.py --smoke
 ```
 
 ## Attribution and content

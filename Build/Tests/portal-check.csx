@@ -46,9 +46,9 @@ try
         Vector3.Dot(hero.EyeAngles.ToRotation().Forward,back.Arrival.WorldRotation.Forward)>.99f;
     if(!arrival)return new{Ready=true,Passed=false,linked,far,cancelled,busy,entered,arrival,map.MapName,at=pawn.WorldPosition.ToString()};
     var marker=back.Arrival.WorldPosition;
-    var landing=scene.Trace.Ray(marker,marker+Vector3.Down*192).IgnoreGameObjectHierarchy(pawn)
+    var landing=scene.Trace.Ray(marker,marker+Vector3.Down*48).IgnoreGameObjectHierarchy(pawn)
         .WithoutTags("trigger",Deadlock.DeadlockHero.PassableTag).Run();
-    Tick(65);
+    Tick(30);
     bool landed=landing.Hit && !landing.StartedSolid && hero.Controller.IsOnGround &&
         pawn.WorldPosition.Distance(landing.EndPosition)<2;
     bool carried=paid && ledger.Balance(pawn)==11;
@@ -56,7 +56,7 @@ try
     ((Component.IDamageable)hero).OnDamage(new DamageInfo{Damage=hero.MaxHealth});
     bool down=hero.KnockedOut;
     for(int frame=0;frame<260 && hero.KnockedOut;frame++)Tick(1);
-    Tick(65);
+    Tick(30);
     var recoveryOffset=(pawn.WorldPosition-landing.EndPosition).ToString();
     var floorDrop=marker.z-landing.EndPosition.z;
     var recoveryHealth=hero.Health;

@@ -25,6 +25,8 @@ if len(sys.argv) == 1:
     capture = subprocess.run([sys.executable, __file__, "midtown-view"])
     sys.exit(capture.returncode or main.returncode)
 selected = sys.argv[1:]
+if selected == ["--smoke"]:
+    selected = ["health-hud", "portal-check", "store-check", "rewards-check", "lane-check", "io-check", "pit-check", "match-check"]
 if not set(selected).issubset((*cases, "empty-session", "window-diag", "slope-diag", "veil-diag", "orb-view", "health-hud")):
     sys.exit("Select tests from " + ", ".join(cases))
 snippets = {name: (root / f"{name}.csx").read_text(encoding="utf-8") for name in selected}
