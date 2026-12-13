@@ -90,7 +90,7 @@ public sealed partial class DeadlockSacrifice
 		float remaining = Math.Max( 0, Deadline - Time.Now );
 		float wave = MathF.Cos( MathF.Tau * remaining * LightRate * (Fast && stage == 8 ? FastSpeed : 1) );
 		foreach ( var bulb in bulbs )
-			bulb.Copy.Set( "g_flSelfIllumScale", 6f + 4f * wave );
+			bulb.Copy.Set( "g_flSelfIllumScale", 5f * (1f + wave) );
 	}
 
 	private void BindBulbs( ModelRenderer body )
@@ -102,7 +102,12 @@ public sealed partial class DeadlockSacrifice
 			var previous = body.Materials.GetOverride( slot );
 			var material = previous ?? body.Materials.GetOriginal( slot );
 			if ( material?.Name?.Contains( "/sinners_sacrifice_bulbs", StringComparison.OrdinalIgnoreCase ) != true ) continue;
-			var copy = material.CreateCopy( $"Vault_{GameObject.Id}_{slot}" );
+			// The glass shader retains the chase pattern. During the full-row flash
+			// light the same bulb meshes together using the mounted lamp tint.
+			var copy = Material.Create( $"Vault_{GameObject.Id}_{slot}", "shaders/deadlock_pbr.shader" );
+			var tint = material.GetVector4( "g_vSelfIllumTint" );
+			copy.Set( "g_vSelfIllumTint", new Vector3( tint.x, tint.y, tint.z ) );
+			copy.Set( "g_flSelfIllumAlbedoFactor", 0f );
 			copy.Set( "g_flSelfIllum", 1f );
 			copy.Set( "g_vSelfIllumMaskChannel", Vector4.Zero );
 			copy.Set( "g_flSelfIllumMaskFallback", 1f );

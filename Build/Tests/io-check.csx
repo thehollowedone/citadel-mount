@@ -113,14 +113,19 @@ try
         machine.GetType().GetProperty("Hits").SetValue(machine,hits);
         machine.GetType().GetProperty("Deadline").SetValue(machine,deadline);
     }
-    float[] bright;
-    using(var setup=scene.AddHook(GameObjectSystem.Stage.StartUpdate,-100,()=>SetWindow(7,Time.Now+machine.Window*.5f),"Cabinet test","Capture window"))
+    float[] bright,dim;
+    float phase=.01f;
+    using(var setup=scene.AddHook(GameObjectSystem.Stage.StartUpdate,-100,()=>SetWindow(7,Time.Now+phase),"Cabinet test","Capture window"))
+    {
         bright=await Panel("lit");
+        phase=.5f/machine.LightRate;
+        dim=await Panel("dim");
+    }
     SetWindow(0,0);
     var reset=await Panel("reset");
     int brighter=Enumerable.Range(0,home.Length).Count(i=>bright[i]-Math.Max(home[i],reset[i])>.1f);
-    var lights=new[]{181,205,230,256,281,306,331}.Select(x=>Enumerable.Range(0,home.Length)
-        .Count(i=>Math.Abs(i%208+152-x)<8 && bright[i]-Math.Max(home[i],reset[i])>.1f)).ToArray();
+    var lights=new[]{156,181,205,230,256,281,306,331,355}.Select(x=>Enumerable.Range(0,home.Length)
+        .Count(i=>Math.Abs(i%208+152-x)<8 && bright[i]-dim[i]>.25f)).ToArray();
     var panel=new{lights,machine.LightRate,joints=machine.SoulJoints.Length,renderedSouls,brighter,home=home.Average(),lit=bright.Average(),reset=reset.Average(),
         view=observer.WorldPosition.ToString(),focus=display.ToString(),bounds=cabinet.Body.SceneObject?.Bounds.ToString()};
     var floor = new GameObject( true, "Practice floor" ).Components.Create<BoxCollider>();
@@ -203,7 +208,8 @@ try
     bool reopened = !machine.Hidden && !machine.Closed && machine.Hits == 0 && cabinet.Hull.Enabled &&
         cabinet.Body.Enabled && cabinet.DamageTaken == 0 && ledger.Balance( actor ) == opening + total;
     bool cleared=litSlots.All(i=>cabinet.Body.Materials.GetOverride(i)==null) && !Effect(machine.SuccessEffect);
-    bool feedback=window && jackpot && cleared && impact && sounds.Length==19 && sounds.All(n=>n>0) && machine.Sounds.All(c=>c.Tracks.All(t=>SoundFile.Load(t) is {IsValid:true}));
+    bool feedback=lights.All(count=>count>=30) && renderedSouls==machine.SoulJoints.Length && renderedSouls>0 &&
+        window && jackpot && cleared && impact && sounds.Length==19 && sounds.All(n=>n>0) && machine.Sounds.All(c=>c.Tracks.All(t=>SoundFile.Load(t) is {IsValid:true}));
     var binding = Deadlock.DeadlockHero.HeroInput.MeleeAction;
     var names = Input.GetActions().Select( a => a.Name ).ToHashSet( StringComparer.OrdinalIgnoreCase );
     bool bound = names.Contains( binding ) && (binding == "Melee" || !names.Contains( "Melee" ));
