@@ -59,7 +59,8 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
             float hp=HealthNow();
             Tick(30);
             gain=HealthNow()-hp;
-            healing=Math.Abs(gain-Math.Min(Max()-hp,regen.Bonuses["BonusHealthRegen"]))<.01f;
+            float idleRate=regen.Bonuses["BonusHealthRegen"]+regen.Bonuses.GetValueOrDefault("OutOfCombatHealthRegen");
+            healing=Math.Abs(gain-Math.Min(Max()-hp,idleRate))<.01f;
             type.GetProperty("Health").SetValue(stock,Max()-.01f);
             Tick(3);
             healing &= HealthNow()==Max();
@@ -69,6 +70,47 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
             healing &= HealthNow()==80f;
         }else healing=false;
         ok &= healing;
+        var restRate=store.Catalog.Single(i=>i.Key==boots).Secondary;
+        bool resting=Buy(boots);
+        Tick(30);
+        float rested=HealthNow();
+        resting &= Math.Abs(rested-80-restRate)<.01f;
+        type.GetProperty("Health").SetValue(stock,70f);
+        Tick(115);
+        float interrupted=HealthNow();
+        resting &= interrupted==70f;
+        Tick(36);
+        float resumed=HealthNow();
+        resting &= Math.Abs(resumed-70-restRate)<.15f;
+        type.GetProperty("Health").SetValue(stock,Max());
+        Tick(2);
+        type.GetProperty("Health").SetValue(stock,60f);
+        Tick(30);
+        resting &= HealthNow()==60f;
+        if(practice)
+        {
+            resting &= Buy(regen.Key);
+            Tick(30);
+            resting &= Math.Abs(HealthNow()-60-regen.Bonuses["BonusHealthRegen"])<.01f;
+            resting &= Sell(regen.Key);
+        }
+        Tick(125);
+        float afterRecovery=HealthNow();
+        resting &= afterRecovery>60;
+        using(var attack=scene.AddHook(GameObjectSystem.Stage.StartUpdate,-300,()=>Input.SetAction("Attack1",true),"Shop test","Interrupt recovery"))
+            Tick(1);
+        Input.Clear("Attack1");
+        Input.SetLastAction("Attack1",false);
+        Tick(30);
+        resting &= HealthNow()==afterRecovery;
+        Tick(125);
+        float beforeSale=HealthNow();
+        resting &= beforeSale>afterRecovery;
+        resting &= Sell(boots);
+        Tick(5);
+        resting &= HealthNow()==beforeSale && ledger.Balance(player)==opening;
+        if(!resting)return new{Ready=true,Passed=false,name,restRate,rested,interrupted,resumed,afterRecovery,beforeSale};
+        type.GetProperty("Health").SetValue(stock,80f);
         if(practice)
         {
             // Every listing works at zero souls. A sale cannot mint currency.
@@ -286,7 +328,11 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         var clean=Max()==100 && Math.Abs(pc.RunSpeed-speed)<.01f && !Buy(health);
         type.GetProperty("Health").SetValue(stock,52f);
         store.Enabled=true;
-        Tick(10);
+        // Suppress the boots' timed recovery to isolate the maximum-health rebind.
+        using(var combat=scene.AddHook(GameObjectSystem.Stage.StartUpdate,-300,()=>Input.SetAction("Attack1",true),"Shop test","Restore in combat"))
+            Tick(10);
+        Input.Clear("Attack1");
+        Input.SetLastAction("Attack1",false);
         var noHeal=Max()==310 && (float)type.GetProperty("Health").GetValue(stock)==52f;
         if(practice)
             trading &= Sell(health) && Max()==100 && (float)type.GetProperty("Health").GetValue(stock)==1f &&

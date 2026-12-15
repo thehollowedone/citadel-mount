@@ -34,13 +34,12 @@ public sealed partial class DeadlockStore : Component
 		[Property] public float Secondary { get; set; }
 		[Property] public Dictionary<string, float> Stats { get; set; }
 		public bool MountedOnly => Stats != null ? !Stats.ContainsKey( "BonusHealth" ) && !Stats.ContainsKey( "BonusSprintSpeed" ) &&
-			!Stats.ContainsKey( "BonusHealthRegen" )
+			!Stats.ContainsKey( "BonusHealthRegen" ) && !Stats.ContainsKey( "OutOfCombatHealthRegen" )
 			: Key is "upgrade_improved_stamina" or "upgrade_clip_size";
 		public string Description( bool mounted ) => !ShowDescription ? "" : Key switch
 		{
 			DealerKey => "Free in exchange for a smaller health bonus.",
-			"upgrade_sprint_booster" when mounted => $"+{Secondary} health/sec out of combat",
-			"upgrade_sprint_booster" => "Out-of-combat regen requires a mounted hero",
+			"upgrade_sprint_booster" => $"+{Secondary} health/sec out of combat",
 			"upgrade_improved_stamina" => $"{Secondary}% shorter stamina recovery",
 			_ => ""
 		};
@@ -369,6 +368,8 @@ public sealed partial class DeadlockStore : Component
 		private readonly PlayerController pc = pawn.GetComponent<PlayerController>();
 		private readonly Component stock = StockPlayer( pawn );
 		private float health, speed, regen, rest;
+		private float? previousDeficit;
+		private float combatUntil;
 
 		internal void Apply( Item item, bool purchased )
 		{
@@ -435,14 +436,38 @@ public sealed partial class DeadlockStore : Component
 		{
 			if ( !hero.IsValid() )
 			{
-				// Stock players expose health but don't track the hero's out-of-combat timer.
-				if ( regen > 0 && DeadlockFloatingHealth.ReadHealth( stock, out float current, out float maximum ) )
-					Game.TypeLibrary.GetType<Component>( "Player" ).GetProperty( "Health" ).SetValue( stock,
-						Math.Min( maximum, current + regen * Time.Delta ) );
+				TickStockRegen();
 				return;
 			}
 			float rate = regen + (hero.IsOutOfCombat ? rest : 0);
 			if ( rate > 0 ) hero.Heal( rate * Time.Delta );
+		}
+
+		private void TickStockRegen()
+		{
+			if ( rest <= 0 && regen <= 0 ) { previousDeficit = null; return; }
+			if ( !stock.IsValid() || !stock.Active || !pc.IsValid() || !pc.Active ||
+				Game.TypeLibrary.GetType<Component>( "Player" ) is not { } type ||
+				type.GetProperty( "Health" ) is not { } hp || hp.GetValue( stock ) is not float current ||
+				type.GetProperty( "MaxHealth" )?.GetValue( stock ) is not float maximum ||
+				!(current > 0 && current <= maximum) || !float.IsFinite( maximum ) )
+			{
+				previousDeficit = null;
+				return;
+			}
+			// Buying and selling health changes both values together. Only a larger
+			// deficit counts as damage. Track full health too so the first hit interrupts.
+			float deficit = maximum - current;
+			if ( (previousDeficit is float prior && deficit > prior + .001f) ||
+				(!pc.IsProxy && (Input.Down( "Attack1" ) || Input.Down( "Melee" ))) )
+				combatUntil = Time.Now + DeadlockHero.DefaultOutOfCombatDelay;
+			float rate = regen + (Time.Now >= combatUntil ? rest : 0);
+			if ( deficit > 0 && rate > 0 )
+			{
+				current = Math.Min( maximum, current + rate * Time.Delta );
+				hp.SetValue( stock, current );
+			}
+			previousDeficit = maximum - current;
 		}
 
 		private void Shift( float hp, float sprint, bool purchased = false )

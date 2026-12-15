@@ -63,7 +63,8 @@ public sealed partial class DeadlockHero : Component
 	/// Seconds after Attack1 or Attack2 before the hero is out of combat again, with the relaxed animations and the
 	/// sprint bonus. The game counts damage dealt and taken instead, which nothing here does.
 	/// </summary>
-	[Property, Group( "Combat" )] public float OutOfCombatDelay { get; set; } = 4f;
+	internal const float DefaultOutOfCombatDelay = 4f;
+	[Property, Group( "Combat" )] public float OutOfCombatDelay { get; set; } = DefaultOutOfCombatDelay;
 
 	// Deadlock's movement convars, at their defaults in server.dll: sv_gravity, sv_friction, sv_stopspeed.
 	[Property, Group( "Movement" )] public float Gravity { get; set; } = 800f;
