@@ -167,6 +167,32 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
             trading &= store.Items(player).Length==0 && Max()==100 && Math.Abs(pc.RunSpeed-speed)<.01f &&
                 (float)type.GetProperty("Health").GetValue(stock)==80f && ledger.Balance(player)==0;
         }
+        string upgradeKey=null;
+        if(!practice)
+        {
+            ledger.BeginRound();
+            bool Usable(Deadlock.DeadlockStore.Listing i)=>i.Key==health || i.Key==boots ||
+                i.Bonuses.Keys.Any(k=>k=="BonusHealth" || k=="BonusSprintSpeed" || k=="BonusHealthRegen" || k=="OutOfCombatHealthRegen");
+            var upgrade=store.ShopItems.OrderBy(i=>i.Price).First(i=>Usable(i) && i.Components.Length==1 &&
+                store.ShopItems.Any(p=>p.Key==i.Components[0] && Usable(p) && p.Price==opening));
+            upgradeKey=upgrade.Key;
+            var component=upgrade.Components[0];
+            bool upgraded=Buy(component) && !Buy(upgradeKey) && ledger.Balance(player)==0 &&
+                store.Items(player).SequenceEqual(new[]{component});
+            upgraded &= Deadlock.DeadlockSouls.Emit(player,player,upgrade.Price-opening);
+            Tick(30);
+            upgraded &= Buy(upgradeKey) && ledger.Balance(player)==0 && !Sell(component) &&
+                store.Items(player).SequenceEqual(new[]{upgradeKey}) && store.ItemValue(player)==upgrade.Price;
+            upgraded &= Sell(upgradeKey) && ledger.Balance(player)==upgrade.Price && Buy(component);
+            player.WorldPosition=at+Vector3.Up*2000;
+            Tick(5);
+            player.WorldPosition=at;
+            Tick(5);
+            upgraded &= Buy(upgradeKey) && ledger.Balance(player)==0 && Sell(upgradeKey) &&
+                ledger.Balance(player)==upgrade.Price-opening/2 && !Sell(upgradeKey);
+            if(!upgraded)return new{Ready=true,Passed=false,upgradeKey,component,upgrade.Price,funds=ledger.Balance(player),slots=store.Items(player)};
+            ledger.EndRound();
+        }
         ledger.BeginRound();
         allowance &= ledger.Balance(player)==opening && Buy(health)==(opening>0);
         ledger.BeginRound();
@@ -212,7 +238,7 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         }
         else
         {
-            var receipts=(System.Collections.Generic.Dictionary<(Guid Account,string Key),(GameObject Pawn,Deadlock.DeadlockMapTrigger Shop)>)
+            var receipts=(System.Collections.Generic.Dictionary<(Guid Account,string Key),(GameObject Pawn,Deadlock.DeadlockMapTrigger Shop,int Amount)>)
                 store.GetType().GetField("refundable",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(store);
             var account=player.Network.Owner?.Id ?? player.Id;
             Tick(2);
@@ -226,7 +252,7 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
             Tick(5);
             // Model a sale after the account switched pawns, before the next contact scan.
             var priorPawn=new GameObject(true,"Former buyer");
-            receipts[(account,boots)]=(priorPawn,shop);
+            receipts[(account,boots)]=(priorPawn,shop,800);
             trading &= Sell(boots) && receipts.Count==0 && ledger.Balance(player)==remaining+400 && !Sell(boots) && Buy(boots);
             priorPawn.DestroyImmediate();
             remaining-=400;
@@ -396,7 +422,7 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
             pendingCancelled &= CheckInput(true) && phase.GetValue(hero).ToString()=="None";
         }
         var inputRestored=CheckInput(false);
-        rows.Add(new{name,regen=regen?.Key,rate=regen?.Bonuses["BonusHealthRegen"],gain,healing,opening,allowance,trading,failedListings,teams,catalog,labels,icons,menu,inputPass,inputBlocked,inputRestored,counts,links,art,safe,wells,filled,empty,highlight=highlight.ToString(),poor,grant,before,entered,rejected,raised,purchased,isolated,restored,clean,noHeal,mounted,cleared});
+        rows.Add(new{name,upgradeKey,regen=regen?.Key,rate=regen?.Bonuses["BonusHealthRegen"],gain,healing,opening,allowance,trading,failedListings,teams,catalog,labels,icons,menu,inputPass,inputBlocked,inputRestored,counts,links,art,safe,wells,filled,empty,highlight=highlight.ToString(),poor,grant,before,entered,rejected,raised,purchased,isolated,restored,clean,noHeal,mounted,cleared});
         ok &= tradeAudio && trading && allowance && inputPass && inputBlocked && pendingCancelled && inputRestored;
         ok &= labels && icons && menu && poor && grant && before==2400 && entered && rejected && purchased && isolated && restored && clean &&
             noHeal && mounted && cleared && catalog.All(i=>i.Price==800 && i.Category==(i.Key==ammo?"Weapon":"Vitality") &&

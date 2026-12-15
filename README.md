@@ -51,7 +51,11 @@ Items marked **Stat bonuses** apply only the listed bonuses the mount supports. 
 
 Start with 800 souls in free play or at the beginning of each practice round. The host can hold **Use + Reload** for two seconds to start or end a round.
 
-Push lanes with the troopers, clear camps and fight the midboss. The round tracks the clock, waves and winner. You can only buy items with effects your character supports. Sell an item before leaving the shop area for a full refund. Once you leave, it sells for half price. Hideout sales always return zero souls.
+Push lanes with the troopers, clear camps and fight the midboss. The round tracks the clock, waves and winner.
+
+You can buy items with effects your character supports. If you own a component, the shop deducts its price from the upgrade and reuses its slot.
+
+Sell before leaving the shop to get back the souls you just spent. After you leave, items sell for half price. If you upgrade an older item and sell it immediately, you get back the upgrade cost plus the older item's resale value.
 
 ## Shop controls
 

@@ -204,7 +204,8 @@ public sealed partial class DeadlockStore
 		Box(38,18,370,525,new Color(.09f,.07f,.07f,.97f));
 		Box(38,18,370,89,accent);
 		Text(focus.Title,55,46,Math.Min(23,525f/focus.Title.Length),ink);
-		Text($"$ {focus.Price:N0}    /    {focus.Activation}",55,80,17,ink);
+		int cost = practice || slots.Contains(focus.Key) ? focus.Price : UpgradeCost(focus,slots);
+		Text($"$ {cost:N0}    /    {focus.Activation}",55,80,17,ink);
 		float top=133;
 		foreach(var stat in focus.Stats.Take(5))
 		{
@@ -239,8 +240,8 @@ public sealed partial class DeadlockStore
 			offer==null ? "[Enter]  Equip for item value" : offer.MountedOnly&&!mounted ? "[Enter]  Equip • Hero required" :
 			offer.Stats!=null ? "[Enter]  Equip • Stat bonuses" : "[Enter]  Equip free" :
 			slots.Contains(focus.Key)?$"[Enter]  Sell for {Refund(pawn,focus.Key):N0} {SoulsLabel}":offer==null?"Browse only":Owned(slots,focus.Key)?"Health slot in use":
-			offer.MountedOnly&&!mounted?"Requires a mounted hero":slots.Count>=Capacity?"Inventory full":
-			balance<offer.Price?$"Need {offer.Price-balance:N0} more {SoulsLabel}":offer.Stats!=null ? $"[Enter]  {BuyLabel} • Stat bonuses" : $"[Enter]  {BuyLabel}";
+			offer.MountedOnly&&!mounted?"Requires a mounted hero":slots.Count>=Capacity && cost==focus.Price?"Inventory full":
+			balance<cost?$"Need {cost-balance:N0} more {SoulsLabel}":offer.Stats!=null ? $"[Enter]  {BuyLabel} • Stat bonuses" : $"[Enter]  {BuyLabel}";
 		Box(52,485,340,42,ink);
 		Text(status,68,506,17,mint);
 		Text(practice?$"{ItemValue(pawn):N0}  Item value":$"{balance:N0} {SoulsLabel}",42,580,22,mint);

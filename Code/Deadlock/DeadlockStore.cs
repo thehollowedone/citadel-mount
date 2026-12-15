@@ -194,38 +194,53 @@ public sealed partial class DeadlockStore : Component
 		if ( !sale && item != null ) shop.ShopAudio.OnPurchase( item.Category );
 	}
 
+	private int UpgradeCost( Listing listing, IReadOnlyList<string> slots )
+	{
+		int cost = listing.Price;
+		if ( listing.Components is { Length: > 0 } parts )
+			foreach ( var key in slots )
+				if ( parts.Contains( key ) && listings.TryGetValue( key, out var part ) ) cost -= part.Price;
+		return cost;
+	}
+
 	public bool TryBuy( DeadlockMapTrigger shop, GameObject pawn, string itemKey )
 	{
 		if ( string.IsNullOrEmpty( itemKey ) || !Eligible( shop, pawn, true ) ||
 			(ledger.InRound && GetComponent<DeadlockLaneRoutes>() is { Winner: > 0 }) ) return false;
+		listings.TryGetValue( itemKey, out var listing );
+		var parts = listing?.Components ?? Array.Empty<string>();
+		var id = DeadlockSoulLedger.Account( pawn );
+		var replacement = Resolve( itemKey );
 		if ( IsHideout )
 		{
-			if ( !listings.TryGetValue( itemKey, out var listing ) ||
-				!ledger.SetPracticeItem( pawn, itemKey, true, listing.Components ) ) return false;
-			if ( listing.Components is { Length: > 0 } )
-			{
-				var id = DeadlockSoulLedger.Account( pawn );
-				var replacement = Resolve( itemKey );
-				foreach ( var (owner, gear) in equipped )
-					if ( owner.IsValid() && DeadlockSoulLedger.Account( owner ) == id )
-						gear.ReplaceComponents( listing.Components, replacement );
-			}
-			Equip( pawn, itemKey );
-			TradeSound( shop, pawn, itemKey, false );
-			return true;
+			if ( listing == null || !ledger.SetPracticeItem( pawn, itemKey, true, parts ) ) return false;
 		}
-		var item = itemKey == DealerKey ? null : Resolve( itemKey );
-		if ( item == null || (item.MountedOnly && !pawn.GetComponent<DeadlockHero>().IsValid()) ||
-			!ledger.Purchase( pawn, item.Key, item.Price ) ) return false;
-		refundable[(DeadlockSoulLedger.Account( pawn ), item.Key)] = (pawn, shop);
-		Equip( pawn, item.Key );
-		TradeSound( shop, pawn, item.Key, false );
+		else
+		{
+			if ( itemKey == DealerKey || replacement == null || (listing != null && replacement.Price != listing.Price) ||
+				(replacement.MountedOnly && !pawn.GetComponent<DeadlockHero>().IsValid()) ) return false;
+			var slots = ledger.Slots( pawn );
+			int cost = listing == null ? replacement.Price : UpgradeCost( listing, slots );
+			// An upgrade retains the sale value of its components, including older purchases.
+			int undo = cost;
+			foreach ( var key in slots )
+				if ( parts.Contains( key ) ) undo += Refund( pawn, key );
+			if ( !ledger.Purchase( pawn, itemKey, cost, parts ) ) return false;
+			foreach ( var key in parts ) refundable.Remove( (id, key) );
+			refundable[(id, itemKey)] = (pawn, shop, undo);
+		}
+		if ( parts.Length > 0 )
+			foreach ( var (owner, gear) in equipped )
+				if ( owner.IsValid() && DeadlockSoulLedger.Account( owner ) == id )
+					gear.ReplaceComponents( parts, replacement );
+		Equip( pawn, itemKey );
+		TradeSound( shop, pawn, itemKey, false );
 		return true;
 	}
 
 	// A sale consumes the account's receipt, even when a different pawn owns the inventory now.
 	// Only the original buyer can undo a purchase while still at its counter.
-	private readonly Dictionary<(Guid Account, string Key), (GameObject Pawn, DeadlockMapTrigger Shop)> refundable = [];
+	private readonly Dictionary<(Guid Account, string Key), (GameObject Pawn, DeadlockMapTrigger Shop, int Amount)> refundable = [];
 	private readonly List<(Guid Account, string Key)> expired = [];
 	private readonly Dictionary<(GameObject Pawn, DeadlockMapTrigger Shop), bool> shopContacts = [];
 
@@ -239,11 +254,12 @@ public sealed partial class DeadlockStore : Component
 				expired.Add( purchase );
 				continue;
 			}
-			if ( !shopContacts.TryGetValue( source, out bool present ) )
+			var contact = (source.Pawn, source.Shop);
+			if ( !shopContacts.TryGetValue( contact, out bool present ) )
 			{
 				present = source.Pawn.Enabled && source.Shop.IsValid() && source.Shop.Active &&
 					source.Shop.Volume is { Active: true, IsTrigger: true } volume && Touching( source.Pawn, volume );
-				shopContacts[source] = present;
+				shopContacts[contact] = present;
 			}
 			if ( !present ) expired.Add( purchase );
 		}
@@ -257,7 +273,7 @@ public sealed partial class DeadlockStore : Component
 		if ( IsHideout || key == DealerKey || Resolve( key ) is not { } item ) return 0;
 		return refundable.TryGetValue( (DeadlockSoulLedger.Account( pawn ), key), out var source ) &&
 			source.Pawn == pawn && Eligible( source.Shop, pawn )
-			? item.Price : item.Price / 2;
+			? source.Amount : item.Price / 2;
 	}
 
 	public bool TrySell( DeadlockMapTrigger shop, GameObject pawn, string itemKey )

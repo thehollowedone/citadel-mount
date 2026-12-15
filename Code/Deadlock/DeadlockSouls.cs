@@ -19,13 +19,13 @@ public sealed class DeadlockSoulLedger : GameObjectSystem<DeadlockSoulLedger>
 		Networking.IsHost && player.IsValid() && player.Scene == Scene && Inventory.TryGetValue( Account( player ), out var items )
 			? items : Array.Empty<string>();
 
-	internal bool Purchase( GameObject player, string key, int price )
+	internal bool Purchase( GameObject player, string key, int price, string[] components = null )
 	{
 		if ( !Networking.IsHost || !player.IsValid() || player.Scene != Scene ) return false;
 		bool dealer = key == DeadlockStore.DealerKey;
 		if ( dealer ? !InRound || price != 0 : price <= 0 || Balance( player ) < price ) return false;
 		var id = Account( player );
-		if ( !AddSlot( id, key ) ) return false;
+		if ( !AddSlot( id, key, components ) ) return false;
 		if ( !dealer ) Accounts[id] = Funds( id ) - price;
 		return true;
 	}
@@ -47,28 +47,28 @@ public sealed class DeadlockSoulLedger : GameObjectSystem<DeadlockSoulLedger>
 		if ( !Networking.IsHost || InRound || Midtown.IsValid() || !player.IsValid() || player.Scene != Scene ||
 			string.IsNullOrEmpty( key ) || key == DeadlockStore.DealerKey ) return false;
 		var id = Account( player );
-		if ( equip )
-		{
-			if ( components is not { Length: > 0 } || !practiceItems.TryGetValue( id, out var current ) )
-				return AddSlot( id, key );
-			if ( DeadlockStore.Owned( current, key ) ) return false;
-			int slot = current.FindIndex( part => components.Contains( part ) );
-			if ( slot < 0 ) return AddSlot( id, key );
-			// Keep the first component's slot and preserve the order of unrelated items.
-			current[slot] = key;
-			for ( int i = current.Count - 1; i > slot; --i )
-				if ( components.Contains( current[i] ) ) current.RemoveAt( i );
-			return true;
-		}
+		if ( equip ) return AddSlot( id, key, components );
 		if ( !practiceItems.TryGetValue( id, out var slots ) || !slots.Remove( key ) ) return false;
 		if ( slots.Count == 0 ) practiceItems.Remove( id );
 		return true;
 	}
 
-	private bool AddSlot( Guid id, string key )
+	private bool AddSlot( Guid id, string key, string[] components )
 	{
 		if ( !Inventory.TryGetValue( id, out var slots ) ) Inventory[id] = slots = [];
-		if ( slots.Count >= DeadlockStore.Capacity || DeadlockStore.Owned( slots, key ) ) return false;
+		if ( DeadlockStore.Owned( slots, key ) ) return false;
+		if ( components is { Length: > 0 } )
+		{
+			int slot = slots.FindIndex( part => components.Contains( part ) );
+			if ( slot >= 0 )
+			{
+				slots[slot] = key;
+				for ( int i = slots.Count - 1; i > slot; --i )
+					if ( components.Contains( slots[i] ) ) slots.RemoveAt( i );
+				return true;
+			}
+		}
+		if ( slots.Count >= DeadlockStore.Capacity ) return false;
 		slots.Add( key );
 		return true;
 	}
