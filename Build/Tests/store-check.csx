@@ -72,15 +72,39 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         ok &= healing;
         var restRate=store.Catalog.Single(i=>i.Key==boots).Secondary;
         bool resting=Buy(boots);
+        // The health drop after selling regen happened with an empty inventory.
+        // Buying boots must not clear that combat window.
+        bool sprint=Math.Abs(pc.RunSpeed-speed)<.01f;
+        Tick(110);
+        sprint &= Math.Abs(pc.RunSpeed-speed)<.01f && HealthNow()==80f;
+        Tick(10);
+        float priorRest=HealthNow();
         Tick(30);
         float rested=HealthNow();
-        resting &= Math.Abs(rested-80-restRate)<.01f;
+        resting &= Math.Abs(rested-priorRest-restRate)<.01f;
+        float bootsSpeed=speed+store.Catalog.Single(i=>i.Key==boots).Primary;
+        sprint &= Math.Abs(pc.RunSpeed-bootsSpeed)<.01f;
+        var movement=scene.GetAllComponents<Deadlock.DeadlockBridge>().FirstOrDefault()?.Items.Single(i=>i.Name=="movement_powerup_pickup");
+        var boost=new GameObject(false,"Sprint overlap");
+        if(movement!=null)
+        {
+            var effect=boost.Components.Create<Deadlock.DeadlockBridgeBonus>();
+            effect.Spec=movement;
+            effect.Pawn=player;
+            boost.Enabled=true;
+            sprint &= pc.RunSpeed>bootsSpeed;
+        }
         type.GetProperty("Health").SetValue(stock,70f);
         Tick(115);
+        float fightingSpeed=pc.RunSpeed;
+        sprint &= Math.Abs(fightingSpeed-speed)<.01f;
+        boost.DestroyImmediate();
+        sprint &= Math.Abs(pc.RunSpeed-speed)<.01f;
         float interrupted=HealthNow();
         resting &= interrupted==70f;
         Tick(36);
         float resumed=HealthNow();
+        sprint &= Math.Abs(pc.RunSpeed-bootsSpeed)<.01f;
         resting &= Math.Abs(resumed-70-restRate)<.15f;
         type.GetProperty("Health").SetValue(stock,Max());
         Tick(2);
@@ -103,10 +127,14 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         Input.SetLastAction("Attack1",false);
         Tick(30);
         resting &= HealthNow()==afterRecovery;
+        sprint &= Math.Abs(pc.RunSpeed-speed)<.01f;
         Tick(125);
         float beforeSale=HealthNow();
         resting &= beforeSale>afterRecovery;
+        sprint &= Math.Abs(pc.RunSpeed-bootsSpeed)<.01f;
         resting &= Sell(boots);
+        sprint &= Math.Abs(pc.RunSpeed-speed)<.01f;
+        if(!sprint)return new{Ready=true,Passed=false,name,speed,bootsSpeed,fightingSpeed};
         Tick(5);
         resting &= HealthNow()==beforeSale && ledger.Balance(player)==opening;
         if(!resting)return new{Ready=true,Passed=false,name,restRate,rested,interrupted,resumed,afterRecovery,beforeSale};
@@ -336,7 +364,7 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         var noHeal=Max()==310 && (float)type.GetProperty("Health").GetValue(stock)==52f;
         if(practice)
             trading &= Sell(health) && Max()==100 && (float)type.GetProperty("Health").GetValue(stock)==1f &&
-                pc.RunSpeed>speed && Sell(boots) && Math.Abs(pc.RunSpeed-speed)<.01f &&
+                Math.Abs(pc.RunSpeed-speed)<.01f && Sell(boots) && Math.Abs(pc.RunSpeed-speed)<.01f &&
                 store.ItemValue(player)==0 && ledger.Balance(player)==remaining;
         player.Enabled=false;
         var actor=new GameObject(false,"Mounted buyer");

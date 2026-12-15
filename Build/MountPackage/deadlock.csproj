@@ -10,7 +10,7 @@
     <OutputType>Library</OutputType>
     <!-- The mount type library exposes serializable properties on package assemblies. -->
     <AssemblyName>package.local.deadlockmount</AssemblyName>
-    <AssemblyVersion>2026.12.14.98</AssemblyVersion>
+    <AssemblyVersion>2026.12.14.99</AssemblyVersion>
     <RootNamespace>Sandbox</RootNamespace>
     <LangVersion>14</LangVersion>
     <Nullable>disable</Nullable>

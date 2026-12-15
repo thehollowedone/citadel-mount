@@ -274,10 +274,14 @@ public sealed partial class DeadlockStore : Component
 		return true;
 	}
 
+	internal bool InCombat( GameObject pawn ) => equipped.TryGetValue( pawn, out var gear ) && gear.InCombat;
+
 	private void Equip( GameObject pawn, string purchased = null )
 	{
 		var slots = ledger.Slots( pawn );
-		if ( slots.Count == 0 ) return;
+		// Track stock combat before the first purchase. A bridge can grant sprint
+		// to a player with an empty inventory.
+		if ( slots.Count == 0 && pawn.GetComponent<PlayerController>() is null ) return;
 		if ( !equipped.TryGetValue( pawn, out var gear ) )
 		{
 			if ( pawn.GetComponent<DeadlockHero>() is not { Active: true } && StockPlayer( pawn ) is not { Active: true } ) return;
@@ -367,9 +371,10 @@ public sealed partial class DeadlockStore : Component
 		private readonly DeadlockHero hero = pawn.GetComponent<DeadlockHero>();
 		private readonly PlayerController pc = pawn.GetComponent<PlayerController>();
 		private readonly Component stock = StockPlayer( pawn );
-		private float health, speed, regen, rest;
+		private float health, speed, appliedSpeed, regen, rest;
 		private float? previousDeficit;
 		private float combatUntil;
+		internal bool InCombat => Time.Now < combatUntil;
 
 		internal void Apply( Item item, bool purchased )
 		{
@@ -427,7 +432,12 @@ public sealed partial class DeadlockStore : Component
 				hero.GearClip = Math.Max( -99, clip );
 				hero.GearDamage = Math.Max( -100, damage );
 			}
-			else Shift( hp - health, sprint - speed, purchased );
+			else
+			{
+				float next = InCombat ? 0 : sprint;
+				Shift( hp - health, next - appliedSpeed, purchased );
+				appliedSpeed = next;
+			}
 			health = hp;
 			speed = sprint;
 		}
@@ -436,16 +446,15 @@ public sealed partial class DeadlockStore : Component
 		{
 			if ( !hero.IsValid() )
 			{
-				TickStockRegen();
+				TickStock();
 				return;
 			}
 			float rate = regen + (hero.IsOutOfCombat ? rest : 0);
 			if ( rate > 0 ) hero.Heal( rate * Time.Delta );
 		}
 
-		private void TickStockRegen()
+		private void TickStock()
 		{
-			if ( rest <= 0 && regen <= 0 ) { previousDeficit = null; return; }
 			if ( !stock.IsValid() || !stock.Active || !pc.IsValid() || !pc.Active ||
 				Game.TypeLibrary.GetType<Component>( "Player" ) is not { } type ||
 				type.GetProperty( "Health" ) is not { } hp || hp.GetValue( stock ) is not float current ||
@@ -461,7 +470,13 @@ public sealed partial class DeadlockStore : Component
 			if ( (previousDeficit is float prior && deficit > prior + .001f) ||
 				(!pc.IsProxy && (Input.Down( "Attack1" ) || Input.Down( "Melee" ))) )
 				combatUntil = Time.Now + DeadlockHero.DefaultOutOfCombatDelay;
-			float rate = regen + (Time.Now >= combatUntil ? rest : 0);
+			float next = InCombat ? 0 : speed;
+			if ( next != appliedSpeed )
+			{
+				Shift( 0, next - appliedSpeed );
+				appliedSpeed = next;
+			}
+			float rate = regen + (InCombat ? 0 : rest);
 			if ( deficit > 0 && rate > 0 )
 			{
 				current = Math.Min( maximum, current + rate * Time.Delta );
@@ -493,7 +508,7 @@ public sealed partial class DeadlockStore : Component
 				hero.SetGearHealth( 0 );
 				hero.GearSprint = hero.GearStamina = hero.GearRecovery = hero.GearClip = hero.GearDamage = 0;
 			}
-			else Shift( -health, -speed );
+			else Shift( -health, -appliedSpeed );
 		}
 	}
 }

@@ -11,6 +11,9 @@ public sealed partial class DeadlockBridgeBonus : Component
 	private Component player;
 	private DeadlockHero hero;
 	private PlayerController controller;
+	private DeadlockStore store;
+	private float sprintBonus;
+	private bool sprintApplied;
 	private GameObject gained, buff;
 	private float elapsed, speed, boostedSpeed, maximum, boostedMax;
 	private SoundHandle punch, claim;
@@ -43,8 +46,9 @@ public sealed partial class DeadlockBridgeBonus : Component
 		if ( Pawn.GetComponent<PlayerController>() is { IsProxy: false } pc && Value( "MODIFIER_VALUE_SPRINT_SPEED_BONUS" ) is > 0 and var boost )
 		{
 			controller = pc;
-			speed = pc.RunSpeed;
-			pc.RunSpeed = boostedSpeed = speed + boost;
+			store = Scene.GetAllComponents<DeadlockStore>().FirstOrDefault( s => s.Active );
+			sprintBonus = boost;
+			UpdateSprint();
 		}
 		if ( Networking.IsHost && Pawn.GetComponent<DeadlockHero>() is { Active: true } mounted )
 		{
@@ -99,6 +103,7 @@ public sealed partial class DeadlockBridgeBonus : Component
 			if ( Networking.IsHost ) Retire();
 			return;
 		}
+		UpdateSprint();
 		if ( elapsed >= 2 )
 		{
 			if ( gained.IsValid() ) gained.Destroy();
@@ -118,11 +123,28 @@ public sealed partial class DeadlockBridgeBonus : Component
 		GameObject.Destroy();
 	}
 
+	private void UpdateSprint()
+	{
+		if ( !controller.IsValid() ) return;
+		bool enabled = !store.IsValid() || !store.Active || !store.InCombat( Pawn );
+		if ( enabled == sprintApplied ) return;
+		if ( enabled )
+		{
+			speed = controller.RunSpeed;
+			controller.RunSpeed = boostedSpeed = speed + sprintBonus;
+		}
+		else if ( controller.RunSpeed == boostedSpeed ) controller.RunSpeed = speed;
+		sprintApplied = enabled;
+	}
+
 	protected override void OnDisabled()
 	{
 		if ( hero.IsValid() && Spec != null && Value( "MODIFIER_VALUE_HEALTH_MAX" ) > 0 ) hero.SetHealthBonus( 0 );
 		hero = null;
-		if ( controller.IsValid() && controller.RunSpeed == boostedSpeed ) controller.RunSpeed = speed;
+		if ( sprintApplied && controller.IsValid() && controller.RunSpeed == boostedSpeed ) controller.RunSpeed = speed;
+		sprintApplied = false;
+		controller = null;
+		store = null;
 		if ( player.IsValid() && Game.TypeLibrary.GetType<Component>( "Player" ) is { } type &&
 			type.GetProperty( "MaxHealth" )?.GetValue( player ) is float max && max == boostedMax )
 		{
