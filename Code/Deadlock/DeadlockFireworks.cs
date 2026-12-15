@@ -6,7 +6,10 @@ public sealed class DeadlockShowButton : Component, Component.IPressable
 {
 	[Property] public DeadlockFireworks Show { get; set; }
 	[Property] public float Distance { get; set; }
-	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => new IPressable.Tooltip( "Start fireworks", "celebration", null );
+	private const string ActionLabel = "Start fireworks";
+	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) =>
+		DeadlockHud.Tooltip( this, e, new IPressable.Tooltip( ActionLabel, "celebration", null ) );
+	void IPressable.Look( IPressable.Event e ) => DeadlockHud.Look( this, e, ActionLabel );
 	bool IPressable.Press( IPressable.Event e ) => e.Source.IsValid() && e.Source.WorldPosition.Distance( WorldPosition ) <= Distance
 		&& Show.IsValid() && Show.Begin();
 }

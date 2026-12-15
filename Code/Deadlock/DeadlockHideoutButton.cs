@@ -76,7 +76,10 @@ public sealed partial class DeadlockHideoutButton : Component, Component.IPressa
 	}
 	private float next;
 
-	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) =>
+	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => DeadlockHud.Tooltip( this, e, Hint( e ) );
+	void IPressable.Look( IPressable.Event e ) => DeadlockHud.Look( this, e, Hint( e ).Title );
+
+	private IPressable.Tooltip Hint( IPressable.Event e ) =>
 		Present.IsValid() ? new IPressable.Tooltip( "Open present", "redeem", null )
 			: WantsDrill( e ) ? new IPressable.Tooltip( Practice.LaneTestRunning ? "Stop lane drill" : "Start lane drill", "sports", null )
 			: new IPressable.Tooltip( Practice.IsValid() && Practice.SupportsLaneTest

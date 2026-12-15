@@ -65,7 +65,8 @@ class RunnerTests(unittest.TestCase):
                 runpy.run_path(sys.argv[0])
             self.assertEqual(exit_status.exception.code, 0)
             cases = [case for batch in run.call_args_list for case in batch.args[0][2:]]
-            for name in ("match-check", "region-check", "escort-check", "objective-check", "health-hud", "snow-check", "winter-check"):
+            for name in ("match-check", "region-check", "escort-check", "objective-check", "health-hud",
+                         "snow-check", "winter-check", "tunnel-check", "vent-check", "team-check", "pcm-check"):
                 self.assertEqual(cases.count(name), 1, name)
 
     def test_empty_scene_does_not_mount(self):

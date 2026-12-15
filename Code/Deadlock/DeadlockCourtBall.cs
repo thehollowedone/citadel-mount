@@ -42,7 +42,10 @@ public sealed partial class DeadlockCourtBall : Component, Component.IDamageable
 
 	private bool CanToss => Active && !Scene.IsEditor && Networking.IsHost && touchWait <= 0 &&
 		Body.IsValid() && Body.MotionEnabled && !Body.IsProxy && !DeadlockPracticeBall.IsHeld( GameObject );
-	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => new IPressable.Tooltip( "Toss basketball", "sports_basketball", null );
+	private const string ActionLabel = "Toss basketball";
+	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) =>
+		DeadlockHud.Tooltip( this, e, new IPressable.Tooltip( ActionLabel, "sports_basketball", null ) );
+	void IPressable.Look( IPressable.Event e ) => DeadlockHud.Look( this, e, ActionLabel );
 	bool IPressable.CanPress( IPressable.Event e ) => CanToss && e.Source.IsValid() && e.Source.WorldPosition.Distance( WorldPosition ) < 145;
 	bool IPressable.Press( IPressable.Event e ) =>
 		((IPressable)this).CanPress( e ) && Toss( e.Source.GameObject, false );

@@ -14,7 +14,10 @@ public sealed partial class DeadlockHolidayTree : Component, Component.IPressabl
 	private bool Near( IPressable.Event e ) => Active && e.Source.IsValid() && e.Source.Scene == Scene &&
 		e.Source.WorldPosition.DistanceSquared( WorldPosition ) <= Distance * Distance;
 	bool IPressable.CanPress( IPressable.Event e ) => Near( e );
-	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => new IPressable.Tooltip( "Check presents", "redeem", null );
+	private const string ActionLabel = "Check presents";
+	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) =>
+		DeadlockHud.Tooltip( this, e, new IPressable.Tooltip( ActionLabel, "redeem", null ) );
+	void IPressable.Look( IPressable.Event e ) => DeadlockHud.Look( this, e, ActionLabel );
 	bool IPressable.Press( IPressable.Event e )
 	{
 		if ( !Near( e ) ) return false;

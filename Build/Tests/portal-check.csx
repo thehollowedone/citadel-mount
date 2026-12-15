@@ -74,9 +74,10 @@ try
     var pc=player.GetComponent<PlayerController>();
     var press=(Component.IPressable)back;
     var use=new Component.IPressable.Event(pc,null);
-    bool canPress=press.CanPress(use);
+    bool canPress=press.CanPress(use) && press.GetTooltip(new Component.IPressable.Event(null,null))?.Title=="Return to Hideout";
     bool returned=await back.TryTravel(pc);
     var home=Portal();
+    canPress &= home.IsValid() && ((Component.IPressable)home).GetTooltip(new Component.IPressable.Event(null,null))?.Title=="Enter training";
     bool restored=returned && !back.IsValid() && home.IsValid() && home.ToTraining && map.MapName=="dl_hideout" &&
         player.WorldPosition.Distance(home.Arrival.WorldPosition)<.1f && pc.Body.Velocity.Length<.1f &&
         Vector3.Dot(pc.EyeAngles.ToRotation().Forward,home.Arrival.WorldRotation.Forward)>.99f;

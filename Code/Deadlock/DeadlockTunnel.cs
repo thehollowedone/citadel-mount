@@ -41,7 +41,7 @@ public sealed partial class DeadlockTunnel : Component
 						Restore();
 						continue;
 					}
-					Hint( "Small passage   ·   Use to stand where clear" );
+					Hint( "Stand up where clear" );
 				}
 				if ( inside && TryGuide( pc.WorldPosition, pc.WishVelocity, out var wish ) )
 					pc.WishVelocity = wish;
@@ -49,19 +49,23 @@ public sealed partial class DeadlockTunnel : Component
 			}
 			if ( visitor.IsValid() || !pc.GameObject.Tags.Has( "player" ) || pc.BodyHeight != 72 ||
 				(pc.WorldScale != Vector3.One && pc.WorldScale != Vector3.One * 1.35f) || !NearEntrance( pc, 140 ) ) continue;
-			Hint( "Small passage   ·   Use to shrink" );
-			if ( !Input.Pressed( "Use" ) ) continue;
+			if ( !Input.Pressed( "Use" ) )
+			{
+				Hint( "Shrink to enter passage" );
+				continue;
+			}
 			visitor = pc;
 			original = pc.WorldScale;
 			pc.WorldScale = Small;
 			pc.GameObject.Tags.Add( Tiny );
+			Hint( "Stand up where clear" );
 		}
 	}
 
 	private void Hint( string text )
 	{
 		if ( Scene.Camera.IsValid() && GetComponent<DeadlockStore>()?.CoversHud != true )
-			Scene.Camera.Hud.DrawText( text, 18, Color.White, new Vector2( Screen.Width * 0.5f, Screen.Height * 0.72f ), TextFlag.Center );
+			DeadlockHud.Prompt( this, text, Input.GetButtonOrigin( "Use" ) ?? "Use", .80f );
 	}
 
 	private bool NearEntrance( PlayerController pc, float distance )

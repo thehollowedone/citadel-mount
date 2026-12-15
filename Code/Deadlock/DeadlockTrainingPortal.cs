@@ -40,8 +40,10 @@ public sealed partial class DeadlockTrainingPortal : Component, Component.IPress
 		return map.IsValid() && ContainsPlayer( pawn ) ? map.Travel( this, pawn ) : Task.FromResult( false );
 	}
 
+	private string ActionLabel => ToTraining ? "Enter training" : "Return to Hideout";
 	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) =>
-		new IPressable.Tooltip( ToTraining ? "Enter training" : "Return to Hideout", "door_front", null );
+		DeadlockHud.Tooltip( this, e, new IPressable.Tooltip( ActionLabel, "door_front", null ) );
+	void IPressable.Look( IPressable.Event e ) => DeadlockHud.Look( this, e, ActionLabel );
 
 	bool IPressable.CanPress( IPressable.Event e ) => GetComponentInParent<DeadlockMap>().IsValid() && ContainsPlayer( Player( e.Source ) );
 

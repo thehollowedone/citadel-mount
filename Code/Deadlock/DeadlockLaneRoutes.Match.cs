@@ -229,6 +229,7 @@ public sealed partial class DeadlockLaneRoutes
 	}
 
 	private DeadlockMidboss pit;
+	private float nextPitLookup;
 	private void ResetTimers( bool match )
 	{
 		GetComponent<DeadlockZiplines>()?.ResetControl( match );
@@ -253,6 +254,12 @@ public sealed partial class DeadlockLaneRoutes
 				if ( RoundLive ) EndMatch();
 				else StartMatch();
 			}
+			// Only the host resets timers. Late joiners also need the replicated pit state.
+			if ( RoundLive && !Networking.IsHost && !pit.IsValid() && Time.Now >= nextPitLookup )
+			{
+				pit = GetComponentsInChildren<DeadlockMidboss>().FirstOrDefault();
+				nextPitLookup = Time.Now + 1;
+			}
 			string text = RoundLive ? $"{RoundSeconds / 60:00}:{RoundSeconds % 60:00}   Wave {Wave}\n{RoundStatus}" : RoundStatus;
 			if ( RoundLive && pit.IsValid() )
 			{
@@ -262,10 +269,22 @@ public sealed partial class DeadlockLaneRoutes
 			}
 			if ( RoundLive && GetComponent<DeadlockRift>() is { Active: true, Status: { Length: > 0 } status } )
 				text += "\n" + status;
-			if ( Networking.IsHost && (pressed || (!RoundLive && Input.Down( "Reload" )) || Winner != 0) )
-				text += RoundLive ? "   Hold Use + Reload to stop" : "   Hold Use + Reload to start a match";
 			if ( !string.IsNullOrEmpty( text ) )
-				Scene.Camera.Hud.DrawText( text, 18, Color.White, new Vector2( Screen.Width * .5f, Screen.Height * .1f ), TextFlag.Center );
+			{
+				float scale = Math.Min( Screen.Width / 680f, Math.Min( Screen.Height / 800f, 2f ) );
+				float height = 12 + 23 * (1 + text.Count( c => c == '\n' ));
+				float width = RoundLive ? 640 : 220;
+				var size = new Vector2( width, height ) * scale;
+				var center = new Vector2( Screen.Width * .5f, 12 * scale + size.y * .5f );
+				var hud = Scene.Camera.Hud;
+				hud.DrawRect( new Rect( center - size * .5f, size ), new Color( .09f, .075f, .07f, .9f ), new Vector4( 5 * scale ) );
+				hud.DrawText( new TextRendering.Scope( text, new Color( .953f, .941f, .906f ), 17 * scale, "Inter", 700 ), center, TextFlag.Center );
+			}
+			if ( Networking.IsHost && (pressed || (!RoundLive && Input.Down( "Reload" )) || Winner != 0) )
+			{
+				var keys = $"{Input.GetButtonOrigin( "Use" ) ?? "Use"} + {Input.GetButtonOrigin( "Reload" ) ?? "Reload"}";
+				DeadlockHud.Prompt( this, RoundLive ? "Hold to stop match" : "Hold to start match", keys, RoundLive ? .26f : .12f );
+			}
 		}
 		else
 		{

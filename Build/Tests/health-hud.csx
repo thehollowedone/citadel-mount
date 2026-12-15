@@ -28,6 +28,8 @@ try
     camera.WorldRotation=Rotation.LookAt(-facing);
 
     var hud=scene.GetAllComponents<Deadlock.DeadlockEncounters>().First(x=>x.Training);
+    if(hud.HintFont!=21 || hud.KeyRadius!=4 || Math.Abs(hud.ShopAccent.g-168f/255f)>.002f)
+        return new{Ready=true,Passed=false,hud.HintFont,hud.KeyRadius,accent=hud.ShopAccent.ToString()};
     var draw=hud.GetType().GetMethod("DrawNpcHealth",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
     int Draw()=>(int)draw.Invoke(hud,new object[]{camera,new Vector2(1280,720)});
     using var image=new Sandbox.Bitmap(1280,720);
@@ -43,6 +45,31 @@ try
         await Task.Delay(70);
     }
     System.IO.File.WriteAllBytes(System.IO.Path.Combine(__CAPTURE_DIR__,"health-hud.png"),image.ToPng());
+    var prompt=hud.GetType().Assembly.GetType("Deadlock.DeadlockHud").GetMethod("Prompt",
+        System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+    int w=(int)Screen.Width,h=(int)Screen.Height;
+    if(w<320||h<180||w>8192||h>4320)return new{Ready=false,w,h};
+    using(var sample=new Sandbox.Bitmap(w,h)){
+        for(int i=0;i<3;i++){
+            scene.GameTick(1f/60);
+            preRender.Invoke(scene,null);
+            prompt.Invoke(null,new object[]{hud,"Talk to shopkeeper","Mouse 4",.68f,true});
+            prompt.Invoke(null,new object[]{hud,"Browse items","B",.73f,true});
+            scene.Camera.RenderToBitmap(sample,true);
+        }
+        int Gold(float y){
+            int count=0;
+            for(int row=(int)(h*(y-.015f));row<h*(y+.015f);row+=2)
+                for(int x=w/4;x<w/2;x+=2){
+                    var c=sample.GetPixel(x,row);
+                    if(c.r>.86f&&c.g>.5f&&c.g<.8f&&c.b<.32f)count++;
+                }
+            return count;
+        }
+        int talk=Gold(.68f),browse=Gold(.73f);
+        System.IO.File.WriteAllBytes(System.IO.Path.Combine(__CAPTURE_DIR__,"interaction-hints.png"),sample.ToPng());
+        if(talk<8||browse<8)return new{Ready=true,Passed=false,w,h,talk,browse};
+    }
     var privateInstance=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;
     var store=hud.GetComponent<Deadlock.DeadlockStore>();
     var toggle=store.GetType().GetField("menuToggle",privateInstance);

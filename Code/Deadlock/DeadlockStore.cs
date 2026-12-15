@@ -33,7 +33,8 @@ public sealed partial class DeadlockStore : Component
 		[Property] public float Primary { get; set; }
 		[Property] public float Secondary { get; set; }
 		[Property] public Dictionary<string, float> Stats { get; set; }
-		public bool MountedOnly => Stats != null ? !Stats.ContainsKey( "BonusHealth" ) && !Stats.ContainsKey( "BonusSprintSpeed" )
+		public bool MountedOnly => Stats != null ? !Stats.ContainsKey( "BonusHealth" ) && !Stats.ContainsKey( "BonusSprintSpeed" ) &&
+			!Stats.ContainsKey( "BonusHealthRegen" )
 			: Key is "upgrade_improved_stamina" or "upgrade_clip_size";
 		public string Description( bool mounted ) => !ShowDescription ? "" : Key switch
 		{
@@ -432,7 +433,14 @@ public sealed partial class DeadlockStore : Component
 
 		internal void Tick()
 		{
-			if ( !hero.IsValid() ) return;
+			if ( !hero.IsValid() )
+			{
+				// Stock players expose health but don't track the hero's out-of-combat timer.
+				if ( regen > 0 && DeadlockFloatingHealth.ReadHealth( stock, out float current, out float maximum ) )
+					Game.TypeLibrary.GetType<Component>( "Player" ).GetProperty( "Health" ).SetValue( stock,
+						Math.Min( maximum, current + regen * Time.Delta ) );
+				return;
+			}
 			float rate = regen + (hero.IsOutOfCombat ? rest : 0);
 			if ( rate > 0 ) hero.Heal( rate * Time.Delta );
 		}

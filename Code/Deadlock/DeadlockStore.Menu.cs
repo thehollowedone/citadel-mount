@@ -86,8 +86,7 @@ public sealed partial class DeadlockStore
 		}
 		if ( !Browsing )
 		{
-			Scene.Camera.Hud.DrawText( dealer.IsValid() ? "[B] Browse dealer offer" : "[B] Browse items", 18,
-				Color.White, new Vector2( Screen.Width * .5f, Screen.Height * .73f ), TextFlag.Center );
+			DeadlockHud.Prompt( this, dealer.IsValid() ? "Browse dealer offer" : "Browse items", "B", .73f, shop: true );
 			return;
 		}
 

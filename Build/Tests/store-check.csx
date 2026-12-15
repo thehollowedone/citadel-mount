@@ -50,6 +50,25 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         bool allowance=ledger.Balance(player)==opening && store.IsHideout==practice;
         var failedListings=new List<string>();
         bool trading=!Sell(health) && !Sell("invalid") && store.ItemValue(player)==0;
+        var regen=store.ShopItems.Where(i=>i.Bonuses.ContainsKey("BonusHealthRegen") && !i.Active)
+            .OrderBy(i=>i.Price).FirstOrDefault();
+        float HealthNow()=>(float)type.GetProperty("Health").GetValue(stock);
+        bool healing=regen!=null && (practice || regen.Price<=opening);
+        float gain=0;
+        if(healing && Buy(regen.Key)){
+            float hp=HealthNow();
+            Tick(30);
+            gain=HealthNow()-hp;
+            healing=Math.Abs(gain-Math.Min(Max()-hp,regen.Bonuses["BonusHealthRegen"]))<.01f;
+            type.GetProperty("Health").SetValue(stock,Max()-.01f);
+            Tick(3);
+            healing &= HealthNow()==Max();
+            healing &= Sell(regen.Key) && ledger.Balance(player)==opening;
+            type.GetProperty("Health").SetValue(stock,80f);
+            Tick(5);
+            healing &= HealthNow()==80f;
+        }else healing=false;
+        ok &= healing;
         if(practice)
         {
             // Every listing works at zero souls. A sale cannot mint currency.
@@ -280,7 +299,7 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
             pendingCancelled &= CheckInput(true) && phase.GetValue(hero).ToString()=="None";
         }
         var inputRestored=CheckInput(false);
-        rows.Add(new{name,opening,allowance,trading,failedListings,teams,catalog,labels,icons,menu,inputPass,inputBlocked,inputRestored,counts,links,art,safe,wells,filled,empty,highlight=highlight.ToString(),poor,grant,before,entered,rejected,raised,purchased,isolated,restored,clean,noHeal,mounted,cleared});
+        rows.Add(new{name,regen=regen?.Key,rate=regen?.Bonuses["BonusHealthRegen"],gain,healing,opening,allowance,trading,failedListings,teams,catalog,labels,icons,menu,inputPass,inputBlocked,inputRestored,counts,links,art,safe,wells,filled,empty,highlight=highlight.ToString(),poor,grant,before,entered,rejected,raised,purchased,isolated,restored,clean,noHeal,mounted,cleared});
         ok &= tradeAudio && trading && allowance && inputPass && inputBlocked && pendingCancelled && inputRestored;
         ok &= labels && icons && menu && poor && grant && before==2400 && entered && rejected && purchased && isolated && restored && clean &&
             noHeal && mounted && cleared && catalog.All(i=>i.Price==800 && i.Category==(i.Key==ammo?"Weapon":"Vitality") &&

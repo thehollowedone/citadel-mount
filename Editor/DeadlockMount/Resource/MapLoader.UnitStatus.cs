@@ -7,12 +7,11 @@ namespace Sandbox.Mounting.Deadlock;
 
 internal sealed partial class MapLoader
 {
-	private void BindUnitStatus( DeadlockEncounters hud )
+	private string ReadPanelStyle( string file )
 	{
-		const string file = "panorama/styles/unit_status_v2.vcss_c";
-		if ( !Host.FileExists( file ) ) return;
+		if ( !Host.FileExists( file ) ) return "";
 		var resource = new ResourceFile( Host.ReadFile( file ) );
-		if ( resource.FindBlock( "DATA" ) is not { Size: > 6 and <= 1048576 } block ) return;
+		if ( resource.FindBlock( "DATA" ) is not { Size: > 6 and <= 1048576 } block ) return "";
 		var data = resource.GetBlockData( block );
 		// Each null-terminated dependency name has eight bytes of metadata.
 		int count = data[4] | data[5] << 8;
@@ -21,9 +20,15 @@ internal sealed partial class MapLoader
 		{
 			while ( start < data.Length && data[start] != 0 ) start++;
 			start += 9;
-			if ( start >= data.Length ) return;
+			if ( start >= data.Length ) return "";
 		}
-		var css = Encoding.UTF8.GetString( data[start..] );
+		return Encoding.UTF8.GetString( data[start..] );
+	}
+
+	private void BindUnitStatus( DeadlockEncounters hud )
+	{
+		BindPrompts( hud );
+		var css = ReadPanelStyle( "panorama/styles/unit_status_v2.vcss_c" );
 		const string threshold = "@define health_total_lg_threshold:";
 		int marker = css.IndexOf( threshold, StringComparison.Ordinal );
 		if ( marker >= 0 )

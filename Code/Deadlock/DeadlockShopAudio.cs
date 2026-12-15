@@ -72,9 +72,7 @@ public sealed partial class DeadlockShopAudio : Component
 			Speak( Departures, ref lastDeparture );
 		}
 		if ( !CanGreet || GetComponentInParent<DeadlockStore>() is { CoversHud: true } ) return;
-		if ( Scene.Camera.IsValid() )
-			Scene.Camera.Hud.DrawText( $"[{Input.GetButtonOrigin( "Use" ) ?? "Use"}] Talk to shopkeeper", 18, Color.White,
-				new Vector2( Screen.Width * .5f, Screen.Height * .68f ), TextFlag.Center );
+		DeadlockHud.Prompt( this, "Talk to shopkeeper", Input.GetButtonOrigin( "Use" ) ?? "Use", .68f, shop: true );
 		if ( Input.Pressed( "Use" ) ) TryGreet();
 	}
 

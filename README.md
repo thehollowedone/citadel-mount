@@ -87,7 +87,7 @@ With the build installed and s&box closed, run the smoke tests from the reposito
 python Build/Tests/run.py --smoke
 ```
 
-Run `python Build/Tests/run.py --integration` for the full suite. It also checks Hideout practice targets, the cat, the juggling ball, glass, shop audio, soundscapes, Midtown objectives and snow. The editor closes between groups to release map resources.
+Run `python Build/Tests/run.py --integration` for the full suite. It also checks Hideout practice targets, the cat, the juggling ball, glass, shop audio, soundscapes, Midtown objectives, snow, tunnels and vents. The editor closes between groups to release map resources.
 
 The tests start a temporary Sandbox session through `sbox-cli`. Logs, results and screenshots stay in `Build/Tests` and Git ignores them.
 
