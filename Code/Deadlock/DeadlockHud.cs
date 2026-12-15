@@ -5,6 +5,9 @@ namespace Deadlock;
 public sealed partial class DeadlockEncounters
 {
 	[Property] public float HintFont { get; set; } = 20;
+	[Property] public float KeyFont { get; set; } = 16;
+	[Property] public Color HintBackground { get; set; } = new( 0, 0, 0, .8f );
+	[Property] public Color KeyBackground { get; set; } = new( .2f, .2f, .2f );
 	[Property] public float KeyRadius { get; set; } = 3;
 	[Property] public Color ShopAccent { get; set; } = new( 1, .75f, .31f );
 }
@@ -35,22 +38,22 @@ internal static class DeadlockHud
 		var theme = owner.GetComponent<DeadlockEncounters>() ?? owner.GetComponentInParent<DeadlockEncounters>();
 		var paper = new Color( .953f, .941f, .906f );
 		var ink = new Color( .09f, .075f, .07f );
-		var accent = shop ? theme?.ShopAccent ?? paper : paper;
+		var accent = shop ? theme?.ShopAccent ?? new Color( 1, .659f, .149f ) : theme?.KeyBackground ?? new Color( .2f, .2f, .2f );
 		bool keyed = !string.IsNullOrWhiteSpace( key );
 		float scale = Math.Min( Screen.Width / 640f, Math.Min( Screen.Height / 900f, 2f ) );
 		var label = new TextRendering.Scope( action, paper, (theme?.HintFont ?? 21) * scale, "Inter", 700 );
-		var button = new TextRendering.Scope( key ?? "", ink, 16 * scale, "Inter", 900 );
+		var button = new TextRendering.Scope( key?.ToUpperInvariant() ?? "", shop ? ink : paper, (theme?.KeyFont ?? 16) * scale, "Inter", 800 );
 		float cap = keyed ? Math.Max( 28 * scale, button.Measure().x + 14 * scale ) : 0;
 		float width = label.Measure().x + cap + (keyed ? 34 : 28) * scale;
 		var origin = new Vector2( (Screen.Width - width) * .5f, Screen.Height * y );
 		var canvas = camera.Hud;
 		canvas.DrawRect( new Rect( origin + new Vector2( 0, -20 * scale ), new Vector2( width, 40 * scale ) ),
-			new Color( .06f, .046f, .04f, .91f ), new Vector4( 7 * scale ) );
+			theme?.HintBackground ?? new Color( 0, 0, 0, .8f ), new Vector4( 20 * scale ) );
 		if ( keyed )
 		{
-			canvas.DrawRect( new Rect( origin + new Vector2( 7, -14 ) * scale, new Vector2( cap, 28 * scale ) ),
+			canvas.DrawRect( new Rect( origin + new Vector2( 11, -14 ) * scale, new Vector2( cap, 28 * scale ) ),
 				accent, new Vector4( (theme?.KeyRadius ?? 4) * scale ) );
-			canvas.DrawText( button, origin + new Vector2( 7 * scale + cap * .5f, 0 ), TextFlag.Center );
+			canvas.DrawText( button, origin + new Vector2( 11 * scale + cap * .5f, 0 ), TextFlag.Center );
 		}
 		canvas.DrawText( label, origin + new Vector2( keyed ? cap + 18 * scale : 14 * scale, 0 ), TextFlag.LeftCenter );
 	}

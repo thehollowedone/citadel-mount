@@ -16,7 +16,7 @@ public sealed partial class DeadlockHideoutButton : Component, Component.IPressa
 
 	internal bool CanTrain => Active && ToggleFastCooldowns && Practice.IsValid() && Practice.Active && Practice.Training;
 
-	private bool FacingControl( DeadlockHero hero )
+	internal bool FacingControl( DeadlockHero hero )
 	{
 		if ( !CanTrain || Scene.IsEditor || !hero.IsValid() || !hero.Active || hero.Scene != Scene || hero.IsProxy ||
 			hero.WorldPosition.Distance( WorldPosition ) > Distance ) return false;
@@ -106,11 +106,13 @@ public sealed partial class DeadlockHideoutButton : Component, Component.IPressa
 		return true;
 	}
 
+	internal bool CanOpen( GameObject actor ) => Active && Networking.IsHost && !Scene.IsEditor && Time.Now >= next &&
+		actor.IsValid() && actor.Scene == Scene && actor.Active && actor.WorldPosition.Distance( WorldPosition ) <= Distance &&
+		Present.IsValid() && Present.Active && Present.DamageTaken < Present.Capacity;
+
 	internal bool TryOpen( GameObject actor )
 	{
-		if ( !Active || !Networking.IsHost || Scene.IsEditor || Time.Now < next || !actor.IsValid() ||
-			actor.Scene != Scene || !actor.Active || !(actor.WorldPosition.Distance( WorldPosition ) <= Distance) ||
-			!Present.IsValid() || !Present.Active || Present.DamageTaken >= Present.Capacity ) return false;
+		if ( !CanOpen( actor ) ) return false;
 		next = Time.Now + 1;
 		((IDamageable)Present).OnDamage( new DamageInfo { Attacker = actor, Damage = Present.Capacity } );
 		return Present.DamageTaken >= Present.Capacity;

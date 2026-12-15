@@ -405,7 +405,11 @@ public sealed partial class DeadlockHero : Component
 		}
 		Simulate( controls, Time.Delta );
 		UpdateCamera();
-		if ( !shopping ) DrawHud();
+		if ( !shopping )
+		{
+			DrawHud();
+			DrawPracticeHint();
+		}
 	}
 
 	/// <summary>
@@ -1639,37 +1643,79 @@ public sealed partial class DeadlockHero : Component
 		TryPracticeButton();
 	}
 
-	private void TryPracticeButton( bool use = false )
+	private DeadlockHideoutButton practiceFocus;
+	private float nextPracticeScan;
+
+	private DeadlockHideoutButton PracticeTarget( bool use )
 	{
-		if ( toggleDelay > 0f || Scene.IsEditor || IsProxy ) return;
-		if ( use && Networking.IsHost )
+		DeadlockHideoutButton control = null;
+		bool nearbyGift = false;
+		foreach ( var button in Scene.GetAllComponents<DeadlockHideoutButton>() )
+		{
+			if ( button.CanTrain && button.FacingControl( this ) ) control ??= button;
+			if ( use && !nearbyGift && button.Present.IsValid() && button.CanOpen( GameObject ) ) nearbyGift = true;
+		}
+		if ( nearbyGift )
 		{
 			var hit = Aim( 256 );
 			if ( hit.Hit && !hit.StartedSolid && hit.GameObject.IsValid() &&
-				hit.GameObject.GetComponentInParent<DeadlockHideoutButton>() is { Present.IsValid: true } gift )
+				hit.GameObject.GetComponentInParent<DeadlockHideoutButton>() is { } gift && gift.CanOpen( GameObject ) )
+				return gift;
+		}
+		return control;
+	}
+
+	private string PracticeLabel( DeadlockHideoutButton target )
+	{
+		if ( !target.IsValid() || !target.Active ) return null;
+		if ( target.Present.IsValid() ) return target.CanOpen( GameObject ) ? "Open present" : null;
+		if ( !target.CanTrain ) return null;
+		if ( input.DuckHeld && target.Practice.SupportsLaneTest )
+			return target.Practice.LaneTestRunning ? "Stop lane drill" : "Start lane drill";
+		return FastCooldowns ? "Restore normal cooldowns" : "Enable fast cooldowns";
+	}
+
+	private void DrawPracticeHint()
+	{
+		if ( Scene.IsEditor || Application.IsDedicatedServer || KnockedOut || toggleDelay > 0 ||
+			!Scene.Camera.IsValid() || Data is null ) return;
+		// Limit idle queries. A press always resolves the current target again.
+		if ( Time.Now >= nextPracticeScan )
+		{
+			nextPracticeScan = Time.Now + .1f;
+			practiceFocus = PracticeTarget( true );
+		}
+		if ( PracticeLabel( practiceFocus ) is { } label )
+			DeadlockHud.Prompt( practiceFocus, label, Input.GetButtonOrigin( "Use" ) ?? "Use", .64f );
+	}
+
+	private void TryPracticeButton( bool use = false )
+	{
+		if ( toggleDelay > 0f || Scene.IsEditor || IsProxy ) return;
+		if ( !use )
+		{
+			foreach ( var pickup in Scene.GetAllComponents<DeadlockTeamPickup>() )
 			{
-				if ( gift.TryOpen( GameObject ) ) toggleDelay = .5f;
+				if ( !pickup.TryPunch( this, meleeDirection ) ) continue;
+				toggleDelay = .5f;
 				return;
 			}
 		}
-		foreach ( var pickup in Scene.GetAllComponents<DeadlockTeamPickup>() )
+		var button = PracticeTarget( use );
+		if ( !button.IsValid() ) return;
+		if ( button.Present.IsValid() )
 		{
-			if ( !pickup.TryPunch( this, meleeDirection ) ) continue;
-			toggleDelay = .5f;
+			if ( button.TryOpen( GameObject ) ) toggleDelay = .5f;
 			return;
 		}
-		foreach ( var button in Scene.GetAllComponents<DeadlockHideoutButton>() )
+		if ( use && input.DuckHeld && button.Practice.SupportsLaneTest )
 		{
-			if ( use && input.DuckHeld && button.CanTrain && button.Practice.SupportsLaneTest )
-			{
-				if ( button.TryDrill( this ) ) toggleDelay = .5f;
-				continue;
-			}
-			if ( !button.TryToggle( this, !FastCooldowns ) ) continue;
-			practiceButton = FastCooldowns ? null : button;
-			toggleDelay = .5f;
+			if ( button.TryDrill( this ) ) toggleDelay = .5f;
 			return;
 		}
+		if ( !button.TryToggle( this, !FastCooldowns ) ) return;
+		practiceButton = FastCooldowns ? null : button;
+		toggleDelay = .5f;
 	}
 
 	/// <summary>

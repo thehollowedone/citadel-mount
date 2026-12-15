@@ -31,7 +31,7 @@ integration_groups = (
     ["pcm-check", "glass-check", "shop-check", "sound-start", "sound-parity"],
     ["region-check", "escort-check", "objective-check"],
     ["snow-check", "winter-check"],
-    ["tunnel-check", "vent-check"],
+    ["tunnel-check", "vent-check", "cooldown-check"],
     smoke,
 )
 cases += ("pcm-check",)

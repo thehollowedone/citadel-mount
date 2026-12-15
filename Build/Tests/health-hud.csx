@@ -28,7 +28,8 @@ try
     camera.WorldRotation=Rotation.LookAt(-facing);
 
     var hud=scene.GetAllComponents<Deadlock.DeadlockEncounters>().First(x=>x.Training);
-    if(hud.HintFont!=21 || hud.KeyRadius!=4 || Math.Abs(hud.ShopAccent.g-168f/255f)>.002f)
+    if(hud.HintFont!=21 || hud.KeyFont!=16 || hud.KeyRadius!=4 || Math.Abs(hud.ShopAccent.g-168f/255f)>.002f ||
+        Math.Abs(hud.HintBackground.a-.8f)>.002f || Math.Abs(hud.KeyBackground.r-.2f)>.002f)
         return new{Ready=true,Passed=false,hud.HintFont,hud.KeyRadius,accent=hud.ShopAccent.ToString()};
     var draw=hud.GetType().GetMethod("DrawNpcHealth",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
     int Draw()=>(int)draw.Invoke(hud,new object[]{camera,new Vector2(1280,720)});

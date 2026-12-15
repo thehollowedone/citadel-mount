@@ -94,6 +94,21 @@ try
     if(respawn)Hit(Token(),a,true);
     Tick(4);
     bool restored=!station.Switched(a.GameObject) && enemy.GetDisposition(a.GameObject)==original;
+    var visitor=new GameObject(false,"Practice hero");
+    visitor.WorldPosition=station.WorldPosition+Vector3.Left*90+Vector3.Down*48;
+    var hero=visitor.Components.Create<Deadlock.DeadlockHero>();
+    hero.StartAtSpawnPoint=false;
+    visitor.Enabled=true;
+    Tick(40);
+    var held=Token();
+    var privateInstance=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+    var punch=hero.GetType().GetMethod("TryPracticeButton",privateInstance);
+    hero.GetType().GetField("meleeDirection",privateInstance).SetValue(hero,(station.WorldPosition-visitor.WorldPosition).WithZ(0).Normal);
+    punch.Invoke(hero,new object[]{true});
+    bool useIgnored=held.IsValid() && Token()==held && !station.Switched(visitor);
+    punch.Invoke(hero,new object[]{false});
+    bool meleeAccepted=station.Switched(visitor);
+    visitor.Destroy();
     b.GameObject.Destroy();
     Tick(40);
     bool gone=Token()==null;
@@ -130,7 +145,7 @@ try
     bool returned=scene.GetAllComponents<Deadlock.DeadlockTrainee>().Any(t=>t!=enemy&&t.Active&&t.Faction==Sandbox.Npcs.Factions.Enemy&&t.Health==t.MaxHealth&&Facing(t));
     returned &= !oldRoot.IsValid();
     var poses=scene.GetAllComponents<Deadlock.DeadlockTrainee>().Select(t=>new{t.DisplayName,t.Health,t.MaxHealth,t.Active,root=t.WorldRotation.Yaw(),body=t.Renderer.WorldRotation.Yaw()}).ToArray();
-    return new {Ready=true,Passed=friendly&&hostile&&hurt&&died&&returned&&posed&&wired&&solo&&delayed&&denied&&changed&&respawn&&restored&&gone&&low&&once&&stopped,trainees,poses,posed,friendly,hostile,hurt,died,returned,
+    return new {Ready=true,Passed=useIgnored&&meleeAccepted&&friendly&&hostile&&hurt&&died&&returned&&posed&&wired&&solo&&delayed&&denied&&changed&&respawn&&restored&&gone&&low&&once&&stopped,useIgnored,meleeAccepted,trainees,poses,posed,friendly,hostile,hurt,died,returned,
         wired,solo,delayed,denied,changed,details,respawn,restored,gone,low,once,stopped,dist=a.EyePosition.Distance(station.WorldPosition)};
 }
 finally{scene.Destroy();}
