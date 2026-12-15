@@ -18,18 +18,28 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc
 
 	private DeadlockLaneRoutes routes;
 	private int lane = -1;
-	internal DeadlockCapturePoint EscortSource { get; set; }
+	internal DeadlockCapturePoint EscortSource { get; private set; }
 	public int LaneIndex => lane;
 	public int LaneTeam { get; private set; }
+	// Capture ownership can change while the previous escort is retiring.
+	// Snapshot the deployment team before spawning, independently of AI relationships.
+	[Sync( SyncFlags.FromHost )] public int MapTeam { get; private set; }
+	internal int EffectiveTeam => MapTeam is 2 or 3 ? MapTeam :
+		Faction == Factions.Ally ? 2 : Faction == Factions.Enemy ? 3 : 0;
+	internal void AssignEscort( DeadlockCapturePoint source )
+	{
+		EscortSource = source;
+		MapTeam = source.Team;
+	}
 	internal float RiftDamage { get; set; } = 1;
 	internal void AssignLane( DeadlockLaneRoutes network, int index, int team )
 	{
-		LaneTeam = team;
+		MapTeam = LaneTeam = team;
 		routes = network;
 		lane = index;
 	}
 	internal bool FinalStretch => lane >= 0 && routes.IsValid() &&
-		WorldPosition.Distance( routes.WorldTransform.PointToWorld( Faction == Factions.Enemy ?
+		WorldPosition.Distance( routes.WorldTransform.PointToWorld( EffectiveTeam == 3 ?
 			routes.Tracks[lane].Points[0] : routes.Tracks[lane].Points[^1] ) ) < 1200;
 	public int BlockedPlans { get; internal set; }
 	public int BlockedSteps { get; internal set; }
@@ -118,7 +128,7 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc
 			lane = -1;
 		}
 		if ( !routes.IsValid() ) return selected;
-		var reverse = Faction == Factions.Enemy;
+		var reverse = EffectiveTeam == 3;
 		bool escort = EscortSource.IsValid();
 		if ( escort && EscortSource.Holding ) return GetSchedule<IdleSchedule>();
 		if ( !escort && LaneTeam != 0 && routes.RoundLive && routes.RoundGoal( this ) is { } objective )

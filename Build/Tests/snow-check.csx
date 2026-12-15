@@ -111,6 +111,23 @@ try
     canopy.GameObject.Tags.Add("dlterrain");
     canopy.Scale=new Vector3(320,384,16);
     canopy.Center=new Vector3(354,126,200);
+    // A 27 degree slope rises 16.3 units per distant cell. An equally high
+    // step between horizontal slabs must still leave a gap in the snow mesh.
+    var ramp=new GameObject(true,"Snow ramp").Components.Create<BoxCollider>();
+    ramp.Static=true;
+    ramp.GameObject.Tags.Add("dlterrain");
+    ramp.WorldPosition=new Vector3(1584,144,0);
+    ramp.WorldRotation=Rotation.FromPitch(27);
+    ramp.Scale=new Vector3(400,340,16);
+    ramp.Center=Vector3.Down*8;
+    foreach(int sign in new[]{-1,1})
+    {
+        var ledge=new GameObject(true,"Snow ledge").Components.Create<BoxCollider>();
+        ledge.Static=true;
+        ledge.GameObject.Tags.Add("dlterrain");
+        ledge.Scale=new Vector3(160,340,16);
+        ledge.Center=new Vector3(1584+sign*80,720,sign*8-8);
+    }
     var camera=new GameObject(true,"Powder probe").Components.Create<CameraComponent>();
     camera.ClearFlags=ClearFlags.Color|ClearFlags.Depth;
     camera.BackgroundColor=Color.Black;
@@ -159,6 +176,24 @@ try
     ball.DestroyImmediate();
     var rolled=Light(spot);
     var fieldTiles=(System.Collections.IDictionary)field.GetType().GetField("tiles",flags).GetValue(field);
+    int TrackCount()
+    {
+        int total=0;
+        foreach(object tile in fieldTiles.Values)
+        {
+            var type=tile.GetType();
+            var indices=(ushort[])type.GetField("Tracked",flags).GetValue(tile);
+            var cleared=(float[])type.GetField("Cleared",flags).GetValue(tile);
+            int count=(int)type.GetField("TrackCount",flags).GetValue(tile);
+            if(indices==null && cleared==null && count==0)continue;
+            if(indices==null || cleared==null || count<0 || count>indices.Length ||
+                indices.Take(count).Distinct().Count()!=count || cleared.Count(t=>t>0)!=count ||
+                indices.Take(count).Any(i=>cleared[i]<=0))return -1;
+            total+=count;
+        }
+        return total;
+    }
+    int initialTracks=TrackCount();
     var tileCount=fieldTiles.Count;
     var history=(System.Collections.IDictionary)field.GetType().GetField("history",flags).GetValue(field);
     var impact=Deadlock.DeadlockParticleSystem.Load("particles/abilities/dynamo/dynamo_gravity_wave.vpcf");
@@ -183,6 +218,7 @@ try
     var markLight=Light(firstMark);
     var markLight2=Light(secondMark);
     var stillClear=Light(probe);
+    int stampedTracks=TrackCount();
     bool carved=markLight>0 && markLight<original*.85f && markLight2>0 && markLight2<original2*.85f &&
         stillClear<covered*.3f;
     var distant=new Vector3(3000,3000,0);
@@ -190,6 +226,7 @@ try
     var revisited=Light(probe);
     Light(distant);
     var revisitedBall=Light(spot);
+    int recalledTracks=TrackCount();
     Light(distant);
     Advance(610);
     var distantCount=fieldTiles.Count;
@@ -201,6 +238,14 @@ try
     var partialCover=Light(spot);
     Advance(330);
     var refilled=Light(spot);
+    int remainingTracks=TrackCount();
+    int IndexCount(int x,int y)
+    {
+        var tile=fieldTiles[(x,y)];
+        return tile==null ? -1 : (int)tile.GetType().GetField("Count",flags).GetValue(tile);
+    }
+    int farRamp=IndexCount(5,0), farLedge=IndexCount(5,2);
+    bool sparse=initialTracks>0 && stampedTracks>initialTracks && recalledTracks>0 && remainingTracks==0;
     bool persisted=history.Count>0 && history.Count<=128 && revisited<covered*.3f && revisitedBall<fresh*.3f &&
         partialCover>fresh*.2f && partialCover<fresh*.85f && Math.Abs(refilled-fresh)<.02f;
     camera.WorldPosition=probe+Vector3.Up*80;
@@ -210,6 +255,16 @@ try
     var dataField=field.GetType().GetField("fallData",flags);
     int falling=(int)countField.GetValue(field);
     var vertices=(Deadlock.Particles.Renderers.DeadlockParticleVertex[])dataField.GetValue(field);
+    var floorMethod=field.GetType().GetMethod("TryFallFloor",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+    float? HeightAt(float x,float y)
+    {
+        object[] args={fieldTiles[(0,0)],x/4f,y/4f,0f};
+        return (bool)floorMethod.Invoke(null,args) ? (float)args[3] : null;
+    }
+    // The canopy begins at x=194. The traces at 192 and 208 straddle its edge.
+    bool drift=HeightAt(190,126) is >0 and <1 && HeightAt(194,126)==null &&
+        HeightAt(206,126)==null && HeightAt(210,126) is >208 and <209 &&
+        HeightAt(-1,126)==null && HeightAt(288,126)==null;
     int leaks=0,roofSamples=0,lit=0,moved=0;
     var previous=new bool[128*128];
     for(int n=0;n<12;n++){
@@ -228,15 +283,20 @@ try
             previous[y*128+x]=bright;
         }
     }
+    camera.WorldPosition=ramp.WorldPosition+Vector3.Up*160;
+    Advance(55);
+    int nearRamp=IndexCount(5,0);
+    bool slopes=farRamp==9*9*6 && nearRamp==72*72*6 && farLedge==8*9*6;
     field.Enabled=false;
-    bool snowfall=falling>0&&lit>0&&moved>0&&leaks==0&&roofSamples>0&&dataField.GetValue(field)==null;
+    bool snowfall=drift&&falling>0&&lit>0&&moved>0&&leaks==0&&roofSamples>0&&dataField.GetValue(field)==null;
     camera.WorldRotation=Rotation.FromPitch(90);
     var gone=Light(probe);
     bool powder=covered>.05f&&indoor<.02f&&grounded&&swept<covered*.3f&&fresh>.05f&&rolled<fresh*.3f&&tileCount>0&&distantCount>49&&distantCount<=441&&fieldTiles.Count==0&&gone<.02f;
-    persisted &= history.Count==0 && seamless;
+    persisted &= history.Count==0 && seamless && sparse && slopes;
     return new {Ready=true,Passed=snowfall&&carved&&persisted&&powder&&wired&&landed&&idle==0&&flakes>0&&mist>0&&sound&&follows&&left&&returned&&native&&clean,
-        snowfall,falling,lit,moved,leaks,roofSamples,carved,original,original2,markLight,markLight2,stillClear,
-        persisted,revisited,revisitedBall,partialCover,refilled,
+        snowfall,drift,falling,lit,moved,leaks,roofSamples,carved,original,original2,markLight,markLight2,stillClear,
+        persisted,revisited,revisitedBall,partialCover,refilled,sparse,initialTracks,stampedTracks,recalledTracks,remainingTracks,
+        slopes,farRamp,nearRamp,farLedge,
         powder,covered,indoor,grounded,swept,fresh,rolled,tileCount,distantCount,gone,contact,ballAt,
         wired,tracks,landed,actual=actual.ToString(),bounds=bounds.ToString(),idle,flakes,mist,sound,follows,left,returned,native,clean,
         handlers,matching,subscribed,before,calls,detached,pc.IsOnGround};

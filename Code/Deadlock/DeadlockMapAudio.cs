@@ -303,8 +303,11 @@ public sealed partial class DeadlockMapAudio : Component
 		var mainVolume = mix is null ? volume : volume * DeadlockMapAudioSource.CurveGain( mix.MainCurveDb, input, mix.MainOffsetDb );
 		List<SoundFile>[] layers = null;
 		float start = 0;
-		if ( !_playing.TryGetValue( source, out var handle ) )
+		// A stolen soundscape voice can leave a stationary listener in silence.
+		// Only retry ambient beds. Point events may intentionally play once.
+		if ( !_playing.TryGetValue( source, out var handle ) || (source.AmbientZone && !handle.IsPlaying) )
 		{
+			_playing.Remove( source );
 			static List<SoundFile> Load( string[] paths ) => paths.Select( SoundFile.Load ).Where( x => x is { IsValid: true } ).ToList();
 			var tracks = Load( source.Tracks );
 			if ( tracks.Count == 0 )

@@ -11,6 +11,7 @@ public sealed partial class DeadlockEncounters : Component
 	public sealed class Spot
 	{
 		[Property] public GameObject Anchor { get; set; }
+		[Property] public Rotation? PracticeFacing { get; set; }
 		[Property] public GameObject Center { get; set; }
 		[Property] public DeadlockCapturePoint Capture { get; set; }
 		public bool Suspended => Capture.IsValid() && Capture.HoldsCamp;
@@ -62,7 +63,32 @@ public sealed partial class DeadlockEncounters : Component
 		RemovingMap = null;
 	}
 
-	internal void ResetPendingRewards() => unpaid.Clear();
+	internal void RefreshCampRewards( DeadlockLaneRoutes routes, bool reset )
+	{
+		if ( !Networking.IsHost ) return;
+		if ( reset )
+		{
+			unpaid.Clear();
+			retryDrop = 0;
+		}
+		int minute = BountyMinute( routes );
+		foreach ( var (spot, actor) in active )
+		{
+			if ( spot.Profile == null || !actor.IsValid() || actor.GetComponent<MountedPlantNpc>( true ) is not { } defender ) continue;
+			int value = CampValue( spot.Profile, minute );
+			if ( defender.CampBounty != value ) defender.CampBounty = value;
+		}
+	}
+
+	static int BountyMinute( DeadlockLaneRoutes routes ) => routes is { Winner: > 0 } ? -1 :
+		routes is { RoundLive: true } ? routes.RoundSeconds / 60 : 0;
+
+	static int CampValue( DeadlockNeutralProfile profile, int minute )
+	{
+		if ( minute < 0 || profile is not { Reward: > 0 and <= 10000 } ) return 0;
+		float growth = profile.RewardGrowth is > 0 and <= 100 ? profile.RewardGrowth : 0;
+		return (int)Math.Clamp( MathF.Round( profile.Reward * (1 + minute * growth * .01f) ), 1f, 10000f );
+	}
 
 	internal void RewardCamp( MountedPlantNpc npc, GameObject attacker )
 	{
@@ -72,17 +98,19 @@ public sealed partial class DeadlockEncounters : Component
 		if ( routes is { Winner: > 0 } ) return;
 		foreach ( var (spot, actor) in active )
 		{
-			if ( actor != npc.GameObject || !spot.Anchor.IsValid() || spot.Profile is not { Reward: > 0 and <= 10000 } profile ) continue;
-			int minutes = routes is { RoundLive: true } ? routes.RoundSeconds / 60 : 0;
-			float growth = profile.RewardGrowth is > 0 and <= 100 ? profile.RewardGrowth : 0;
-			int amount = Math.Clamp( (int)MathF.Round( profile.Reward * (1 + minutes * growth * .01f) ), 1, 10000 );
+			if ( actor != npc.GameObject || !spot.Anchor.IsValid() ) continue;
+			int amount = CampValue( spot.Profile, BountyMinute( routes ) );
+			if ( amount == 0 ) return;
 			// Aggregate overflow by fixed spawn point, even when a defender dies away from home.
 			DropReward( npc.WorldPosition, spot.Anchor.WorldPosition, amount );
 			return;
 		}
 	}
 
-	internal void RewardBreakable( Vector3 position ) => DropReward( position, position, 1 );
+	internal void RewardBreakable( Vector3 position )
+	{
+		if ( GetComponent<DeadlockLaneRoutes>() is not { Winner: > 0 } ) DropReward( position, position, 1 );
+	}
 
 	private void DropReward( Vector3 position, Vector3 retryAt, int amount )
 	{
@@ -160,6 +188,14 @@ public sealed partial class DeadlockEncounters : Component
 		{
 			if ( !actor.IsValid() )
 				spot.State.Died( Time.Now, Training ? 5 : spot.Respawn );
+			else if ( Training && spot.Camp == "practice" &&
+				actor.GetComponent<DeadlockTrainee>( true ) is not { Health: > 0 } )
+			{
+				// Sandbox may remove the NPC component while retaining its collision root.
+				// A dead practice target must neither absorb traces nor occupy its spawn slot.
+				actor.Destroy();
+				spot.State.Died( Time.Now, 5 );
+			}
 			else if ( spot.Suspended || !spot.Anchor.IsValid() || !spot.Anchor.Active || NearestSquared( spot ) > 2200f * 2200f )
 			{
 				if ( !Training && actor.GetComponent<MountedPlantNpc>( true ) is { } creature )
@@ -216,6 +252,7 @@ public sealed partial class DeadlockEncounters : Component
 		var transform = spot.Anchor.WorldTransform;
 		if ( Training && spot.Camp == "practice" )
 		{
+			if ( spot.PracticeFacing is { } facing ) transform.Rotation = facing;
 			// Bot anchors can sit above the floor. Ignore props and players on respawn.
 			var floor = Scene.Trace.Ray( transform.Position + Vector3.Up * 2, transform.Position - Vector3.Up * 64 )
 				.WithTag( "dlterrain" ).WithoutTags( "trigger" ).Run();
@@ -226,7 +263,11 @@ public sealed partial class DeadlockEncounters : Component
 		var actor = GameObject.Clone( prefab, new CloneConfig { Transform = transform, StartEnabled = false } );
 		if ( actor.IsValid() && actor.GetComponent<MountedPlantNpc>( true ) is { } creature )
 		{
-			if ( spot.Profile != null ) creature.Configure( spot.Profile, spot.Center, this );
+			if ( spot.Profile != null )
+			{
+				creature.Configure( spot.Profile, spot.Center, this );
+				creature.CampBounty = CampValue( spot.Profile, BountyMinute( GetComponent<DeadlockLaneRoutes>() ) );
+			}
 			creature.Health = spot.State.HealthForSpawn( creature.Health );
 		}
 		if ( actor.IsValid() && Training && spot.Camp == "practice" &&
@@ -249,6 +290,14 @@ public sealed partial class DeadlockEncounters : Component
 				trainee.Renderer.Tint = Color.White;
 				trainee.DisplayName = actor.Name = spot.HeroTitle;
 				trainee.Health = trainee.MaxHealth = spot.HeroHealth;
+				// Report the NPC root for skeletal traces, even though the animated
+				// renderer lives on its child. Physics queries still use the capsule.
+				if ( trainee.Renderer.Model.HitboxSet?.All is { Count: > 0 } )
+				{
+					var boxes = actor.GetComponent<ModelHitboxes>( true ) ?? actor.Components.Create<ModelHitboxes>();
+					boxes.Renderer = trainee.Renderer;
+					boxes.Target = actor;
+				}
 				// Use the mounted hero's standing capsule instead of the trooper's mesh bounds.
 				if ( actor.GetComponent<CapsuleCollider>( true ) is { } hull )
 				{
@@ -358,6 +407,12 @@ public sealed partial class DeadlockEncounters : Component
 [Hide]
 public sealed class DeadlockTrainee : BaseCombatNpc
 {
+	protected override void SetupRelationships()
+	{
+		base.SetupRelationships();
+		SetRelationship( Factions.Player, Faction == Factions.Ally ? Disposition.Friendly : Disposition.Hostile );
+	}
+
 	protected override BaseSchedule SelectSchedule() => GetSchedule<IdleSchedule>();
 
 	protected override void OnDamaged( IDamageable.DamageEvent damage )

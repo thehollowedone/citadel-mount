@@ -42,12 +42,24 @@ public sealed class DeadlockSoulLedger : GameObjectSystem<DeadlockSoulLedger>
 	}
 
 	// Hideout borrows items. Never credit a sale or debit a player's practice souls.
-	internal bool SetPracticeItem( GameObject player, string key, bool equip )
+	internal bool SetPracticeItem( GameObject player, string key, bool equip, string[] components = null )
 	{
 		if ( !Networking.IsHost || InRound || Midtown.IsValid() || !player.IsValid() || player.Scene != Scene ||
 			string.IsNullOrEmpty( key ) || key == DeadlockStore.DealerKey ) return false;
 		var id = Account( player );
-		if ( equip ) return AddSlot( id, key );
+		if ( equip )
+		{
+			if ( components is not { Length: > 0 } || !practiceItems.TryGetValue( id, out var current ) )
+				return AddSlot( id, key );
+			if ( DeadlockStore.Owned( current, key ) ) return false;
+			int slot = current.FindIndex( part => components.Contains( part ) );
+			if ( slot < 0 ) return AddSlot( id, key );
+			// Keep the first component's slot and preserve the order of unrelated items.
+			current[slot] = key;
+			for ( int i = current.Count - 1; i > slot; --i )
+				if ( components.Contains( current[i] ) ) current.RemoveAt( i );
+			return true;
+		}
 		if ( !practiceItems.TryGetValue( id, out var slots ) || !slots.Remove( key ) ) return false;
 		if ( slots.Count == 0 ) practiceItems.Remove( id );
 		return true;

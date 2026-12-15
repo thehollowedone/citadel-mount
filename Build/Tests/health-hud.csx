@@ -43,6 +43,25 @@ try
         await Task.Delay(70);
     }
     System.IO.File.WriteAllBytes(System.IO.Path.Combine(__CAPTURE_DIR__,"health-hud.png"),image.ToPng());
+    var privateInstance=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;
+    var store=hud.GetComponent<Deadlock.DeadlockStore>();
+    var toggle=store.GetType().GetField("menuToggle",privateInstance);
+    var browsing=store.GetType().GetProperty("Browsing");
+    bool shopCover;
+    try
+    {
+        toggle.SetValue(store,true);
+        shopCover=Draw()==0;
+        toggle.SetValue(store,false);
+        browsing.SetValue(store,true);
+        shopCover &= Draw()==0;
+    }
+    finally
+    {
+        toggle.SetValue(store,false);
+        browsing.SetValue(store,false);
+    }
+    shopCover &= Draw()==visible;
     int ivory=0,red=0;
     for(int y=0;y<400;y++)for(int x=0;x<1280;x++){
         var p=image.GetPixel(x,y);
@@ -75,9 +94,45 @@ try
     wall.Scale=new Vector3(8,1200,500);
     wall.GameObject.Enabled=true;
     for(int i=0;i<6;i++)scene.GameTick(1f/60);
-    var check=scene.Trace.Ray(camera.WorldPosition,focus).Run();
+    var hit=scene.Trace.Ray(camera.WorldPosition,focus).Run().GameObject?.Name;
     int hidden=Draw();
-    return new{Ready=true,Passed=grounded && visible==2 && hidden==0 && ivory>100 && red>100,grounded,visible,hidden,ivory,red,geometry,hit=check.GameObject?.Name,eye=camera.WorldPosition.ToString(),barrier=wall.WorldPosition.ToString(),
+    // Exercise the real sightline budget without spawning dozens of extra NPCs.
+    var tags=(System.Collections.IList)hud.GetType().GetField("healthTags",privateInstance).GetValue(hud);
+    var paint=hud.GetType().GetMethod("DrawVisibleTags",privateInstance);
+    var tagType=tags.GetType().GetGenericArguments()[0];
+    int Crowd(int blocked,int clear)
+    {
+        tags.Clear();
+        for(int i=0;i<blocked+clear;i++)
+        {
+            var point=i<blocked ? focus : Vector3.Lerp(camera.WorldPosition,focus,.25f);
+            // Synthetic sort keys put every obstructed candidate first.
+            tags.Add(System.Activator.CreateInstance(tagType,new object[]{
+                a.GameObject,point,point+Vector3.Up,new Vector2(640,360),"Trooper",2,100f,100f,(float)i,0,"trooper",0}));
+        }
+        return (int)paint.Invoke(hud,new object[]{camera,1f});
+    }
+    bool crowd=Crowd(24,1)==1 && Crowd(0,25)==24 && Crowd(46,2)==1 && Crowd(48,1)==0;
+    tags.Clear();
+    var barrier=wall.WorldPosition.ToString();
+    wall.GameObject.DestroyImmediate();
+    var pawn=new GameObject(false,"Foreground player");
+    pawn.Tags.Add("player");
+    var hull=pawn.Components.Create<BoxCollider>();
+    hull.Static=true;
+    hull.Scale=new Vector3(20,20,20);
+    var body=a.Renderer;
+    var top=body.WorldTransform.PointToWorld(body.Model.Bounds.Center).WithZ(body.SceneObject.Bounds.Maxs.z+7);
+    pawn.WorldPosition=(camera.WorldPosition+top)*.5f;
+    pawn.Enabled=true;
+    for(int i=0;i<3;i++)scene.GameTick(1f/60);
+    int foreground=Draw();
+    pawn.Enabled=false;
+    pawn.WorldPosition=camera.WorldPosition;
+    pawn.Enabled=true;
+    for(int i=0;i<3;i++)scene.GameTick(1f/60);
+    int firstPerson=Draw();
+    return new{Ready=true,Passed=shopCover && crowd && grounded && visible==2 && hidden==0 && foreground==1 && firstPerson==2 && ivory>100 && red>100,shopCover,crowd,grounded,visible,hidden,foreground,firstPerson,ivory,red,geometry,hit,eye=camera.WorldPosition.ToString(),barrier,
         actors=actors.Select(x=>new{x.DisplayName,x.Health,x.MaxHealth,tint=x.Renderer.Tint.ToString(),groups=x.Renderer.BodyGroups.ToString(),render=x.Renderer.SceneObject?.Bounds.ToString(),model=x.Renderer.Model.Name,body=x.Renderer.WorldPosition.ToString(),size=x.Renderer.Model.Bounds.Size.ToString(),pos=x.WorldPosition.ToString()}).ToArray()};
 }
 finally{scene.Destroy();}

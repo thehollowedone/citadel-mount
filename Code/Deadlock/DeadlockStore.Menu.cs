@@ -10,6 +10,8 @@ public sealed partial class DeadlockStore
 	[Property] public string SoulsLabel { get; set; } = "Souls";
 	private readonly Dictionary<string, Texture> icons = [];
 	public bool Browsing { get; private set; }
+	// Input runs before the HUD. Cover the opening frame even if the store draws last.
+	internal bool CoversHud => Browsing || menuToggle;
 	private Component counter;
 	private GameObject customer;
 	private IDisposable inputHook;
@@ -34,6 +36,8 @@ public sealed partial class DeadlockStore
 		menuTab = Browsing && Input.Keyboard.Pressed( "Tab" );
 		menuEnter = Browsing && Input.Keyboard.Pressed( "Enter" );
 		menuClick = Browsing && Input.Pressed( "Attack1" );
+		if ( customer.IsValid() && customer.GetComponent<DeadlockHero>() is { Active: true, IsProxy: false } hero )
+			hero.CaptureShopInput();
 		if ( menuBack ) Input.EscapePressed = false;
 		Input.MouseWheel = default;
 		foreach ( var action in menuActions )
@@ -47,7 +51,12 @@ public sealed partial class DeadlockStore
 	private void CloseMenu()
 	{
 		menuClick = menuBack = menuTab = menuEnter = menuToggle = false;
-		if ( Browsing ) Mouse.Visibility = priorCursor;
+		if ( Browsing )
+		{
+			Mouse.Visibility = priorCursor;
+			if ( counter is DeadlockMapTrigger shop && shop.IsValid() && shop.ShopAudio.IsValid() )
+				shop.ShopAudio.SetMenu( false );
+		}
 		Browsing = false;
 		customer = null;
 		counter = null;
@@ -72,6 +81,7 @@ public sealed partial class DeadlockStore
 		{
 			priorCursor = Mouse.Visibility;
 			Browsing = true;
+			if ( shop.IsValid() && shop.ShopAudio.IsValid() ) shop.ShopAudio.SetMenu( true );
 			if ( !dealer.IsValid() ) Mouse.Visibility = MouseVisibility.Visible;
 		}
 		if ( !Browsing )

@@ -14,6 +14,21 @@ foreach (var name in new[]{"dl_hideout","dl_midtown"})
         map.SpawnHero="";
         map.LoadMap();
         Tick(2);
+        int crateGifts=0, toughGifts=0, wrongModel=0;
+        foreach(var anchor in scene.GetAllComponents<Deadlock.DeadlockEntity>())
+        {
+            if(anchor.Classname is not ("citadel_breakable_prop" or "citadel_breakable_prop_hideout")) continue;
+            string kind=anchor.KeyValues.GetValueOrDefault("subclass_name");
+            var prop=anchor.GetComponent<Prop>() ?? anchor.GetComponentInChildren<Prop>();
+            var path=prop?.Model?.ResourcePath ?? "";
+            bool gift=path.Contains("/xmas_giftbox",StringComparison.OrdinalIgnoreCase);
+            bool tough=path.Contains("/item_crate_tough_christmas",StringComparison.OrdinalIgnoreCase);
+            if(kind=="citadel_breakable_prop_wooden_crate" && gift) crateGifts++;
+            else if(kind is ("citadel_breakable_prop_tough_crate" or "citadel_breakable_prop_tough_crate_hideout") && tough) toughGifts++;
+            else if(gift || tough || kind is "citadel_breakable_prop_wooden_crate" or "citadel_breakable_prop_tough_crate" or "citadel_breakable_prop_tough_crate_hideout") wrongModel++;
+        }
+        passed &= crateGifts>0 && toughGifts>0 && wrongModel==0;
+        rows.Add(new{name,crateGifts,toughGifts,wrongModel});
         var stations=scene.GetAllComponents<Deadlock.DeadlockOrbStation>().ToArray();
         bool wired=stations.Length==(name=="dl_hideout"?1:2) && stations.All(s=>s.Active && s.Radius==12 && s.Speed==65 && s.Lifetime==.7f &&
             s.Vent is {Enabled:true} && s.Vent.LocalScale.x==1.5f && s.Vent.GetComponent<ModelRenderer>().Model.IsError==false &&

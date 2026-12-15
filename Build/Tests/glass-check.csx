@@ -101,10 +101,11 @@ try
     var blocked=Capture("blocked-pane");
     var covered=blocked.Zip(bare,(a,b)=>Math.Abs(a-b)>.02f).Count(v=>v);
     var error=shown.Zip(bare,(a,b)=>Math.Abs(a-b)).Average();
-    var materials=panes.Select(p=>p.material).Distinct().Select(m=>new{path=m.ResourcePath.Replace("_mip2.vmat",".vmat"),blur=m.GetVector4("g_flGlassBlur").x,refract=m.GetVector4("g_flGlassRefract").x,clear=m.GetFeature("F_CLEAR_PANE")}).ToArray();
+    var materials=panes.Select(p=>p.material).Distinct().Select(m=>new{path=m.ResourcePath.Replace("_mip2.vmat",".vmat"),blur=m.GetVector4("g_flGlassBlur").x,refract=m.GetVector4("g_flGlassRefract").x,clear=m.GetFeature("F_CLEAR_PANE"),lens=m.GetFeature("F_GLOBE_LENS")}).ToArray();
     var authored=materials.Any(m=>m.path.EndsWith("/glass_structure_trans_noblur_01.vmat") && m.clear==1 && m.blur==0 && m.refract==0) &&
         materials.Any(m=>m.path.EndsWith("/hideout_displaycase_glass01.vmat") && m.clear==0 && Math.Abs(m.blur-.001f)<.00001f) &&
-        materials.Any(m=>m.path.EndsWith("/hideout_snowglobe_glass.vmat") && m.clear==0 && m.refract<0);
+        materials.All(m=>m.lens==(m.path.EndsWith("/hideout_snowglobe_glass.vmat")?1:0)) &&
+        materials.Any(m=>m.lens==1 && m.clear==0 && Math.Abs(m.refract+.004389f)<.00001f && Math.Abs(m.blur-.001f)<.00001f);
     return new { Ready=true,version,covered,error,authored,shown=shown.Average(),bare=bare.Average(),materials,
         ordered,restored,iceMeshes=frost.Panes.Count,oblique,front.edge,front.center,front.cyan,sideEdge=side.edge,sideCyan=side.cyan,resumedEdge=resumed.edge,plainEdge=plain.edge,plainCenter=plain.center,
         Passed=oblique && ordered && restored && authored && covered>500 && bare.Average()>.1f && error<.03f && shown.Average()>bare.Average()*.8f };

@@ -125,6 +125,8 @@ internal sealed partial class MapLoader
 				Count = count, Group = group, MaterialPath = "mount://deadlock/" + material,
 				Rays = item.GetString( "m_RaysParticle", "" )
 			};
+			var color = item.GetFloatArray( count == 0 ? "m_vOriginalParticleColor" : "m_vParticleColor" );
+			if ( color.Length >= 3 ) tier.ParticleColor = new Vector3( color[0], color[1], color[2] );
 			foreach ( var (key, code) in source.DynamicParams )
 			{
 				if ( DeadlockMaterialExpressions.Evaluate( code, 0, h => values.TryGetValue( h, out var v ) ? v : null ) is not { } value ) continue;

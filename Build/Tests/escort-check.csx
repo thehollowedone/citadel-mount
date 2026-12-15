@@ -74,6 +74,8 @@ foreach(bool swap in new[]{false,true})
             var at=previous[i];
             var actor=p.Escort;
             if(pin<0 || !actor.IsValid())throw new Exception("No active escort");
+            if(actor.MapTeam!=p.EscortTeam || actor.MapTeam is not (2 or 3) || actor.LaneTeam!=0)
+                throw new Exception("Escort lost its deployment team or joined a lane wave");
             var path=routes.Tracks[pin].Points;
             var end=routes.WorldTransform.PointToWorld((i==0)!=swap?path[^1]:path[0]);
             return new{swap,pin,hits=hits[i],team=p.EscortTeam,reached=reached[i],maxStep=steps[i],drop=drops[i],end,at,p.Holding,actor.BlockedPlans,actor.BlockedSteps,history=history[i]};

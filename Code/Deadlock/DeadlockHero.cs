@@ -372,8 +372,22 @@ public sealed partial class DeadlockHero : Component
 		CreateBody();
 	}
 
+	private bool shopInputCaptured;
+
+	internal void CaptureShopInput()
+	{
+		shopInputCaptured = true;
+		// Clearing the binding alone looks like a release to the melee state machine.
+		if ( meleePhase is not (MeleePhase.Holding or MeleePhase.Charging) ) return;
+		meleePhase = MeleePhase.None;
+		meleeTime = 0;
+		StopEffect( ref meleeChargeEffect );
+	}
+
 	protected override void OnUpdate()
 	{
+		bool shopping = shopInputCaptured;
+		shopInputCaptured = false;
 		UpdateVitals();
 		if ( IsProxy || controller is null )
 			return;
@@ -381,9 +395,17 @@ public sealed partial class DeadlockHero : Component
 		if ( Hero != loadedHero )
 			LoadHero();
 
-		Simulate( HeroInput.FromActions( meleeAction ), Time.Delta );
+		var controls = HeroInput.FromActions( meleeAction );
+		if ( shopping )
+		{
+			controls.Look = default;
+			controls.Attack = controls.PrimaryHeld = controls.MeleePressed = controls.MeleeHeld = false;
+			controls.Reload = controls.Use = false;
+			controls.Signature = 0;
+		}
+		Simulate( controls, Time.Delta );
 		UpdateCamera();
-		DrawHud();
+		if ( !shopping ) DrawHud();
 	}
 
 	/// <summary>

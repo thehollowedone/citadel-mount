@@ -43,7 +43,9 @@ Launch s&box and open [Mounted Games](https://sbox.game/news/update-26-06-17) on
 
 Practice claiming and denying souls, spar with the two training bots or shoot hoops. The juggling ball is separate from the basketball. Build up a streak and it shatters when it hits the floor.
 
-You can try any shop item for free. The shop shows the total value of your 12 inventory slots. Selling an item frees its slot and leaves your soul balance alone. Some items only have a preview.
+Equip any item for free. The shop shows the total value of your equipped items. Upgrades replace their components, even when all 12 slots are full. Selling frees a slot without changing your soul balance.
+
+Items marked **Stat bonuses** apply only the listed bonuses the mount supports. **Equip for item value** counts toward the total without changing your stats.
 
 ## Midtown
 
@@ -84,6 +86,8 @@ With the build installed and s&box closed, run the smoke tests from the reposito
 ```powershell
 python Build/Tests/run.py --smoke
 ```
+
+Run `python Build/Tests/run.py --integration` for the full suite. It also checks Hideout practice targets, the cat, the juggling ball, glass, shop audio, soundscapes, Midtown objectives and snow. The editor closes between groups to release map resources.
 
 The tests start a temporary Sandbox session through `sbox-cli`. Logs, results and screenshots stay in `Build/Tests` and Git ignores them.
 

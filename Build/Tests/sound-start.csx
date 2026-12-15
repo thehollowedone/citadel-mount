@@ -60,7 +60,7 @@ foreach ( var name in new[] { "dl_hideout", "dl_midtown" } )
         var stable = beds[source] == voices[layers.Length] && beds[source].Time < 8;
         probe.Enabled = false;
         var zones = audio.Sources.Where( s => s.AmbientZone && s.Tracks.Length > 0 ).ToArray();
-        bool continuity = true;
+        bool continuity = true, recovered = true;
         if ( !hideout )
         {
             var indoor = zones.Where( s => s.Tracks[0].EndsWith( "/ambience_bed_indoors.vsnd" ) ).Take( 2 ).ToArray();
@@ -79,12 +79,19 @@ foreach ( var name in new[] { "dl_hideout", "dl_midtown" } )
             var entered = beds.TryGetValue( indoor[0], out var voice );
             Visit( indoor[1] );
             continuity = entered && beds.Count == 1 && beds.TryGetValue( indoor[1], out var next ) && next == voice && next.IsPlaying;
+            // Simulate engine voice eviction without leaving the current soundscape.
+            voice?.Stop();
+            for ( int i = 0; i < 20 && voice is { IsPlaying: true }; i++ )
+                await System.Threading.Tasks.Task.Delay( 25 );
+            Visit( indoor[1] );
+            recovered = beds.Count == 1 && beds.TryGetValue( indoor[1], out var replacement )
+                && replacement != voice && replacement.IsPlaying;
             Visit( silence );
             continuity &= beds.Count == 0 && zones.Length == 187 && zones.All( z => z.StartMax == 70 && z.StartMin == 0 );
             probe.Enabled = false;
         }
-        passed &= metadata && seek && flagsOk && stable && continuity;
-        rows.Add( new { name, starts, unoccluded, padCount, metadata, positions, occlusion, seek, flagsOk, stable, zones = zones.Length, continuity } );
+        passed &= metadata && seek && flagsOk && stable && continuity && recovered;
+        rows.Add( new { name, starts, unoccluded, padCount, metadata, positions, occlusion, seek, flagsOk, stable, zones = zones.Length, continuity, recovered } );
     }
     finally { scene.Destroy(); }
 }

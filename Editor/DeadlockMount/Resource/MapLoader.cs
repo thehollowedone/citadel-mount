@@ -101,6 +101,7 @@ internal sealed partial class MapLoader( string mapName ) : SceneLoader<Deadlock
 
 		prepared.Entities = await Task.Run( () => ReadEntities( mount, world ) );
 		if ( !active() ) return;
+		_holidayCrates = MountedBreakable.HasHolidayCrates( mapName, prepared.Entities );
 		timer.Restart();
 		foreach ( var entity in prepared.Entities )
 		{

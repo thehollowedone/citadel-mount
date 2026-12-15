@@ -5,9 +5,43 @@ namespace Deadlock;
 public sealed partial class DeadlockShopAudio : Component
 {
 	[Property] public DeadlockMapAudioSource Source { get; set; }
+	[Property] public DeadlockMapAudioSource MenuMusic { get; set; }
+	[Property] public Dictionary<string, DeadlockMapAudioSource> Cues { get; set; } = [];
+	private SoundHandle cue, layer, hover;
+	private bool menu;
+	private float retryAt;
+
+	internal void PlayCue( string key )
+	{
+		if ( !Active || Application.IsDedicatedServer || !Cues.TryGetValue( key, out var source ) ) return;
+		if ( key.StartsWith( "Mod.Hover.", System.StringComparison.Ordinal ) )
+		{
+			hover?.Stop( .05f );
+			hover = DeadlockMapAudio.PlayAt( source, WorldPosition );
+			return;
+		}
+		cue?.Stop( .05f );
+		layer?.Stop( .05f );
+		cue = DeadlockMapAudio.PlayAt( source, WorldPosition );
+		layer = Cues.TryGetValue( key + ".Layer", out var extra ) ? DeadlockMapAudio.PlayAt( extra, WorldPosition ) : null;
+	}
+
+	internal void SetMenu( bool open )
+	{
+		if ( menu == open || !Active || Application.IsDedicatedServer ) return;
+		menu = open;
+		if ( open && visiting ) greeted = true;
+		hover?.Stop( .05f );
+		PlayCue( open ? "Enter" : "Exit" );
+		if ( Source != null ) return;
+		if ( open ) StartMusic( MenuMusic );
+		else StopMusic();
+	}
 	[Property] public Vector3 AudioOffset { get; set; }
 	[Property] public DeadlockMapAudioSource[] Calls { get; set; } = [];
 	[Property] public DeadlockMapAudioSource[] Departures { get; set; } = [];
+	[Property] public Dictionary<string, DeadlockMapAudioSource[]> Purchases { get; set; } = [];
+	private readonly Dictionary<string, int> lastPurchase = [];
 	public bool IsPlaying => current is { IsPlaying: true };
 	public bool Speaking => voice is { IsPlaying: true };
 
@@ -30,12 +64,14 @@ public sealed partial class DeadlockShopAudio : Component
 	protected override void OnUpdate()
 	{
 		if ( Scene.IsEditor || Application.IsDedicatedServer ) return;
+		if ( !IsPlaying && Time.Now >= retryAt && (visiting || menu) )
+			StartMusic( visiting && Source != null ? Source : menu ? MenuMusic : null );
 		if ( farewell && !Speaking )
 		{
 			farewell = false;
 			Speak( Departures, ref lastDeparture );
 		}
-		if ( !CanGreet || GetComponentInParent<DeadlockStore>() is { Browsing: true } ) return;
+		if ( !CanGreet || GetComponentInParent<DeadlockStore>() is { CoversHud: true } ) return;
 		if ( Scene.Camera.IsValid() )
 			Scene.Camera.Hud.DrawText( $"[{Input.GetButtonOrigin( "Use" ) ?? "Use"}] Talk to shopkeeper", 18, Color.White,
 				new Vector2( Screen.Width * .5f, Screen.Height * .68f ), TextFlag.Center );
@@ -47,6 +83,16 @@ public sealed partial class DeadlockShopAudio : Component
 		if ( !visiting || !Speak( Calls, ref lastCall ) ) return false;
 		greeted = true;
 		return true;
+	}
+
+	internal void OnPurchase( string category )
+	{
+		// Keep immediate feedback on the UI channel. A purchase during an
+		// existing line must not interrupt it or queue a stale reaction.
+		if ( !menu || !visiting || Speaking || string.IsNullOrEmpty( category ) ||
+			!Purchases.TryGetValue( category, out var choices ) ) return;
+		int last = lastPurchase.GetValueOrDefault( category, -1 );
+		if ( Speak( choices, ref last ) ) lastPurchase[category] = last;
 	}
 
 	private bool Speak( DeadlockMapAudioSource[] choices, ref int last )
@@ -75,28 +121,41 @@ public sealed partial class DeadlockShopAudio : Component
 				if ( !farewell ) Speak( Departures, ref lastDeparture );
 			}
 			visiting = greeted = false;
-			if ( current is not null )
-			{
-				fading?.Stop();
-				fading = current;
-				current = null;
-				fading.Stop( Source?.FadeOut ?? 0f );
-			}
+			if ( menu ) SetMenu( false );
+			StopMusic();
 			return;
 		}
 
 		farewell = false;
 		visiting = true;
-		if ( Source is null || IsPlaying ) return;
-		var tracks = Source.Tracks.Select( SoundFile.Load ).Where( x => x is { IsValid: true } ).ToList();
-		if ( tracks.Count == 0 ) return;
+		StartMusic( Source );
+	}
+
+	private void StopMusic()
+	{
+		if ( current == null ) return;
+		fading?.Stop();
+		fading = current;
+		current = null;
+		fading.Stop( (Source ?? MenuMusic)?.FadeOut ?? 0 );
+	}
+
+	private void StartMusic( DeadlockMapAudioSource music )
+	{
+		if ( music == null || IsPlaying ) return;
+		retryAt = Time.Now + 1;
 		fading?.Stop();
 		fading = null;
-		current = DeadlockMapAudio.Play( Source, tracks, WorldTransform.PointToWorld( AudioOffset ), Source.Volume, Source.FadeIn );
+		current = DeadlockMapAudio.PlayAt( music, WorldTransform.PointToWorld( AudioOffset ) );
 	}
 
 	protected override void OnDisabled()
 	{
+		menu = false;
+		cue?.Stop();
+		layer?.Stop();
+		hover?.Stop();
+		cue = layer = hover = null;
 		current?.Stop();
 		fading?.Stop();
 		voice?.Stop();

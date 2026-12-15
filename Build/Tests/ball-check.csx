@@ -102,6 +102,10 @@ try
     var ok=gravity && grabbable && pop && hit.GameObject==ball.GameObject && ignored && once && delta.z>0 && before==0 && firstBest==1 && persisted && recovered && count==3 && run && reset && sounds && shattered;
     Step(3);
     var initial = ball.Skin.MaterialOverride;
+    var light=ball.GameObject.GetComponentsInChildren<Deadlock.DeadlockParticleEffect>()
+        .Single(p=>p.Particle?.ResourcePath?.EndsWith(ball.Ambient)==true);
+    bool LightMatches(Vector3 expected)=>light.ControlPointValues.Any(v=>v.ControlPoint==3&&v.Value.Distance(expected)<.001f);
+    ok &= LightMatches(new Vector3(1,0,0));
     var stages = new List<object>();
     var streakProperty = ball.GetType().GetProperty("Streak");
     ok &= ball.Stages.Select(s=>s.Count).SequenceEqual(new[]{0,3,6,10,14,18,22,26,28,32,34,38});
@@ -114,13 +118,14 @@ try
             .Count(p=>p.GameObject.Name=="Streak rays" && p.Particle!=null && p.Active);
         var skin=ball.Skin.MaterialOverride;
         bool bound=skin!=null && skin.IsValid && stage.Tint?.Length==3 && ball.Skin.MaterialGroup==stage.Group &&
+            stage.ParticleColor is { } rgb && LightMatches(rgb) &&
             rays==(string.IsNullOrEmpty(stage.Rays)?0:1);
         ok &= bound;
         stages.Add(new{stage.Count,stage.Group,rays,bound,tint=stage.Tint?.FirstOrDefault().ToString(),stage.Exponent});
     }
     ball.ReturnHome();
     Step(3);
-    bool restored=ball.Skin.MaterialOverride==initial && !ball.GameObject.GetComponentsInChildren<Deadlock.DeadlockParticleEffect>()
+    bool restored=ball.Skin.MaterialOverride==initial && LightMatches(new Vector3(1,0,0)) && !ball.GameObject.GetComponentsInChildren<Deadlock.DeadlockParticleEffect>()
         .Any(p=>p.GameObject.Name=="Streak rays" && p.Active);
     Step(12);
     rb.Gravity=false;

@@ -19,7 +19,8 @@ public sealed partial class DeadlockStore : Component
 	internal static bool Owned( IReadOnlyList<string> slots, string key ) => slots.Contains( key ) ||
 		(key == DealerKey && slots.Contains( "upgrade_health" )) || (key == "upgrade_health" && slots.Contains( DealerKey ));
 
-	private Item Resolve( string key ) => key == DealerKey ? DealerOffer : Catalog.Find( i => i.Key == key );
+	private Item Resolve( string key ) => key == DealerKey ? DealerOffer : Catalog.Find( i => i.Key == key ) ?? bonuses.GetValueOrDefault( key );
+	private readonly Dictionary<string, Item> bonuses = [];
 	public sealed class Item
 	{
 		[Property] public string Key { get; set; }
@@ -31,7 +32,9 @@ public sealed partial class DeadlockStore : Component
 		[Property] public int Price { get; set; }
 		[Property] public float Primary { get; set; }
 		[Property] public float Secondary { get; set; }
-		public bool MountedOnly => Key is "upgrade_improved_stamina" or "upgrade_clip_size";
+		[Property] public Dictionary<string, float> Stats { get; set; }
+		public bool MountedOnly => Stats != null ? !Stats.ContainsKey( "BonusHealth" ) && !Stats.ContainsKey( "BonusSprintSpeed" )
+			: Key is "upgrade_improved_stamina" or "upgrade_clip_size";
 		public string Description( bool mounted ) => !ShowDescription ? "" : Key switch
 		{
 			DealerKey => "Free in exchange for a smaller health bonus.",
@@ -62,7 +65,7 @@ public sealed partial class DeadlockStore : Component
 	private GameObject walletOwner;
 	private string walletText;
 	private int shownBalance = -1;
-	private readonly Dictionary<string, int> listingPrices = [];
+	private readonly Dictionary<string, Listing> listings = [];
 	public bool IsHideout => GetComponent<DeadlockEncounters>() is { Training: true };
 
 	protected override void OnEnabled()
@@ -70,10 +73,17 @@ public sealed partial class DeadlockStore : Component
 		if ( !Networking.IsHost || Scene.IsEditor ) return;
 		ledger = Scene.GetSystem<DeadlockSoulLedger>();
 		ledger.ChangedRound += ResetGear;
-		listingPrices.Clear();
+		listings.Clear();
+		cachedSection = -1;
+		cards.Clear();
+		bonuses.Clear();
 		foreach ( var listing in ShopItems )
 			if ( listing.Price is > 0 and <= 1000000 && !string.IsNullOrEmpty( listing.Key ) )
-				listingPrices[listing.Key] = listing.Price;
+			{
+				listings[listing.Key] = listing;
+				if ( listing.Bonuses is { Count: > 0 } )
+					bonuses[listing.Key] = new Item { Key = listing.Key, Price = listing.Price, Stats = listing.Bonuses };
+			}
 		if ( !Application.IsDedicatedServer )
 		{
 			menuActions = Input.ActionNames.Where( CapturedActions.Contains ).ToArray();
@@ -95,6 +105,8 @@ public sealed partial class DeadlockStore : Component
 	private void ResetGear()
 	{
 		refundable.Clear();
+		expired.Clear();
+		shopContacts.Clear();
 		SetDealers( false );
 		foreach ( var gear in equipped.Values ) gear.Remove();
 		equipped.Clear();
@@ -111,7 +123,7 @@ public sealed partial class DeadlockStore : Component
 		var slots = ledger.Slots( pawn );
 		int value = 0;
 		for ( int i = 0; i < slots.Count; ++i )
-			value += listingPrices.GetValueOrDefault( slots[i] );
+			if ( listings.TryGetValue( slots[i], out var listing ) ) value += listing.Price;
 		return value;
 	}
 
@@ -174,31 +186,77 @@ public sealed partial class DeadlockStore : Component
 		return true;
 	}
 
+	private void TradeSound( DeadlockMapTrigger shop, GameObject pawn, string key, bool sale )
+	{
+		if ( !shop.ShopAudio.IsValid() || pawn.Network.IsProxy || Application.IsDedicatedServer ) return;
+		var item = listings.GetValueOrDefault( key );
+		shop.ShopAudio.PlayCue( sale ? "Item.Destroy" : item is { Tier: 4 } ? "Mod.Activate." + item.Category : "Mod.Activate" );
+		if ( !sale && item != null ) shop.ShopAudio.OnPurchase( item.Category );
+	}
+
 	public bool TryBuy( DeadlockMapTrigger shop, GameObject pawn, string itemKey )
 	{
 		if ( string.IsNullOrEmpty( itemKey ) || !Eligible( shop, pawn, true ) ||
 			(ledger.InRound && GetComponent<DeadlockLaneRoutes>() is { Winner: > 0 }) ) return false;
 		if ( IsHideout )
 		{
-			if ( !listingPrices.ContainsKey( itemKey ) || !ledger.SetPracticeItem( pawn, itemKey, true ) ) return false;
+			if ( !listings.TryGetValue( itemKey, out var listing ) ||
+				!ledger.SetPracticeItem( pawn, itemKey, true, listing.Components ) ) return false;
+			if ( listing.Components is { Length: > 0 } )
+			{
+				var id = DeadlockSoulLedger.Account( pawn );
+				var replacement = Resolve( itemKey );
+				foreach ( var (owner, gear) in equipped )
+					if ( owner.IsValid() && DeadlockSoulLedger.Account( owner ) == id )
+						gear.ReplaceComponents( listing.Components, replacement );
+			}
 			Equip( pawn, itemKey );
+			TradeSound( shop, pawn, itemKey, false );
 			return true;
 		}
-		var item = Catalog.Find( x => x.Key == itemKey );
+		var item = itemKey == DealerKey ? null : Resolve( itemKey );
 		if ( item == null || (item.MountedOnly && !pawn.GetComponent<DeadlockHero>().IsValid()) ||
 			!ledger.Purchase( pawn, item.Key, item.Price ) ) return false;
-		refundable[(pawn, item.Key)] = shop;
+		refundable[(DeadlockSoulLedger.Account( pawn ), item.Key)] = (pawn, shop);
 		Equip( pawn, item.Key );
+		TradeSound( shop, pawn, item.Key, false );
 		return true;
 	}
 
-	private readonly Dictionary<(GameObject Pawn, string Key), DeadlockMapTrigger> refundable = [];
-	private readonly List<(GameObject Pawn, string Key)> expired = [];
+	// A sale consumes the account's receipt, even when a different pawn owns the inventory now.
+	// Only the original buyer can undo a purchase while still at its counter.
+	private readonly Dictionary<(Guid Account, string Key), (GameObject Pawn, DeadlockMapTrigger Shop)> refundable = [];
+	private readonly List<(Guid Account, string Key)> expired = [];
+	private readonly Dictionary<(GameObject Pawn, DeadlockMapTrigger Shop), bool> shopContacts = [];
+
+	private void ExpireRefunds()
+	{
+		if ( refundable.Count == 0 ) return;
+		foreach ( var (purchase, source) in refundable )
+		{
+			if ( !source.Pawn.IsValid() || DeadlockSoulLedger.Account( source.Pawn ) != purchase.Account )
+			{
+				expired.Add( purchase );
+				continue;
+			}
+			if ( !shopContacts.TryGetValue( source, out bool present ) )
+			{
+				present = source.Pawn.Enabled && source.Shop.IsValid() && source.Shop.Active &&
+					source.Shop.Volume is { Active: true, IsTrigger: true } volume && Touching( source.Pawn, volume );
+				shopContacts[source] = present;
+			}
+			if ( !present ) expired.Add( purchase );
+		}
+		foreach ( var purchase in expired ) refundable.Remove( purchase );
+		expired.Clear();
+		shopContacts.Clear();
+	}
 
 	private int Refund( GameObject pawn, string key )
 	{
 		if ( IsHideout || key == DealerKey || Resolve( key ) is not { } item ) return 0;
-		return refundable.TryGetValue( (pawn, key), out var source ) && Eligible( source, pawn )
+		return refundable.TryGetValue( (DeadlockSoulLedger.Account( pawn ), key), out var source ) &&
+			source.Pawn == pawn && Eligible( source.Shop, pawn )
 			? item.Price : item.Price / 2;
 	}
 
@@ -208,10 +266,11 @@ public sealed partial class DeadlockStore : Component
 			(ledger.InRound && GetComponent<DeadlockLaneRoutes>() is { Winner: > 0 }) ) return false;
 		if ( IsHideout ? !ledger.SetPracticeItem( pawn, itemKey, false ) :
 			!ledger.Sell( pawn, itemKey, Refund( pawn, itemKey ) ) ) return false;
-		refundable.Remove( (pawn, itemKey) );
 		var account = DeadlockSoulLedger.Account( pawn );
+		refundable.Remove( (account, itemKey) );
 		foreach ( var (owner, gear) in equipped )
 			if ( owner.IsValid() && DeadlockSoulLedger.Account( owner ) == account ) gear.Unequip( itemKey );
+		TradeSound( shop, pawn, itemKey, true );
 		return true;
 	}
 
@@ -233,12 +292,7 @@ public sealed partial class DeadlockStore : Component
 		if ( ledger == null || !Networking.IsHost || Scene.IsEditor ) return;
 		bool available = DealerWindow;
 		// Closing the menu keeps the refund. Leaving the volume ends it for this purchase.
-		expired.Clear();
-		foreach ( var (purchase, source) in refundable )
-			if ( !source.IsValid() || source.Volume is not { Active: true } volume ||
-				!purchase.Pawn.IsValid() || !purchase.Pawn.Enabled || !Touching( purchase.Pawn, volume ) )
-				expired.Add( purchase );
-		foreach ( var purchase in expired ) refundable.Remove( purchase );
+		ExpireRefunds();
 		if ( dealersOpen != available ) SetDealers( available );
 		if ( Time.Now >= nextScan )
 		{
@@ -277,7 +331,7 @@ public sealed partial class DeadlockStore : Component
 			CloseMenu();
 			return;
 		}
-		if ( !Browsing && !menuToggle && walletOwner.IsValid() && (IsHideout || Routes is { RoundLive: true }) )
+		if ( !CoversHud && walletOwner.IsValid() && (IsHideout || Routes is { RoundLive: true }) )
 		{
 			bool practice = IsHideout;
 			int value = practice ? ItemValue( walletOwner ) : ledger.Balance( walletOwner );
@@ -309,66 +363,78 @@ public sealed partial class DeadlockStore : Component
 
 	private sealed class Gear( GameObject pawn )
 	{
-		private readonly HashSet<string> applied = [];
+		private readonly Dictionary<string, Item> applied = [];
 		private readonly DeadlockHero hero = pawn.GetComponent<DeadlockHero>();
 		private readonly PlayerController pc = pawn.GetComponent<PlayerController>();
 		private readonly Component stock = StockPlayer( pawn );
-		private float health, speed, regen;
+		private float health, speed, regen, rest;
 
 		internal void Apply( Item item, bool purchased )
 		{
-			if ( !applied.Add( item.Key ) ) return;
-			switch ( item.Key )
-			{
-				case "upgrade_health":
-				case DealerKey:
-					health = item.Primary;
-					if ( hero.IsValid() ) hero.SetGearHealth( health, purchased );
-					else Shift( health, 0, purchased );
-					break;
-				case "upgrade_sprint_booster":
-					speed = item.Primary;
-					if ( hero.IsValid() ) { hero.GearSprint = speed; regen = item.Secondary; }
-					else Shift( 0, speed );
-					break;
-				case "upgrade_improved_stamina" when hero.IsValid():
-					hero.GearStamina = item.Primary;
-					hero.GearRecovery = item.Secondary;
-					break;
-				case "upgrade_clip_size" when hero.IsValid():
-					hero.GearClip = item.Primary;
-					hero.GearDamage = item.Secondary;
-					break;
-			}
-		}
-
-		internal void Tick()
-		{
-			if ( regen > 0 && hero.IsValid() && hero.IsOutOfCombat ) hero.Heal( regen * Time.Delta );
+			if ( applied.TryAdd( item.Key, item ) ) Recalculate( purchased );
 		}
 
 		internal void Unequip( string key )
 		{
-			if ( !applied.Remove( key ) ) return;
-			switch ( key )
+			if ( applied.Remove( key ) ) Recalculate( true );
+		}
+
+		internal void ReplaceComponents( string[] components, Item replacement )
+		{
+			bool changed = false;
+			foreach ( var part in components ) changed |= applied.Remove( part );
+			if ( !changed ) return;
+			// Apply the net health change once so a temporary lower maximum cannot heal the player.
+			if ( replacement != null ) applied.TryAdd( replacement.Key, replacement );
+			Recalculate( true );
+		}
+
+		private void Recalculate( bool purchased )
+		{
+			float hp = 0, sprint = 0, stamina = 0, recovery = 0, clip = 0, damage = 0;
+			regen = rest = 0;
+			foreach ( var item in applied.Values )
 			{
-				case "upgrade_health":
-					if ( hero.IsValid() ) hero.SetGearHealth( 0, true );
-					else Shift( -health, 0, true );
-					health = 0;
-					break;
-				case "upgrade_sprint_booster":
-					if ( hero.IsValid() ) hero.GearSprint = 0;
-					else Shift( 0, -speed );
-					speed = regen = 0;
-					break;
-				case "upgrade_improved_stamina" when hero.IsValid():
-					hero.GearStamina = hero.GearRecovery = 0;
-					break;
-				case "upgrade_clip_size" when hero.IsValid():
-					hero.GearClip = hero.GearDamage = 0;
-					break;
+				if ( item.Stats is { } stats )
+				{
+					hp += stats.GetValueOrDefault( "BonusHealth" );
+					sprint += stats.GetValueOrDefault( "BonusSprintSpeed" );
+					regen += stats.GetValueOrDefault( "BonusHealthRegen" );
+					rest += stats.GetValueOrDefault( "OutOfCombatHealthRegen" );
+					stamina += stats.GetValueOrDefault( "Stamina" );
+					recovery += stats.GetValueOrDefault( "StaminaCooldownReduction" );
+					clip += stats.GetValueOrDefault( "BonusClipSizePercent" );
+					damage += stats.GetValueOrDefault( "BaseAttackDamagePercent" );
+					continue;
+				}
+				switch ( item.Key )
+				{
+					case "upgrade_health":
+					case DealerKey: hp += item.Primary; break;
+					case "upgrade_sprint_booster": sprint += item.Primary; rest += item.Secondary; break;
+					case "upgrade_improved_stamina": stamina += item.Primary; recovery += item.Secondary; break;
+					case "upgrade_clip_size": clip += item.Primary; damage += item.Secondary; break;
+				}
 			}
+			if ( hero.IsValid() )
+			{
+				hero.SetGearHealth( hp, purchased );
+				hero.GearSprint = sprint;
+				hero.GearStamina = stamina;
+				hero.GearRecovery = Math.Clamp( recovery, -100, 90 );
+				hero.GearClip = Math.Max( -99, clip );
+				hero.GearDamage = Math.Max( -100, damage );
+			}
+			else Shift( hp - health, sprint - speed, purchased );
+			health = hp;
+			speed = sprint;
+		}
+
+		internal void Tick()
+		{
+			if ( !hero.IsValid() ) return;
+			float rate = regen + (hero.IsOutOfCombat ? rest : 0);
+			if ( rate > 0 ) hero.Heal( rate * Time.Delta );
 		}
 
 		private void Shift( float hp, float sprint, bool purchased = false )

@@ -60,7 +60,7 @@ public sealed partial class DeadlockTunnel : Component
 
 	private void Hint( string text )
 	{
-		if ( Scene.Camera.IsValid() )
+		if ( Scene.Camera.IsValid() && GetComponent<DeadlockStore>()?.CoversHud != true )
 			Scene.Camera.Hud.DrawText( text, 18, Color.White, new Vector2( Screen.Width * 0.5f, Screen.Height * 0.72f ), TextFlag.Center );
 	}
 

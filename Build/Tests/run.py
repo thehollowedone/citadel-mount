@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 root = Path(__file__).resolve().parent
@@ -24,9 +25,27 @@ if len(sys.argv) == 1:
         sys.exit(main.returncode)
     capture = subprocess.run([sys.executable, __file__, "midtown-view"])
     sys.exit(capture.returncode or main.returncode)
+smoke = ["health-hud", "portal-check", "store-check", "rewards-check", "lane-check", "io-check", "pit-check", "match-check"]
+integration_groups = (
+    ["team-check", "companion-check", "ball-check"],
+    ["pcm-check", "glass-check", "shop-check", "sound-start", "sound-parity"],
+    ["region-check", "escort-check", "objective-check"],
+    ["snow-check", "winter-check"],
+    smoke,
+)
+cases += ("pcm-check",)
+integration = {case for group in integration_groups for case in group}
+requires_verdict = integration | {"neutral-check", "traversal-check", "match-push", "empty-session"}
 selected = sys.argv[1:]
 if selected == ["--smoke"]:
-    selected = ["health-hud", "portal-check", "store-check", "rewards-check", "lane-check", "io-check", "pit-check", "match-check"]
+    selected = smoke
+elif selected == ["--integration"]:
+    # Release the editor's map resources between groups.
+    for group in integration_groups:
+        result = subprocess.run([sys.executable, __file__, *group])
+        if result.returncode:
+            sys.exit(result.returncode)
+    sys.exit(0)
 if not set(selected).issubset((*cases, "empty-session", "window-diag", "slope-diag", "veil-diag", "orb-view", "health-hud")):
     sys.exit("Select tests from " + ", ".join(cases))
 snippets = {name: (root / f"{name}.csx").read_text(encoding="utf-8") for name in selected}
@@ -68,30 +87,49 @@ with log.open("w", encoding="utf-8") as stderr:
         call("notifications/initialized", {})
         def engine_tool(name, args, num):
             reply = call("tools/call", {"name": name, "arguments": args}, num)
-            return reply.get("result", {}).get("content", [{}])[0].get("text", "")
+            result = reply.get("result") or {}
+            content = result.get("content") or []
+            if "error" in reply or result.get("isError") or not content or "text" not in content[0]:
+                raise RuntimeError(f"{name} failed or returned no text. Check {log.name}.")
+            return content[0]["text"]
         state = engine_tool("editor_status", {}, 1001)
         print("Editor", "Sandbox" if "sandbox" in state.lower() else "unknown", flush=True)
         if "run_csharp" not in engine_tool("search_tools", {"query": "run_csharp"}, 1002):
             raise RuntimeError("The editor did not offer its C# test tool.")
+        if any(name != "empty-session" for name in selected):
+            expected = ET.parse(root.parent / "MountPackage/deadlock.csproj").findtext(".//AssemblyVersion")
+            probe = 'var mount = await Sandbox.Mounting.Directory.Mount("deadlock"); return new { version = mount?.IsMounted == true ? mount.GetType().Assembly.GetName().Version?.ToString() : null };'
+            loaded = json.loads(engine_tool("run_csharp", {"code": probe}, 1003))
+            actual = loaded.get("version") if isinstance(loaded, dict) else None
+            if not expected or actual != expected:
+                sys.exit(f"Sandbox loaded mount {actual}, expected {expected}. Rebuild and reinstall the mount.")
+            print("Loaded mount", actual, flush=True)
         failed = False
         for i, (name, snippet) in enumerate(snippets.items(), 2):
             reply = call("tools/call", {"name": "run_csharp", "arguments": {"code": snippet}}, i)
-            data = reply.get("result", {}).get("content", [{}])[0].get("text", "")
+            result = reply.get("result") or {}
+            content = result.get("content") or []
+            tool_error = "error" in reply or result.get("isError") or not content
+            data = content[0].get("text", "") if content else ""
             try:
-                data = json.loads(data)
-            except ValueError:
-                data = reply
+                data = json.loads(data) if not tool_error else {"Passed": False, "error": reply}
+            except (ValueError, TypeError):
+                data = {"Passed": False, "error": reply}
                 print(name, "returned an invalid test response", flush=True)
                 failed = True
             (root / f"{name}-data.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
-            print(name, "returned", len(str(data)), "characters", flush=True)
-            failed |= bool("error" in reply or reply.get("result", {}).get("isError"))
-            if isinstance(data, dict) and (data.get("Passed") is False or data.get("Ready") is False):
+            if name in requires_verdict:
+                valid = isinstance(data, dict) and data.get("Ready") is True and data.get("Passed") is True
+            else:
+                valid = isinstance(data, list) or (isinstance(data, dict) and data.get("Passed") is not False and data.get("Ready") is not False)
+            if tool_error or not valid:
                 print(name, "failed its in-engine checks", flush=True)
                 failed = True
+            else:
+                print(name, "passed" if isinstance(data, dict) and data.get("Passed") is True else "captured", flush=True)
             warnings = engine_tool("read_console", {"minimumLevel": "Warn", "filter": "AnimGraph", "limit": 100}, 1100+i)
             print(name, "selector warnings in console history", warnings.count("Failed to select a valid option"), flush=True)
-        if len(selected) <= 3 and set(selected).intersection(("grab-check", "team-check", "bone-check",
+        if len(selected) <= 3 and set(selected).intersection(("grab-check", "team-check", "bone-check", "escort-check",
                                                             "traversal-check", "shrine-check", "contest-check",
                                                             "match-check", "match-push", "pit-check")):
             # Simulated ticks run synchronously. Allow outstanding resource loads
@@ -103,7 +141,9 @@ with log.open("w", encoding="utf-8") as stderr:
             sys.exit(2)
     finally:
         proc.stdin.close()
-        proc.wait(timeout=20)
+        status = proc.wait(timeout=20)
+        if status and sys.exc_info()[0] is None:
+            raise RuntimeError(f"sbox-cli exited with status {status}")
 
 # A successful capture only means the camera returned pixels. Check the actual
 # markings after releasing the editor, including for standalone cold starts.

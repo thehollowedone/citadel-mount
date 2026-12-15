@@ -8,6 +8,37 @@ try
     map.MapName="dl_midtown";map.SpawnHero="";map.LoadMap();
     void Tick(int frames){for(int i=0;i<frames;i++)scene.GameTick(1f/30);}
     Tick(3);
+    var hud=scene.GetAllComponents<Deadlock.DeadlockEncounters>().Single();
+    var payout=hud.GetType().GetMethod("CampValue",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+    int Value(float reward,float growth,int minute)=>(int)payout.Invoke(null,new object[]{
+        new Deadlock.DeadlockNeutralProfile{Reward=reward,RewardGrowth=growth},minute});
+    bool bounty=Value(100,5,0)==100 && Value(100,5,2)==110 && Value(100,5,-1)==0 &&
+        Value(100,0,30)==100 && Value(10000,100,30)==10000 && Value(float.NaN,5,0)==0 &&
+        hud.UnitVisibility[".team_neutral #NeutralBounty"] && hud.CampIcons.Count==3 &&
+        hud.CampIcons.Values.Distinct().Count()==3 && hud.CampIcons.Values.All(x=>x.StartsWith("mount://deadlock/panorama/images/"));
+    var resolve=hud.GetType().GetMethod("StyleFor",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
+    object Style(string role)=>resolve.Invoke(hud,new object[]{role});
+    T Field<T>(object style,string key)=>(T)style.GetType().GetProperty(key).GetValue(style);
+    var troopStyle=Style("trooper");
+    var walkerStyle=Style("boss_tier2");
+    bool layout=hud.UnitSizes["#UnitHealthbarInner:width"]==69 && hud.UnitSizes["#UnitHealthbarInner:margin-top"]==3.5f &&
+        hud.LargeHealthThreshold==4000 && System.Math.Abs(hud.EnemyNameColor.g-106f/255f)<.001f &&
+        Field<float>(Style("health_total_lg"),"MajorWidth")==1.5f && Field<float>(Style("health_total_lg"),"MinorWidth")==1 &&
+        Field<float>(troopStyle,"Width")==79 && Field<float>(troopStyle,"FillWidth")==69 &&
+        Field<float>(troopStyle,"FillHeight")==12 && Field<float>(troopStyle,"InsetX")==6 &&
+        !Field<bool>(troopStyle,"Named") && Field<bool>(walkerStyle,"Named") &&
+        Field<float>(walkerStyle,"MajorWidth")==1.5f && Field<float>(walkerStyle,"MinorWidth")==1 &&
+        Field<float>(troopStyle,"MinorWidth")==2 && Field<bool>(Style("neutral_weak"),"Named") &&
+        Field<float>(Style("neutral_strong"),"Scale")==1 && !Field<bool>(Style("midboss"),"Visible");
+    var classify=hud.GetType().GetMethod("StructureRole",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+    string Display(string entity)=>(string)classify.Invoke(null,new object[]{entity});
+    bool overhead=bounty && layout && Display("npc_barrack_boss")==null && Display("npc_base_defense_sentry")==null &&
+        Display("npc_boss_tier3")==null && Display("info_neutral_trooper_spawn")==null &&
+        Display("info_super_trooper_spawn")=="boss_tier1" && Display("npc_boss_tier2")=="boss_tier2" &&
+        hud.UnitSizes[".boss_tier1 #UnitStatus:ui-scale"]==180 && hud.UnitSizes[".boss_tier2 #UnitStatus:ui-scale"]==180 &&
+        hud.UnitSizes[".neutral_normal #UnitStatus:ui-scale"]==80 && hud.UnitSizes[".neutral_weak #UnitStatus:ui-scale"]==80 &&
+        !hud.UnitVisibility["#name"] && hud.UnitVisibility[".team_neutral #name"] &&
+        hud.UnitVisibility[".boss_tier1 #name"] && !hud.UnitVisibility[".midboss #UnitStatus"];
     var targets=scene.GetAllComponents<Deadlock.DeadlockPracticeTarget>().Where(t=>!t.Vault).ToArray();
     string Role(Deadlock.DeadlockPracticeTarget t)=>t.GetComponent<Deadlock.DeadlockEntity>().Classname;
     var groups=targets.GroupBy(Role).Select(g=>new{role=g.Key,count=g.Count(),hp=g.Select(t=>t.Capacity).Distinct().ToArray()}).ToArray();
@@ -322,13 +353,30 @@ try
         bool selective=side==2?amber.DamageTaken==0 && blue.DamageTaken>0:blue.DamageTaken==0 && amber.DamageTaken>0;
         capture &= selective;
         amber.GameObject.Destroy();blue.GameObject.Destroy();
+        bool blockedTransfer=true;
+        if(side==2){
+            // Cover all five deployment ray origins while leaving the capture volume accessible.
+            var lid=new GameObject(false,"Blocked escort spawn");
+            lid.WorldPosition=Center(cp.Volume)+Vector3.Up*48;
+            var slab=lid.Components.Create<BoxCollider>();
+            slab.Static=true;
+            slab.Scale=new Vector3(256,256,10);
+            lid.Enabled=true;
+            a=Pawn();b=Pawn();
+            cp.TeamOf=p=>p==a||p==b?5-side:0;
+            cp.Seconds=new Vector2(.5f,.5f);
+            Stay(24);
+            blockedTransfer=cp.Phase==Deadlock.DeadlockCapturePoint.State.Captured && cp.Team==5-side &&
+                !escort.IsValid() && !cp.Escort.IsValid() && cp.EscortTeam==0;
+            a.Destroy();b.Destroy();lid.Destroy();
+        }
         cp.Enabled=false;Tick(2);
         bool retired=!escort.IsValid();
         capture &= deployed && recovered && heldBack && retired && route>=0 && movement>1;
         capture &= solo>.08f && solo<.12f && held && decayed<solo && paired>solo && captured && arriving && reopened &&
-            signals.SequenceEqual(new[]{expected+"False",expected+"True"});
+            blockedTransfer && signals.SequenceEqual(side==2 ? new[]{expected+"False",expected+"True",expected+"False"} : new[]{expected+"False",expected+"True"});
         checks.Add(new{solo,held,decayed,paired,captured,arriving,reopened,signals,cp.Initial,cp.Seconds,tracks=cp.FriendlyLoop?.Tracks,
-            deployed,deployment,recovered,recoveredHp,gain,from,movement,route,heldBack,selective,retired,losses,cp.Profile});
+            deployed,deployment,recovered,recoveredHp,gain,from,movement,route,heldBack,selective,retired,blockedTransfer,losses,cp.Profile});
     }
     var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic;
     var probe=new GameObject(true,"Arrival path").Components.Create<Deadlock.DeadlockParticleEffect>();
@@ -348,7 +396,7 @@ try
     constraint.GetType().GetMethod("ApplyConstraint",flags).Invoke(constraint,new object[]{particles,1f/60,sim.RenderState});
     var samples=particles.Current.ToArray().Select(p=>p.Position.X).ToArray();
     bool path=samples.SequenceEqual(new float[]{100,50,0});
-    return new{Ready=true,lighting,shields,capture,checks,samples,path,Passed=lighting && path && shields && capture && regions && stats && phases && patrons.Length==2 && count && brushes && closure && reopen && contest && occupied && teams && departure && release,
+    return new{Ready=true,overhead,lighting,shields,capture,checks,samples,path,Passed=overhead && lighting && path && shields && capture && regions && stats && phases && patrons.Length==2 && count && brushes && closure && reopen && contest && occupied && teams && departure && release,
         regions,totals,covered,
         occupied,teams,departure,release,
         stats,groups,phases,links,count,brushes,shopLinks,lanes=lanes.Length,centers=centers.Length,closure,reopen,contest,clips};

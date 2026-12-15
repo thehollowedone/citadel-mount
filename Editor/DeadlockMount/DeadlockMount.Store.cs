@@ -70,6 +70,20 @@ public sealed partial class DeadlockMount
 				Supported = store.Catalog.Any( buyable => buyable.Key == name )
 			};
 			ReadStoreTooltip( listing, data, labels );
+			if ( !listing.Supported && data.GetObject( "m_mapAbilityProperties" ) is { } properties )
+			{
+				foreach ( var (key, type) in ProvidedStats )
+				{
+					if ( properties.GetObject( key ) is not { } prop || prop.GetString( "m_eProvidedPropertyType" ) != type ||
+						prop.GetString( "m_strValue" ) is not { Length: > 0 } raw || raw == prop.GetString( "m_strDisableValue" ) ) continue;
+					bool speed = key == "BonusSprintSpeed";
+					if ( speed && !raw.EndsWith( 'm' ) ) continue;
+					if ( !float.TryParse( speed ? raw[..^1] : raw, System.Globalization.NumberStyles.Float,
+						System.Globalization.CultureInfo.InvariantCulture, out var value ) || !float.IsFinite( value ) ||
+						value == 0 || MathF.Abs( value ) > 1000 || (value < 0 && key is "BonusHealth" or "BonusHealthRegen") ) continue;
+					listing.Bonuses[key] = speed ? value * DeadlockHeroData.UnitsPerMeter : value;
+				}
+			}
 			listings.Add( name, listing );
 		}
 		var upgrades = listings.Values.SelectMany( item => item.Components.Select( key => (Component: key, Upgrade: item.Key) ) )
@@ -81,6 +95,19 @@ public sealed partial class DeadlockMount
 			store.ShopItems.Add( entry );
 		}
 	}
+
+	// Both identifiers matter. Conditional proc values can have the same modifier type.
+	private static readonly (string Key, string Type)[] ProvidedStats =
+	[
+		("BonusHealth", "MODIFIER_VALUE_HEALTH_MAX"),
+		("BonusHealthRegen", "MODIFIER_VALUE_HEALTH_REGEN_PER_SECOND"),
+		("OutOfCombatHealthRegen", "MODIFIER_VALUE_OUT_OF_COMBAT_HEALTH_REGEN"),
+		("BonusSprintSpeed", "MODIFIER_VALUE_SPRINT_SPEED_BONUS"),
+		("Stamina", "MODIFIER_VALUE_STAMINA"),
+		("StaminaCooldownReduction", "MODIFIER_VALUE_STAMINA_REGEN_PER_SECOND_PERCENTAGE"),
+		("BonusClipSizePercent", "MODIFIER_VALUE_AMMO_CLIP_SIZE_PERCENT"),
+		("BaseAttackDamagePercent", "MODIFIER_VALUE_WEAPON_DAMAGE_INCREASE")
+	];
 
 	private static void ReadStoreTooltip( DeadlockStore.Listing item, KVObject data, Dictionary<string, string> labels )
 	{

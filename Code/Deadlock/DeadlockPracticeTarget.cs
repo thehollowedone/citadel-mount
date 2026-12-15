@@ -44,8 +44,7 @@ public sealed partial class DeadlockPracticeTarget : Component, Component.IDamag
 		foreach ( var unit in Scene.GetAllComponents<MountedLaneTrooper>() )
 		{
 			if ( !unit.Active || unit.Health <= 0 ) continue;
-			int team = unit.EscortSource.IsValid() ? unit.EscortSource.EscortTeam :
-				unit.Faction == Factions.Ally ? 2 : unit.Faction == Factions.Enemy ? 3 : 0;
+			int team = unit.EffectiveTeam;
 			if ( team == 0 || team == DefendingTeam ) continue;
 			if ( ProtectionRange > 0 ? WorldPosition.DistanceSquared( unit.WorldPosition ) <= ProtectionRange * ProtectionRange
 				: DeadlockRegions.Detects( Detector, unit ) )
@@ -219,7 +218,7 @@ public sealed partial class DeadlockPracticeTarget : Component, Component.IDamag
 	{
 		if ( npc is MountedLaneTrooper unit )
 		{
-			int team = unit.EscortSource.IsValid() ? unit.EscortSource.EscortTeam : unit.LaneTeam;
+			int team = unit.MapTeam;
 			if ( team is 2 or 3 ) return GetComponent<DeadlockEntity>()?.Get( "teamnumber" ) == (team == 2 ? "3" : "2");
 		}
 		return npc.Faction == Factions.Enemy;

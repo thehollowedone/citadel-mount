@@ -27,6 +27,29 @@ public sealed partial class DeadlockHideoutCat : Component
 	private bool close;
 	private Vector3? destination;
 	private GameObject burst;
+	private int[] tailBones;
+
+	protected override void OnPreRender()
+	{
+		if ( Scene.IsEditor || !Skin.IsValid() || !Skin.Active || Skin.SceneModel is not { } model ||
+			Skin.Model is null || Skin.Sequence.Name is not ("sitting_pose" or "cat_groom_01") ) return;
+		tailBones ??= Skin.Model.Bones.AllBones.Where( b => b.Name.StartsWith( "cat_tail_", StringComparison.Ordinal ) )
+			.Select( b => b.Index ).ToArray();
+		// Appear and each movement step place the paws on the supporting floor.
+		// Blend the last two local units of clearance without moving the body.
+		float scale = Skin.WorldScale.z;
+		if ( scale <= 0 ) return;
+		float floor = Skin.WorldPosition.z;
+		foreach ( int index in tailBones )
+		{
+			var pose = model.GetBoneWorldTransform( index );
+			float height = (pose.Position.z - floor) / scale;
+			if ( height >= 2 ) continue;
+			float t = MathF.Max( 0, height * .5f );
+			pose.Position = pose.Position.WithZ( floor + scale * (1 + t * t) );
+			model.SetBoneWorldTransform( index, pose );
+		}
+	}
 
 	private static float Sample( Vector2 range ) => range.x + Random.Shared.NextSingle() * (range.y - range.x);
 
@@ -91,7 +114,13 @@ public sealed partial class DeadlockHideoutCat : Component
 
 	protected override void OnUpdate()
 	{
-		if ( Scene.IsEditor || !Skin.IsValid() || !Ball.IsValid() || !Ball.Home.IsValid() ) return;
+		if ( Scene.IsEditor ) return;
+		if ( !Skin.IsValid() || !Ball.IsValid() || !Ball.Active || !Ball.Home.IsValid() )
+		{
+			if ( Chasing || destination.HasValue || burst.IsValid() || (Skin.IsValid() && Skin.GameObject.Enabled) )
+				ResetCompanion();
+			return;
+		}
 		var dt = Math.Clamp( Time.Delta, 0, .1f );
 		if ( burst.IsValid() && (fxTime -= dt) <= 0 ) burst.Destroy();
 		if ( !Skin.GameObject.Enabled )
@@ -101,9 +130,11 @@ public sealed partial class DeadlockHideoutCat : Component
 		}
 
 		var here = Skin.WorldPosition;
-		var distance = here.Distance( Ball.WorldPosition );
+		var ballPosition = Ball.WorldPosition;
+		var distance = here.Distance( ballPosition );
+		bool moving = Ball.Speed.Length >= MinimumSpeed;
 		bool nearby = distance < StopDistance;
-		if ( nearby && !close && Ball.Speed.Length >= MinimumSpeed ) touches--;
+		if ( nearby && !close && moving ) touches--;
 		close = nearby;
 		if ( (life -= dt) <= 0 || touches <= 0 )
 		{
@@ -114,11 +145,18 @@ public sealed partial class DeadlockHideoutCat : Component
 			Skin.GameObject.Enabled = false;
 			return;
 		}
-		Chasing = distance < (Chasing ? EndDistance : StartDistance) && Ball.Speed.Length >= MinimumSpeed;
+		bool wasChasing = Chasing;
+		Chasing = distance < (wasChasing ? EndDistance : StartDistance) && moving;
 		if ( Chasing )
 		{
-			destination = Ball.WorldPosition;
+			destination = ballPosition;
+		}
+		else if ( wasChasing )
+		{
+			destination = null;
 			wait = Sample( Pause );
+			Animate( "sitting_pose" );
+			return;
 		}
 		else if ( destination is null && (wait -= dt) <= 0 )
 		{
@@ -142,7 +180,9 @@ public sealed partial class DeadlockHideoutCat : Component
 		Animate( Chasing ? "cat_run_n_faster" : "nano_cat_run_n", Chasing ? 1 : .65f );
 	}
 
-	protected override void OnDisabled()
+	protected override void OnDisabled() => ResetCompanion();
+
+	private void ResetCompanion()
 	{
 		if ( burst.IsValid() ) burst.Destroy();
 		if ( Skin.IsValid() ) Skin.GameObject.Enabled = false;

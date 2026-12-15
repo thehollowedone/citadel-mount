@@ -10,6 +10,12 @@ public sealed partial class MountedPlantNpc : BaseNpc
 {
 	private const string Swipe = "camp_swipe";
 	[Property] public DeadlockNeutralProfile Profile { get; set; } = new();
+	[Sync( SyncFlags.FromHost )] public int CampBounty { get; internal set; }
+	[Sync( SyncFlags.FromHost )] public string CampTier { get; private set; }
+
+	internal static string TierFor( string key ) =>
+		key?.EndsWith( "_strong", StringComparison.Ordinal ) == true ? "neutral_strong" :
+		key?.EndsWith( "_weak", StringComparison.Ordinal ) == true ? "neutral_weak" : "neutral_normal";
 
 	[Property] public DeadlockAnimator Animator { get; set; }
 	[Property] public bool FoldsAtRest { get; set; }
@@ -27,6 +33,7 @@ public sealed partial class MountedPlantNpc : BaseNpc
 		Profile = profile;
 		center = anchor;
 		encounters = owner;
+		if ( owner.IsValid() ) CampTier = TierFor( profile.Key );
 		Health = MaxHealth = profile.Health;
 		FoldsAtRest = profile.Sleep;
 		if ( GetComponent<SensesLayer>( true ) is { } sensor ) sensor.SightRange = profile.Sight;

@@ -111,7 +111,7 @@ public sealed partial class DeadlockLaneRoutes
 	{
 		if ( !actor.IsValid() ) return 0;
 		if ( actor.GetComponentInParent<MountedLaneTrooper>() is { } unit )
-			return unit.EscortSource.IsValid() ? unit.EscortSource.EscortTeam : unit.LaneTeam;
+			return unit.MapTeam;
 		if ( actor.GetComponentInParent<DeadlockHero>() is { } hero ) return hero.SpawnTeam;
 		return actor.GetComponentInParent<PlayerController>().IsValid() ? 2 : 0;
 	}
@@ -169,6 +169,7 @@ public sealed partial class DeadlockLaneRoutes
 		}
 		Winner = 5 - o.Team;
 		RoundLive = false;
+		GetComponent<DeadlockEncounters>()?.RefreshCampRewards( this, reset: true );
 		RoundStatus = Winner == 2 ? "Amber wins" : "Sapphire wins";
 	}
 
@@ -231,7 +232,7 @@ public sealed partial class DeadlockLaneRoutes
 	private void ResetTimers( bool match )
 	{
 		GetComponent<DeadlockZiplines>()?.ResetControl( match );
-		GetComponent<DeadlockEncounters>()?.ResetPendingRewards();
+		GetComponent<DeadlockEncounters>()?.RefreshCampRewards( this, reset: true );
 		GetComponent<DeadlockRift>()?.Restart( match );
 		pit = GetComponentsInChildren<DeadlockMidboss>().FirstOrDefault();
 		if ( pit.IsValid() ) pit.Restart( match ? this : null );
@@ -242,7 +243,7 @@ public sealed partial class DeadlockLaneRoutes
 	private void UpdateMatch()
 	{
 		if ( Scene.IsEditor || Departures.Count != 24 ) return;
-		if ( !Application.IsDedicatedServer && Scene.Camera.IsValid() )
+		if ( !Application.IsDedicatedServer && Scene.Camera.IsValid() && GetComponent<DeadlockStore>()?.CoversHud != true )
 		{
 			bool pressed = Networking.IsHost && Input.Down( "Use" ) && Input.Down( "Reload" );
 			if ( !pressed ) { latched = false; hold = 0; }
@@ -259,12 +260,18 @@ public sealed partial class DeadlockLaneRoutes
 				if ( pit.AmberStacks + pit.SapphireStacks > 0 )
 					text += $"\nPit bonus   Amber ×{pit.AmberStacks}   Sapphire ×{pit.SapphireStacks}";
 			}
-			if ( RoundLive && GetComponent<DeadlockRift>() is { Active: true } rift && rift.Status.Length > 0 )
-				text += "\n" + rift.Status;
+			if ( RoundLive && GetComponent<DeadlockRift>() is { Active: true, Status: { Length: > 0 } status } )
+				text += "\n" + status;
 			if ( Networking.IsHost && (pressed || (!RoundLive && Input.Down( "Reload" )) || Winner != 0) )
 				text += RoundLive ? "   Hold Use + Reload to stop" : "   Hold Use + Reload to start a match";
 			if ( !string.IsNullOrEmpty( text ) )
 				Scene.Camera.Hud.DrawText( text, 18, Color.White, new Vector2( Screen.Width * .5f, Screen.Height * .1f ), TextFlag.Center );
+		}
+		else
+		{
+			// A partially held match shortcut must not resume after browsing.
+			latched = false;
+			hold = 0;
 		}
 		if ( !Networking.IsHost ) return;
 		if ( !RoundLive )
@@ -272,7 +279,10 @@ public sealed partial class DeadlockLaneRoutes
 			if ( Winner != 0 && (deployed.Count > 0 || fallen.Count > 0) ) ClearUnits();
 			return;
 		}
+		int previousMinute = RoundSeconds / 60;
 		RoundSeconds = (int)Math.Max( 0, Time.Now - began );
+		if ( previousMinute != RoundSeconds / 60 )
+			GetComponent<DeadlockEncounters>()?.RefreshCampRewards( this, reset: false );
 		if ( Time.Now >= nextWave )
 		{
 			nextWave = Time.Now + 30;

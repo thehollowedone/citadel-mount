@@ -58,8 +58,11 @@ internal sealed partial class MapLoader
 		return entities;
 	}
 
+	private bool _holidayCrates;
+
 	private List<(MapEntity Entity, GameObject GameObject)> BuildEntities( List<MapEntity> entities )
 	{
+		_holidayCrates = MountedBreakable.HasHolidayCrates( mapName, entities );
 		var root = new GameObject( true, "Entities" );
 		var created = new List<(MapEntity Entity, GameObject GameObject)>( entities.Count );
 		foreach ( var entity in entities )
@@ -248,6 +251,9 @@ internal sealed partial class MapLoader
 	{
 		// The court owns one moving ball. Its template copies have relative coordinates.
 		if ( (mapName == "dl_midtown" && IsCourtBall( entity )) || IsPreMatchBlocker( entity ) ) return (null, 1);
+		if ( _holidayCrates && entity.Classname is ("citadel_breakable_prop" or "citadel_breakable_prop_hideout")
+			&& string.IsNullOrEmpty( entity.GetString( "model" ) ) && MountedBreakable.HolidayCrate( entity, mount ) is { } gift )
+			return (gift.GetString( "m_hModel" ), gift.GetFloat( "m_flModelScale", 1 ));
 		return GetEntityModel( entity, mount );
 	}
 

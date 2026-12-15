@@ -45,6 +45,32 @@ internal sealed partial class MapLoader
 		return events;
 	}
 
+	private Dictionary<string, global::Deadlock.DeadlockMapAudioSource> ShopCues()
+	{
+		var cues = new Dictionary<string, global::Deadlock.DeadlockMapAudioSource>();
+		foreach ( var suffix in new[] { "Enter", "Exit", "Item.Destroy", "Mod.Activate",
+			"Mod.Activate.Weapon", "Mod.Activate.Vitality", "Mod.Activate.Spirit",
+			"Mod.Hover.Weapon", "Mod.Hover.Vitality", "Mod.Hover.Spirit",
+			"Mod.Weapon.Click", "Mod.Vitality.Click", "Mod.Magic.Click" } )
+		{
+			var name = "UI.Shop." + suffix;
+			if ( FindParticleSound( Host, name ) is not { } source ) continue;
+			source.Spatial = false;
+			cues[suffix] = source;
+			if ( !Host.MapSoundEvents.TryGetValue( name, out var data ) ||
+				data["track_2.track_vsnd_files"] is not object[] layer ) continue;
+			var tracks = layer.OfType<string>().Where( p => DeadlockMount.IsMapSound( p + "_c" ) && Host.FileExists( p + "_c" ) )
+				.Select( p => $"mount://{Host.Ident}/{p}" ).ToArray();
+			if ( tracks.Length > 0 )
+				cues[suffix + ".Layer"] = new()
+				{
+					Tracks = tracks, Spatial = false,
+					Volume = source.Volume * MathF.Pow( 10, Math.Clamp( data.GetFloat( "track_2.vsnd_track_vol_offset_db", 0 ), -100, 12 ) / 20 )
+				};
+		}
+		return cues;
+	}
+
 	internal static global::Deadlock.DeadlockMapAudioSource FindParticleSound( DeadlockMount host, string name )
 	{
 		var definition = FindAudioDefinition( host, name );
@@ -62,6 +88,9 @@ internal sealed partial class MapLoader
 			Radius = definition.Radius > 0 ? definition.Radius : 1500,
 			FadeIn = definition.FadeIn,
 			FadeOut = definition.FadeOut,
+			OcclusionEnabled = definition.OcclusionEnabled,
+			ExclusiveEffect = definition.ExclusiveEffect,
+			InclusiveEffect = definition.InclusiveEffect,
 			Spatial = !definition.ListenerRelative,
 		};
 	}
@@ -70,6 +99,19 @@ internal sealed partial class MapLoader
 		Host.MapSoundEvents.Where( pair => pair.Key.StartsWith( prefix, StringComparison.OrdinalIgnoreCase )
 			&& pair.Value.GetString( "context_name" ) == "npc_shopkeeper" )
 			.Select( pair => FindParticleSound( Host, pair.Key ) ).Where( x => x is not null ).ToArray();
+
+	private Dictionary<string, global::Deadlock.DeadlockMapAudioSource[]> PurchaseVoices()
+	{
+		var lines = new Dictionary<string, global::Deadlock.DeadlockMapAudioSource[]>();
+		foreach ( var (category, bank) in DeadlockMount.ShopPurchases )
+		{
+			var choices = ShopVoices( DeadlockMount.PurchasePrefix( bank, _holidayCrates ) );
+			if ( _holidayCrates && choices.Length == 0 )
+				choices = ShopVoices( DeadlockMount.PurchasePrefix( bank, false ) );
+			if ( choices.Length > 0 ) lines[category] = choices;
+		}
+		return lines;
+	}
 
 	private void BuildAudio( List<(MapEntity Entity, GameObject GameObject)> entities )
 	{
@@ -89,6 +131,9 @@ internal sealed partial class MapLoader
 		}
 
 		var resolved = new Dictionary<string, AudioDefinition>( StringComparer.OrdinalIgnoreCase );
+		Dictionary<string, global::Deadlock.DeadlockMapAudioSource> shopCues = null;
+		Dictionary<string, global::Deadlock.DeadlockMapAudioSource[]> purchaseLines = null;
+		global::Deadlock.DeadlockMapAudioSource[] calls = null, departures = null;
 		var sources = new List<global::Deadlock.DeadlockMapAudioSource>();
 		var fields = new List<global::Deadlock.DeadlockAudioField>();
 		var trainSounds = BuildTrainAudio( entities );
@@ -127,11 +172,17 @@ internal sealed partial class MapLoader
 					if ( sound is not null ) sound.Anchor = gameObject;
 					trigger.ShopAudio = gameObject.Components.Create<global::Deadlock.DeadlockShopAudio>();
 					trigger.ShopAudio.Source = sound;
+					trigger.ShopAudio.Cues = shopCues ??= ShopCues();
+					if ( hideout && sound == null )
+						trigger.ShopAudio.MenuMusic = FindParticleSound( Host, "Music.Shop" );
 					trigger.ShopAudio.AudioOffset = ReadAudioVector( entity, "AudioOffset" );
 					if ( hideout || mapName == "dl_midtown" )
 					{
-						trigger.ShopAudio.Calls = ShopVoices( DeadlockMount.ShopCall );
-						trigger.ShopAudio.Departures = ShopVoices( DeadlockMount.ShopClose );
+						// Music.Shop.Secret changes the score. The broker has a different
+						// dialogue context and never speaks for a trigger_item_shop.
+						trigger.ShopAudio.Calls = calls ??= ShopVoices( DeadlockMount.ShopCall );
+						trigger.ShopAudio.Departures = departures ??= ShopVoices( DeadlockMount.ShopClose );
+						trigger.ShopAudio.Purchases = purchaseLines ??= PurchaseVoices();
 					}
 				}
 				continue;
@@ -357,7 +408,8 @@ internal sealed partial class MapLoader
 		var last = delay + Number( "delay_rand_max", 0 );
 		var offset = float.IsFinite( first ) && float.IsFinite( last ) && first <= 0 && last <= 0;
 		return new( trackPaths, [.. randomLayers], volume, pitchMin, pitchMax, Number( "volume_falloff_min", 0 ), Number( "volume_falloff_max", 0 ),
-			Number( "volume_fade_in", 0.2f ), Number( "volume_fade_out", 0.5f ), Flag( "position_force_from_player" ), silent,
+			Number( "volume_fade_in", name.StartsWith( "UI.", StringComparison.OrdinalIgnoreCase ) ? 0 : 0.2f ),
+			Number( "volume_fade_out", 0.5f ), Flag( "position_force_from_player" ), silent,
 			Curve( "volume_falloff_curve_db" ), mix, Number( "volume_hideout_offset_db", 0 ),
 			offset ? -MathF.Max( first, last ) : 0, offset ? -MathF.Min( first, last ) : 0, Number( "occlusion_scale", 1 ) != 0,
 			Number( "point_effect_exclusive_processing_enabled", 1 ) != 0, Number( "point_effect_inclusive_processing_enabled", 1 ) != 0 );

@@ -15,6 +15,10 @@ try
     SoundHandle Handle( string field ) => (SoundHandle)audio.GetType().GetField( field, flags ).GetValue( audio );
     var lines = audio.Calls.Concat( audio.Departures ).ToArray();
     var paths = lines.SelectMany( x => x.Tracks ).Distinct().ToArray();
+    bool Bank(string category,string bank)=>audio.Purchases.TryGetValue(category,out var choices) &&
+        choices.Length==15 && choices.All(s=>s.Tracks.Length==1 &&
+            s.Tracks[0].StartsWith("mount://deadlock/sounds/vo/shopkeeper/shopkeeper_hotdog_seasonal_buy_"+bank+"_"));
+    bool context=Bank("Weapon","gun") && Bank("Spirit","tech") && Bank("Vitality","armor");
     var metadata = audio.Calls.Length == 11 && audio.Departures.Length == 6 && paths.Length == 17 &&
         paths.All( p => p.StartsWith( "mount://deadlock/sounds/vo/shopkeeper/" ) && SoundFile.Load( p ) is { IsValid: true } ) &&
         lines.All( s => !s.Spatial && MathF.Abs( s.Volume - 0.316228f ) < 0.001f ) &&
@@ -52,6 +56,13 @@ try
     var burst=sim.Children.Single(c=>(bool)c.GetType().GetField("isEndCapChild",flags).GetValue(c));
     var before=burst.Particles.Count;
     bool silent = trigger.Inside && !audio.IsPlaying && !audio.Speaking && loop == null;
+    var setMenu=audio.GetType().GetMethod("SetMenu",flags);
+    setMenu.Invoke(audio,new object[]{true});
+    bool menuAudio=audio.IsPlaying && Handle("cue") is { IsPlaying:true } &&
+        audio.Cues.Count==19 && audio.Cues.Values.All(c=>!c.Spatial && c.Tracks.Length>0);
+    setMenu.Invoke(audio,new object[]{false});
+    menuAudio &= !audio.IsPlaying && Handle("cue") is { IsPlaying:true };
+    metadata &= menuAudio && context;
     bool greeting = audio.TryGreet() && audio.Speaking;
     var line = Handle( "voice" );
     bool scheduled = typeof(Sandbox.Internal.IUpdateSubscriber).IsAssignableFrom(audio.GetType());
@@ -77,6 +88,6 @@ try
     bool replay = fx.IsPlaying;
     return new { Ready = true, Passed = paired && cancelled && started && endcap && drained && replay && metadata && gated && silent && greeting && guarded && left && cleaned,
         paired,cancelled,started,endcap,before,emitted,drained,replay,
-        metadata, calls = audio.Calls.Length, departures = audio.Departures.Length, gated, silent, greeting, guarded, left, cleaned };
+        metadata, context, calls = audio.Calls.Length, departures = audio.Departures.Length, gated, silent, greeting, guarded, left, cleaned };
 }
 finally { scene.Destroy(); }

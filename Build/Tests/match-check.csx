@@ -11,6 +11,12 @@ try
     void Tick(int n){for(int f=0;f<n;f++)scene.GameTick(1f/30);}
     Tick(3);
     var routes=scene.GetAllComponents<Deadlock.DeadlockLaneRoutes>().Single();
+    var encounters=routes.GetComponent<Deadlock.DeadlockEncounters>();
+    var instance=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;
+    var pending=(System.Collections.Generic.Dictionary<Vector3,int>)encounters.GetType().GetField("unpaid",instance).GetValue(encounters);
+    var breakReward=encounters.GetType().GetMethod("RewardBreakable",instance);
+    var active=(System.Collections.Generic.Dictionary<Deadlock.DeadlockEncounters.Spot,GameObject>)encounters.GetType().GetField("active",instance).GetValue(encounters);
+    var spawn=encounters.GetType().GetMethod("Spawn",instance);
     var ledger=scene.GetSystem<Deadlock.DeadlockSoulLedger>();
     var rows=new List<object>();
     var errors=new List<string>();
@@ -37,6 +43,7 @@ try
         CheckDraftButtons("round "+team);
         var count=routes.Departures.Count(d=>routes.UnitAt(d).IsValid());
         if(count!=24 || routes.Wave!=1)errors.Add("wave");
+        if(routes.Departures.Any(d=>routes.UnitAt(d)?.MapTeam!=d.Team))errors.Add("wave team");
         var casualty=routes.UnitAt(routes.Departures.First(d=>d.Team==3 && d.TrackIndex==0));
         ((Component.IDamageable)casualty).OnDamage(new DamageInfo{Attacker=player,Damage=100000,Position=casualty.WorldPosition});
         Tick(2);
@@ -72,7 +79,21 @@ try
         Hit(patron);
         if(!patron.PhaseTwo || patron.BlockingBrush.Enabled || routes.Winner!=0)errors.Add("shield");
         actor.WorldPosition=patron.Shield.WorldTransform.PointToWorld(patron.Shield.Model.PhysicsBounds.Center)-Vector3.Up*30;
-        Hit(patron);Tick(3);
+        // Keep a drop pending until the winning hit. Check before another tick can flush it.
+        var retryAt=player.WorldPosition;
+        var camp=encounters.Spots.First(s=>s.Profile is {Reward:>0} && s.Anchor.Active && !s.Suspended && !active.ContainsKey(s));
+        if(!(bool)spawn.Invoke(encounters,new object[]{camp}))return new{Ready=true,Passed=false,reason="camp spawn failed"};
+        var defender=active[camp].GetComponent<Deadlock.MountedPlantNpc>(true);
+        if(defender.CampBounty!=Math.Max(1,(int)MathF.Round(camp.Profile.Reward)))errors.Add("pre-victory bounty");
+        pending[retryAt]=17;
+        Hit(patron);
+        if(defender.CampBounty!=0)errors.Add("bounty survived victory");
+        if(pending.Count!=0)errors.Add("unpaid drops survived victory");
+        pending[retryAt]=1;
+        breakReward.Invoke(encounters,new object[]{retryAt});
+        if(pending[retryAt]!=1)errors.Add("postgame breakable awarded souls");
+        pending.Clear();
+        Tick(3);
         if(routes.Winner!=team || routes.RoundLive || routes.Departures.Any(d=>routes.UnitAt(d).IsValid()))errors.Add("finish");
         rows.Add(new{team,count,payout,routes.Winner,routes.RoundStatus,guardian.DamageTaken,walker=walker.DamageTaken,patron=patron.DamageTaken});
     }

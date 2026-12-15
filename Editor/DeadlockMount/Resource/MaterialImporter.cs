@@ -635,6 +635,7 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		var refract = Layer( "g_flCloakRefractAmount", 0.075f ) * Layer( "g_flCloakFactor", 1f ) * Layer( "g_flFullyCloakedRefractFactor", 1f );
 		// A transmissive cover in front of moving reels must not sample an unbound framebuffer.
 		bool vaultCover = source.Name.EndsWith( "/sinners_sacrifice_glass.vmat", StringComparison.OrdinalIgnoreCase );
+		SetFeature( "F_GLOBE_LENS", source.Name.Equals( "materials/glass/hideout_snowglobe_glass.vmat", StringComparison.OrdinalIgnoreCase ) );
 		SetFeature( "F_CLEAR_PANE", frost || ((blur == 0 || vaultCover) && refract == 0) );
 		_material.Set( "g_flWindowFrost", frost ? Float( "g_flOpacityScale1", 1f ) : 0f );
 		_material.Set( "g_flWindowFilm", vaultCover || source.Name == "materials/glass/glass_structure_trans_noblur_01.vmat" ? 1f : 0f );
@@ -818,7 +819,8 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		_material.Set( "g_flSelfIllumScale", Float( "g_flSelfIllumScale1", 0f ) );
 		_material.Set( "g_flSelfIllumAlbedoFactor", Float( "g_flSelfIllumAlbedoFactor1", 1f ) );
 		_material.Set( "g_vSelfIllumFresnelTint", GetVector3( "g_vSelfIllumFresnelMaskTint1", 1 ) );
-		_material.Set( "g_flSelfIllumFresnelExponent", Float( "g_flSelfIllumFresnelMaskExponent", 5f ) );
+		_material.Set( "g_flSelfIllumFresnelExponent", Float( "g_flSelfIllumFresnelMaskExponent1",
+			Float( "g_flSelfIllumFresnelMaskExponent", 5f ) ) );
 		_material.Set( "g_vSelfIllumFresnelRange", GetVector2( "g_vSelfIllumFresnelMaskRange1", 0 ) );
 		SetBool( "g_flSelfIllumSecondaryUv", "g_bUseSecondaryUvForSelfIllum1" );
 		_material.Set( "g_vSelfIllumScrollSpeed", GetVector2( "g_vSelfIllumScrollSpeed1", 0 ) );

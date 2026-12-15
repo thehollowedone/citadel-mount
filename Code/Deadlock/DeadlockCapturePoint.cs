@@ -202,6 +202,8 @@ public sealed partial class DeadlockCapturePoint : Component
 		Phase = State.Captured;
 		Capturing = false;
 		wait = MathX.Lerp( Respawn.x, Respawn.y, Random.Shared.NextSingle() );
+		// Ownership changes even if the new escort has nowhere to spawn.
+		if ( EscortTeam != 0 && EscortTeam != Team ) Retire();
 		Deploy();
 		if ( !string.IsNullOrEmpty( CapturedTarget ) ) SetDisabled?.Invoke( CapturedTarget, false );
 	}

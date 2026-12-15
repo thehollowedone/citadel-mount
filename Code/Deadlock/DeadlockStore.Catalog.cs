@@ -20,5 +20,6 @@ public sealed partial class DeadlockStore
 		[Property] public int Price { get; set; }
 		[Property] public bool Active { get; set; }
 		[Property] public bool Supported { get; set; }
+		[Property] public Dictionary<string, float> Bonuses { get; set; } = [];
 	}
 }

@@ -15,6 +15,7 @@ internal sealed partial class MapLoader
 			BuildVents( root, entities );
 		}
 		var encounters = root.Components.Create<DeadlockEncounters>();
+		BindUnitStatus( encounters );
 		string[] vaultJoints = null;
 		encounters.Training = mapName == "dl_hideout";
 		bool HasRelay( string name, string input, string controller ) => entities.Any( x =>
@@ -103,14 +104,15 @@ internal sealed partial class MapLoader
 						(x.GameObject.WorldPosition - go.WorldPosition).WithZ( 0 ).LengthSquared < 1 &&
 						MathF.Abs( x.GameObject.WorldPosition.z - go.WorldPosition.z ) <= 64 )
 						.OrderBy( x => x.GameObject.WorldPosition.DistanceSquared( go.WorldPosition ) )
-						.Select( x => x.Entity ).FirstOrDefault();
-					var rival = marker?.GetInt( "PointType" ) == 1;
+						.FirstOrDefault();
+					var rival = marker.Entity?.GetInt( "PointType" ) == 1;
 					// The anchors encode team roles only. Use the Hideout practice pair
 					// for these roles, without changing the spawn menu's NPC prefabs.
-					var practiceHero = marker == null ? null : Host.GetVData( rival ? "hero_atlas" : "hero_inferno" );
+					var practiceHero = marker.Entity == null ? null : Host.GetVData( rival ? "hero_atlas" : "hero_inferno" );
 					encounters.Spots.Add( new DeadlockEncounters.Spot
 					{
 						Anchor = go, Camp = "practice", Slug = rival ? "bellkeeper_rival" : "stormweaver",
+						PracticeFacing = marker.GameObject?.WorldRotation ?? go.WorldRotation,
 						HeroTitle = rival ? "Abrams" : "Infernus",
 						HeroModel = practiceHero?.GetString( "m_strModelName" ),
 						HeroHealth = practiceHero?.GetObject( "m_mapStartingStats" )?.GetFloat( "EMaxHealth" ) ?? 0,

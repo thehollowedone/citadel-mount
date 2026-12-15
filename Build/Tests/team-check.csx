@@ -87,7 +87,9 @@ try
     }
     var trainees=new{rival=enemy.DisplayName,friend=ally.DisplayName,rivalBones=rivalPose.Length,allyBones=allyPose.Length,
         rivalMoves=Animated(enemy,rivalPose),allyMoves=Animated(ally,allyPose)};
-    bool posed=trainees.rival=="Abrams" && trainees.friend=="Infernus" && trainees.rivalMoves && trainees.allyMoves;
+    bool Facing(Deadlock.DeadlockTrainee npc)=>npc.Renderer.WorldRotation.Forward.Dot(Vector3.Backward)>.999f;
+    bool posed=trainees.rival=="Abrams" && trainees.friend=="Infernus" && trainees.rivalMoves && trainees.allyMoves &&
+        Facing(enemy) && Facing(ally);
     bool respawn=Token()!=null && Token()!=token;
     if(respawn)Hit(Token(),a,true);
     Tick(4);
@@ -106,7 +108,29 @@ try
     bool once=sound!=null && object.ReferenceEquals(field.GetValue(bonk),sound);
     bonk.Enabled=false;
     bool stopped=field.GetValue(bonk)==null;
-    return new {Ready=true,Passed=posed&&wired&&solo&&delayed&&denied&&changed&&respawn&&restored&&gone&&low&&once&&stopped,trainees,
+    bool Target(Deadlock.DeadlockTrainee npc){
+        var at=npc.WorldPosition+Vector3.Up*40;
+        var tr=scene.Trace.Ray(at+npc.WorldRotation.Forward*64,at).WithoutTags("trigger","playerclip","playercontroller").UseHitboxes().Run();
+        return tr.Hit && tr.GameObject==npc.GameObject && tr.GameObject.GetComponent<Component.IDamageable>()==npc;
+    }
+    bool friendly=Target(ally)&&ally.GetDisposition(a.GameObject)==Sandbox.Npcs.Disposition.Friendly;
+    bool hostile=Target(enemy)&&enemy.GetDisposition(a.GameObject)==Sandbox.Npcs.Disposition.Hostile;
+    float initial=enemy.Health;
+    var chest=enemy.WorldPosition+Vector3.Up*40;
+    var contact=scene.Trace.Ray(chest+Vector3.Backward*220,chest).WithCollisionRules("bullet").WithoutTags("trigger","playerclip","playercontroller").UseHitboxes().Run();
+    if(contact.Hit && contact.GameObject.IsValid())
+        contact.GameObject.GetComponent<Component.IDamageable>()?.OnDamage(new DamageInfo{Attacker=a.GameObject,Damage=10,Position=contact.EndPosition});
+    bool hurt=enemy.Health<initial && enemy.Health>0;
+    var oldRoot=enemy.GameObject;
+    var entity=new GameObject(true,"Test entity");
+    ((Component.IDamageable)enemy).OnDamage(new DamageInfo{Attacker=entity,Damage=initial*2,Position=enemy.WorldPosition});
+    Tick(10);
+    bool died=!enemy.IsValid()||enemy.Health<=0;
+    Tick(200);
+    bool returned=scene.GetAllComponents<Deadlock.DeadlockTrainee>().Any(t=>t!=enemy&&t.Active&&t.Faction==Sandbox.Npcs.Factions.Enemy&&t.Health==t.MaxHealth&&Facing(t));
+    returned &= !oldRoot.IsValid();
+    var poses=scene.GetAllComponents<Deadlock.DeadlockTrainee>().Select(t=>new{t.DisplayName,t.Health,t.MaxHealth,t.Active,root=t.WorldRotation.Yaw(),body=t.Renderer.WorldRotation.Yaw()}).ToArray();
+    return new {Ready=true,Passed=friendly&&hostile&&hurt&&died&&returned&&posed&&wired&&solo&&delayed&&denied&&changed&&respawn&&restored&&gone&&low&&once&&stopped,trainees,poses,posed,friendly,hostile,hurt,died,returned,
         wired,solo,delayed,denied,changed,details,respawn,restored,gone,low,once,stopped,dist=a.EyePosition.Distance(station.WorldPosition)};
 }
 finally{scene.Destroy();}

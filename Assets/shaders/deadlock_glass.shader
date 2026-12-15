@@ -16,6 +16,7 @@ FEATURES
 {
 	#include "sbox/common_features.slangh"
 	Feature( F_CLEAR_PANE, 0..1, "Transparency" );
+	Feature( F_GLOBE_LENS, 0..1, "Snowglobe" );
 }
 
 MODES
@@ -63,6 +64,7 @@ VS
 PS
 {
 	StaticCombo( S_CLEAR_PANE, F_CLEAR_PANE, Sys( ALL ) );
+	StaticCombo( S_GLOBE_LENS, F_GLOBE_LENS, Sys( ALL ) );
 	#define DEPTH_STATE_ALREADY_SET 1
 	#define S_TRANSLUCENT 1
 
@@ -76,12 +78,13 @@ PS
 	RenderState( DepthFunc, GREATER_EQUAL );
 	RenderState( DepthWriteEnable, false );
 
-	#if S_CLEAR_PANE
+	#if S_CLEAR_PANE || S_GLOBE_LENS
 		BoolAttribute( translucent, true );
 		RenderState( BlendEnable, true );
 		RenderState( SrcBlend, ONE );
 		RenderState( DstBlend, INV_SRC_ALPHA );
-	#else
+	#endif
+	#if !S_CLEAR_PANE
 		BoolAttribute( bWantsFBCopyTexture, true );
 	#endif
 	Texture2D g_tFrameBufferCopyTexture < Attribute( "FrameBufferCopyTexture" ); SrgbRead( false ); >;
@@ -279,6 +282,16 @@ PS
 			float3 receiverNormal = ComputeShadowReceiverNormal( m.WorldPositionWithOffset );
 
 			float depth = dot( positionWs - g_vCameraPositionWs, g_vCameraDirWs );
+			#if S_GLOBE_LENS
+				// Screen-space refraction can reach outside a distant globe. Estimate its
+				// projected radius from the smooth mesh normal, independent of resolution.
+				float3 shell = normalize( vertexNormalWs );
+				float curvature = max( length( ddx( shell ) ) / g_vInvViewportSize.x,
+					length( ddy( shell ) ) / g_vInvViewportSize.y );
+				float footprint = abs( g_flGlassRefract ) * 1.4 + g_flGlassBlur *
+					max( g_vGlassBlurRoughnessFactors.x, g_vGlassBlurRoughnessFactors.y );
+				float lens = 1.0 - smoothstep( 0.25, 1.0, footprint * curvature );
+			#endif
 			#if !S_CLEAR_PANE
 				float3 background = GlassBackground( i.vPositionSs.xy, m.Normal, view, m.Roughness, depth );
 			#endif
@@ -290,6 +303,8 @@ PS
 				float4 lit = ShadingModelStandard::Shade( m );
 				#if S_CLEAR_PANE
 					return float4( lit.rgb * m.Opacity, m.Opacity );
+				#elif S_GLOBE_LENS
+					return float4( lit.rgb * m.Opacity + lens * glass * background, 1.0 - glass * ( 1.0 - lens ) );
 				#else
 					return float4( lerp( background, lit.rgb, m.Opacity ), 1 );
 				#endif
@@ -329,6 +344,10 @@ PS
 			}
 			#if S_CLEAR_PANE
 				return float4( surface, 1.0 - dot( through, DeadlockLuminance ) );
+			#elif S_GLOBE_LENS
+				// Replace only the refracted fraction. The remaining transmission
+				// blends over the live shelf, including its fog and particles.
+				return float4( surface + lens * through * background, 1.0 - ( 1.0 - lens ) * dot( through, DeadlockLuminance ) );
 			#else
 				return float4( surface + through * background, 1 );
 			#endif

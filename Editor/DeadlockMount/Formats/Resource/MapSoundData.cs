@@ -28,10 +28,24 @@ internal readonly record struct MapSoundData( byte[] Data, int Offset, int Lengt
 			throw new NotSupportedException( $"Unsupported sampled sound format '{format}'." );
 
 		var count = values.GetInt32( "m_nSampleCount" );
+		(loop, end) = ResolveLoop( format, channels, length, count, loop, end );
+		return new( bytes, offset, length, format, channels, rate, loop, end );
+	}
+
+	private static (int Start, int End) ResolveLoop( string format, int channels, int length, int count, int loop, int end )
+	{
+		if ( format != "MP3" )
+		{
+			var frameSize = channels * (format == "PCM8" ? 1 : 2);
+			if ( length % frameSize != 0 )
+				throw new InvalidDataException( "Incomplete PCM sound frame." );
+			count = Math.Min( count, length / frameSize );
+		}
+
 		if ( loop < 0 || loop >= count )
-			return new( bytes, offset, length, format, channels, rate, -1, 0 );
+			return (-1, 0);
 		if ( end <= loop || end > count )
 			end = count;
-		return new( bytes, offset, length, format, channels, rate, loop, end );
+		return (loop, end);
 	}
 }

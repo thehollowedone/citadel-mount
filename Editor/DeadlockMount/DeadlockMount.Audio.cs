@@ -13,11 +13,18 @@ public sealed partial class DeadlockMount
 	internal const string VoiceEvents = "soundevents/vo/generated_vo_misc.vsndevts_c";
 	internal const string ShopCall = "shopkeeper_hotdog_call_out_";
 	internal const string ShopClose = "shopkeeper_hotdog_close_shop_";
+	internal static readonly (string Category, string Bank)[] ShopPurchases =
+		[("Weapon", "gun"), ("Vitality", "armor"), ("Spirit", "tech")];
+	internal static string PurchasePrefix( string bank, bool seasonal ) =>
+		$"shopkeeper_hotdog_{(seasonal ? "seasonal_" : "")}buy_{bank}_";
+	private static readonly string[] PurchasePrefixes = ShopPurchases.SelectMany( entry =>
+		new[] { PurchasePrefix( entry.Bank, false ), PurchasePrefix( entry.Bank, true ) } ).ToArray();
 	internal const string Headline = "newscaster_headline_";
 
 	internal static bool IsShopVoice( string name ) =>
 		name.StartsWith( ShopCall, StringComparison.OrdinalIgnoreCase ) ||
-		name.StartsWith( ShopClose, StringComparison.OrdinalIgnoreCase );
+		name.StartsWith( ShopClose, StringComparison.OrdinalIgnoreCase ) ||
+		PurchasePrefixes.Any( prefix => name.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) );
 
 	internal static bool IsMapSound( string file ) =>
 		file.EndsWith( ".vsnd_c", StringComparison.OrdinalIgnoreCase ) &&
@@ -28,6 +35,7 @@ public sealed partial class DeadlockMount
 		 file.StartsWith( "sounds/mods/weapon/lucky/lucky_proc_", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "sounds/mods/weapon/active_reload/item_active_reload_window_entered.vsnd_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/music/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/ui/ui_shop_", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/vo/newscaster/" + Headline, StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/gameplay/orbs/xp_orb_hit_", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/hit_indicators/damage_send_lethal_", StringComparison.OrdinalIgnoreCase ) ||
@@ -69,6 +77,7 @@ public sealed partial class DeadlockMount
 		 file.Equals( "soundevents/hero/_shared.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/powerups.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/music.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/ui.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( VoiceEvents, StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/gameplay.vsndevts_c", StringComparison.OrdinalIgnoreCase )) );
 }

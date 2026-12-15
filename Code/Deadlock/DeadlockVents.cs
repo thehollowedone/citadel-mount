@@ -66,7 +66,7 @@ public sealed partial class DeadlockVents : Component, Component.IDamageable.IEv
 			if ( !Application.IsDedicatedServer ) UpdateVisibility();
 			heroes.Clear();
 		}
-		if ( localStatus != null && Scene.Camera.IsValid() )
+		if ( localStatus != null && Scene.Camera.IsValid() && GetComponent<DeadlockStore>()?.CoversHud != true )
 			Scene.Camera.Hud.DrawText( localStatus, 16, new Color( .66f, .98f, .86f ),
 				new Vector2( Screen.Width * .5f, Screen.Height * .62f ), TextFlag.Center );
 		if ( !Networking.IsHost || sheltered.Count == 0 ) return;

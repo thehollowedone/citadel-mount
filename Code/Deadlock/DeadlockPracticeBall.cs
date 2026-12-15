@@ -35,6 +35,8 @@ public sealed partial class DeadlockPracticeBall : Component, Component.IDamagea
 	private GameObject flash;
 	private GameObject rays;
 	private Stage current;
+	private float? stageRetry;
+	private DeadlockParticleEffect ambientLight;
 	private SoundHandle voice;
 	[Property] public ModelRenderer Skin { get; set; }
 	[Property] public List<Stage> Stages { get; set; } = [];
@@ -45,6 +47,7 @@ public sealed partial class DeadlockPracticeBall : Component, Component.IDamagea
 		[Property] public string Group { get; set; }
 		[Property] public string MaterialPath { get; set; }
 		[Property] public string Rays { get; set; }
+		[Property] public Vector3? ParticleColor { get; set; }
 		[Property] public Vector4[] Tint { get; set; }
 		[Property] public Vector3? Emission { get; set; }
 		[Property] public Vector3? Edge { get; set; }
@@ -54,14 +57,15 @@ public sealed partial class DeadlockPracticeBall : Component, Component.IDamagea
 
 	private void RefreshStage()
 	{
+		stageRetry = null;
 		var stage = Stages.LastOrDefault( item => Streak >= item.Count );
-		if ( stage == current || stage is null || !Skin.IsValid() ) return;
-		if ( rays.IsValid() ) rays.Destroy();
-		current = stage;
-		Skin.MaterialGroup = stage.Group;
-		if ( stage.Instance is null && Material.Load( stage.MaterialPath ) is { IsValid: true } original )
+		if ( stage is null || !Skin.IsValid() || (stage == current && stage.Instance is { IsValid: true }) ) return;
+		if ( stage.Instance is not { IsValid: true } )
 		{
+			stageRetry = Time.Now + .25f;
+			if ( Material.Load( stage.MaterialPath ) is not { IsValid: true } original ) return;
 			var copy = original.CreateCopy( $"PracticeBall_{stage.Count}" );
+			if ( copy is not { IsValid: true } ) return;
 			if ( stage.Tint is { Length: 3 } rows )
 			{
 				copy.Set( "g_vColorTintR", rows[0] );
@@ -72,8 +76,19 @@ public sealed partial class DeadlockPracticeBall : Component, Component.IDamagea
 			if ( stage.Edge is { } edge ) copy.Set( "g_vSelfIllumFresnelTint", edge );
 			if ( stage.Exponent is { } power ) copy.Set( "g_flSelfIllumFresnelExponent", power );
 			stage.Instance = copy;
+			stageRetry = null;
 		}
+		// Publish the skin, tint and light together once the material is ready.
+		Skin.MaterialGroup = stage.Group;
 		Skin.MaterialOverride = stage.Instance;
+		current = stage;
+		if ( ambientLight.IsValid() && stage.ParticleColor is { } color )
+		{
+			// The winter omni light samples CP3 directly in normalized RGB.
+			ambientLight.ControlPointValues = [new DeadlockControlPointValue { ControlPoint = 3, Value = color }];
+			ambientLight.Play();
+		}
+		if ( rays.IsValid() ) rays.Destroy();
 		if ( !string.IsNullOrEmpty( stage.Rays ) )
 		{
 			rays = new GameObject( GameObject, true, "Streak rays" );
@@ -104,15 +119,17 @@ public sealed partial class DeadlockPracticeBall : Component, Component.IDamagea
 		score = label.Components.Create<TextRenderer>();
 		score.Billboard = TextRenderer.BillboardMode.Always;
 		score.Enabled = false;
-		PlayFx( GameObject, Ambient );
+		ambientLight = PlayFx( GameObject, Ambient );
+		RefreshStage();
 	}
 
-	private static void PlayFx( GameObject go, string path )
+	private static DeadlockParticleEffect PlayFx( GameObject go, string path )
 	{
-		if ( string.IsNullOrEmpty( path ) || DeadlockParticleSystem.Load( path ) is not { } fx ) return;
+		if ( string.IsNullOrEmpty( path ) || DeadlockParticleSystem.Load( path ) is not { } fx ) return null;
 		var effect = go.Components.Create<DeadlockParticleEffect>( false );
 		effect.Particle = fx;
 		effect.Enabled = true;
+		return effect;
 	}
 
 	private void Burst( string path )
@@ -167,10 +184,11 @@ public sealed partial class DeadlockPracticeBall : Component, Component.IDamagea
 	{
 		if ( Scene.IsEditor || !Home.IsValid() ) return;
 		if ( score.IsValid() && Streak > 0 ) score.WorldPosition = WorldPosition + Vector3.Up * (Radius + 14);
+		if ( shown != Streak || stageRetry <= Time.Now || (stageRetry is null && current?.Instance is { IsValid: false }) )
+			RefreshStage();
 		if ( score.IsValid() && shown != Streak )
 		{
 			shown = Streak;
-			RefreshStage();
 			score.Enabled = Streak > 0;
 			score.TextScope = new TextRendering.Scope( $"×{Streak}", InRun ? Color.Yellow : Color.White, 32 );
 		}

@@ -69,11 +69,11 @@ public sealed partial class DeadlockCapturePoint
 			if ( go.GetComponent<MountedLaneTrooper>( true ) is not { } unit ) { go.Destroy(); return; }
 			unit.Health = unit.MaxHealth = p.Health;
 			unit.SpeedVariation = 0;
-			unit.EscortSource = this;
+			unit.AssignEscort( this );
 			if ( !go.NetworkSpawn( true, null ) ) { go.Destroy(); return; }
 			Retire();
 			Escort = unit;
-			EscortTeam = Team;
+			EscortTeam = unit.MapTeam;
 			foreach ( var hero in Scene.GetAllComponents<DeadlockHero>() )
 				if ( hero.Active ) ResolveTeam( hero.GameObject );
 			foreach ( var pc in Scene.GetAllComponents<PlayerController>() )

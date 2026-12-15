@@ -16,6 +16,9 @@ public sealed partial class DeadlockSnowSurface
 	private readonly List<(int X, int Y)> pending = [];
 	private readonly Stack<Tile> reusable = [];
 	private readonly uint[] triangles = new uint[Grid * Grid * 6];
+	// Shared scratch space for the ray samples of the tile currently being built.
+	private const int SampleStep = 4, SamplePitch = Grid / SampleStep + 1;
+	private readonly Vector3[] groundNormals = new Vector3[SamplePitch * SamplePitch];
 	private (int X, int Y)? previousCenter;
 	private float nextTracks;
 	private readonly Dictionary<GameObject, (Vector3 Last, float Remaining, bool Left)> strides = [];
@@ -28,9 +31,28 @@ public sealed partial class DeadlockSnowSurface
 	{
 		internal readonly DeadlockParticleVertex[] Vertices = new DeadlockParticleVertex[distant ? FarVertices : Pitch * Pitch];
 		internal readonly float[] Cover = new float[distant ? FarVertices : Pitch * Pitch];
-		internal readonly float[] Cleared = new float[distant ? FarVertices : Pitch * Pitch];
-		internal readonly float[] Depth = new float[distant ? FarVertices : Pitch * Pitch];
-		internal float RefillUntil;
+		// Allocate track storage only on detailed tiles with impressions.
+		internal float[] Cleared, Depth;
+		internal ushort[] Tracked;
+		internal int TrackCount;
+
+		internal void Track( int index, float until, float depth )
+		{
+			if ( Tracked == null )
+			{
+				Cleared = new float[Vertices.Length];
+				Depth = new float[Vertices.Length];
+				Tracked = new ushort[Vertices.Length];
+			}
+			if ( Cleared[index] == 0 ) Tracked[TrackCount++] = (ushort)index;
+			Cleared[index] = until;
+			Depth[index] = depth;
+		}
+
+		internal void ResetTracks()
+		{
+			while ( TrackCount > 0 ) Cleared[Tracked[--TrackCount]] = 0;
+		}
 		internal SceneCustomObject Object;
 		internal GpuBuffer<DeadlockParticleVertex> Buffer;
 		internal GpuBuffer<uint> Indices;
@@ -67,6 +89,9 @@ public sealed partial class DeadlockSnowSurface
 	}
 
 	private static int At( float coordinate ) => (int)MathF.Floor( coordinate / TileSize );
+
+	private static bool ContinuousHeight( float a, float b, float c ) =>
+		Math.Max( a, Math.Max( b, c ) ) - Math.Min( a, Math.Min( b, c ) ) <= 11;
 
 	private void UpdatePowder()
 	{
@@ -185,20 +210,23 @@ public sealed partial class DeadlockSnowSurface
 		}
 		foreach ( var tile in tiles.Values )
 		{
-			if ( tile.Count == 0 || tile.RefillUntil <= 0 ) continue;
+			if ( tile.Count == 0 || tile.TrackCount == 0 ) continue;
 			bool dirty = false;
-			for ( int i = 0; i < tile.Cleared.Length; i++ )
+			for ( int slot = tile.TrackCount - 1; slot >= 0; --slot )
 			{
-				if ( tile.Cleared[i] <= 0 ) continue;
+				int i = tile.Tracked[slot];
 				float amount = 1 - Removed( tile.Cleared[i], tile.Depth[i], Time.Now );
-				if ( amount >= 1 ) tile.Cleared[i] = 0;
+				if ( amount >= 1 )
+				{
+					tile.Cleared[i] = 0;
+					tile.Tracked[slot] = tile.Tracked[--tile.TrackCount];
+				}
 				float alpha = tile.Cover[i] * amount;
 				if ( tile.Vertices[i].Color.w == alpha ) continue;
 				tile.Vertices[i].Color.w = alpha;
 				dirty = true;
 			}
 			if ( dirty ) tile.Buffer.SetData( tile.Vertices.AsSpan() );
-			if ( Time.Now >= tile.RefillUntil ) tile.RefillUntil = 0;
 		}
 	}
 
@@ -282,10 +310,10 @@ public sealed partial class DeadlockSnowSurface
 				var delta = point - tile.Vertices[index].Position;
 				if ( MathF.Abs( delta.z ) > 10 || delta.WithZ( 0 ).LengthSquared > radius * radius ) continue;
 				float depth = profile == null ? Math.Clamp( (radius - delta.WithZ( 0 ).Length) / (radius * .44f), 0, 1 ) : profile.Depth * Mask( profile.Stencil, delta, radius, angle );
-				if ( depth <= 0 || depth < Removed( tile.Cleared[index], tile.Depth[index], Time.Now ) ) continue;
-				tile.Depth[index] = depth;
-				tile.RefillUntil = tile.Cleared[index] = Time.Now + RefillDelay + RefillTime;
-				Remember( x * Grid + col, y * Grid + row, tile.Vertices[index].Position.z, tile.RefillUntil, depth, Time.Now );
+				if ( depth <= 0 || (tile.Cleared != null && depth < Removed( tile.Cleared[index], tile.Depth[index], Time.Now )) ) continue;
+				float until = Time.Now + RefillDelay + RefillTime;
+				tile.Track( index, until, depth );
+				Remember( x * Grid + col, y * Grid + row, tile.Vertices[index].Position.z, until, depth, Time.Now );
 			}
 		}
 	}
@@ -312,9 +340,7 @@ public sealed partial class DeadlockSnowSurface
 	private void BuildTile( int x, int y, Tile tile )
 	{
 		tile.Count = 0;
-		tile.RefillUntil = 0;
-		Array.Clear( tile.Cleared );
-		Array.Clear( tile.Depth );
+		tile.ResetTracks();
 		Array.Clear( tile.Cover );
 		float top = WorldPosition.z + 3200;
 		float bottom = WorldPosition.z - 1000;
@@ -329,7 +355,8 @@ public sealed partial class DeadlockSnowSurface
 		}
 		float low = float.MaxValue, high = float.MinValue;
 		int cells = tile.Distant ? FarGrid : Grid, pitch = cells + 1;
-		int spacing = TileSize / cells, step = tile.Distant ? 1 : 4;
+		int spacing = TileSize / cells, step = tile.Distant ? 1 : SampleStep;
+		int samplePitch = cells / step + 1;
 		for ( int row = 0; row <= cells; row += step )
 		for ( int col = 0; col <= cells; col += step )
 		{
@@ -344,6 +371,7 @@ public sealed partial class DeadlockSnowSurface
 			high = Math.Max( high, at.z );
 			tile.Cover[index] = 1;
 			tile.Vertices[index].Position = at;
+			groundNormals[row / step * samplePitch + col / step] = hit.Normal;
 		}
 		if ( low > high ) return;
 		// Subdivide the static samples for footprints without extra physics queries.
@@ -361,7 +389,8 @@ public sealed partial class DeadlockSnowSurface
 				if ( tile.Cover[a] == 0 || tile.Cover[b] == 0 || tile.Cover[c] == 0 || tile.Cover[d] == 0 ) continue;
 				float za = tile.Vertices[a].Position.z, zb = tile.Vertices[b].Position.z;
 				float zc = tile.Vertices[c].Position.z, zd = tile.Vertices[d].Position.z;
-				if ( Math.Max( Math.Max( za, zb ), Math.Max( zc, zd ) ) - Math.Min( Math.Min( za, zb ), Math.Min( zc, zd ) ) > 11 ) continue;
+				if ( Math.Max( Math.Max( za, zb ), Math.Max( zc, zd ) ) - Math.Min( Math.Min( za, zb ), Math.Min( zc, zd ) ) > 11 &&
+					(!SameSlope( a, b ) || !SameSlope( a, c ) || !SameSlope( b, d ) || !SameSlope( c, d )) ) continue;
 				float f = (col % step) / (float)step;
 				at = new Vector3( x * TileSize + col * spacing, y * TileSize + row * spacing,
 					float.Lerp( float.Lerp( za, zb, f ), float.Lerp( zc, zd, f ), (row % step) / (float)step ) );
@@ -374,9 +403,7 @@ public sealed partial class DeadlockSnowSurface
 			int gx = x * Grid + col, gy = y * Grid + row;
 			if ( !tile.Distant && Recall( gx, gy, at.z, Time.Now, out var until, out var depth ) )
 			{
-				tile.Cleared[index] = until;
-				tile.Depth[index] = depth;
-				tile.RefillUntil = Math.Max( tile.RefillUntil, until );
+				tile.Track( index, until, depth );
 				cover *= 1 - Removed( until, depth, Time.Now );
 			}
 			tile.Vertices[index] = new DeadlockParticleVertex
@@ -426,11 +453,23 @@ public sealed partial class DeadlockSnowSurface
 			new Vector3( (x + 1) * TileSize, (y + 1) * TileSize, high + 1 ) );
 		tile.Object.RenderingEnabled = true;
 
+		// A long sample interval can span a large rise on a continuous ramp.
+		// Both endpoint planes must agree, so a parallel roof cannot bridge to the street.
+		bool SameSlope( int a, int b )
+		{
+			if ( a == b ) return true;
+			int Sample( int i ) => i / pitch / step * samplePitch + i % pitch / step;
+			var delta = tile.Vertices[b].Position - tile.Vertices[a].Position;
+			return MathF.Abs( Vector3.Dot( groundNormals[Sample( a )], delta ) ) <= 1f &&
+				MathF.Abs( Vector3.Dot( groundNormals[Sample( b )], delta ) ) <= 1f;
+		}
+
 		void Triangle( int a, int b, int c )
 		{
 			if ( tile.Cover[a] <= 0 || tile.Cover[b] <= 0 || tile.Cover[c] <= 0 ) return;
 			float za = tile.Vertices[a].Position.z, zb = tile.Vertices[b].Position.z, zc = tile.Vertices[c].Position.z;
-			if ( Math.Max( za, Math.Max( zb, zc ) ) - Math.Min( za, Math.Min( zb, zc ) ) > 11 ) return;
+			if ( !ContinuousHeight( za, zb, zc ) &&
+				(!tile.Distant || !SameSlope( a, b ) || !SameSlope( b, c ) || !SameSlope( c, a )) ) return;
 			triangles[tile.Count++] = (uint)a;
 			triangles[tile.Count++] = (uint)b;
 			triangles[tile.Count++] = (uint)c;

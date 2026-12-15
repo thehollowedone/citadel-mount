@@ -24,6 +24,36 @@ internal static class MountedBreakable
 
 	internal static bool Supports( string path ) => Supported.Contains( path );
 
+	internal static bool HasHolidayCrates( string map, List<MapEntity> entities ) => map switch
+	{
+		"dl_midtown" => entities.Any( e => e.Classname == "env_sky" &&
+			string.Equals( e.GetString( "skyname" ), "materials/skybox/dl_midtown_winter_01.vmat", StringComparison.OrdinalIgnoreCase ) ),
+		"dl_hideout" => entities.Any( e => e.Classname == "citadel_hideout_button" &&
+			e.GetString( "model", "" ).StartsWith( "models/hideout/winter_2026_gift_", StringComparison.OrdinalIgnoreCase ) ),
+		_ => false,
+	};
+
+	internal static KVObject HolidayCrate( MapEntity entity, DeadlockMount mount )
+	{
+		// Keep the same gift through preloading, spawning and respawning on every client.
+		var key = entity.GetString( "subclass_name" ) switch
+		{
+			"citadel_breakable_prop_wooden_crate" => (entity.GetInt( "compile_source_id" ) % 3) switch
+			{
+				1 => "citadel_breakable_prop_xmaspresent02",
+				2 => "citadel_breakable_prop_xmaspresent03",
+				_ => "citadel_breakable_prop_xmaspresent01",
+			},
+			"citadel_breakable_prop_tough_crate" => "citadel_breakable_prop_tough_crate_xmaspresent",
+			"citadel_breakable_prop_tough_crate_hideout" => "citadel_breakable_prop_tough_crate_xmaspresent_hideout",
+			_ => null,
+		};
+		if ( key == null || mount.GetVData( key ) is not { } data ||
+			data.GetString( "m_hModel" ) is not { Length: > 0 } path || !Supports( path ) || !mount.FileExists( path + "_c" ) )
+			return null;
+		return data;
+	}
+
 	// Native Prop handles damage, ownership and break events. Each client creates its own short-lived debris.
 	internal static void AddModelData( ModelBuilder builder, DeadlockMount mount, CompiledModel model )
 	{

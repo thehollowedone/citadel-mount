@@ -109,6 +109,12 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
             Tick(2);
             friend.WorldPosition=point;
             bool friendly=post.Protected();
+            // An assigned attacker can retain the friendly prefab faction.
+            var assignment=friend.GetType().GetProperty("MapTeam");
+            assignment.SetValue(friend,5-team);
+            bool assignedThreat=!post.Protected();
+            assignment.SetValue(friend,0);
+            friendly &= assignedThreat && post.Protected();
             var enemy=Spawn(5-team);
             Tick(2);
             enemy.WorldPosition=point;

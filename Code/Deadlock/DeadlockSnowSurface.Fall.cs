@@ -26,6 +26,23 @@ public sealed partial class DeadlockSnowSurface
 		fallCount = 0;
 	}
 
+	// The detailed mesh splits each cell along the top-left to bottom-right diagonal.
+	// Use the same triangle after drift, even when the snow on it has been cleared.
+	private static bool TryFallFloor( Tile tile, float column, float row, out float height )
+	{
+		height = 0;
+		if ( tile.Distant || !(column >= 0 && column < Grid && row >= 0 && row < Grid) ) return false;
+		int x = (int)column, y = (int)row;
+		float u = column - x, v = row - y;
+		int a = y * Pitch + x, d = a + Pitch + 1;
+		int b = a + (u >= v ? 1 : Pitch);
+		if ( tile.Cover[a] <= 0 || tile.Cover[b] <= 0 || tile.Cover[d] <= 0 ) return false;
+		float za = tile.Vertices[a].Position.z, zb = tile.Vertices[b].Position.z, zd = tile.Vertices[d].Position.z;
+		if ( !ContinuousHeight( za, zb, zd ) ) return false;
+		height = za + MathF.Abs( u - v ) * (zb - za) + Math.Min( u, v ) * (zd - za);
+		return true;
+	}
+
 	private void UpdateFall( Vector3 eye, Rotation facing )
 	{
 		fallCount = 0;
@@ -33,6 +50,9 @@ public sealed partial class DeadlockSnowSurface
 		if ( !powder.IsValid() || !float.IsFinite( eye.LengthSquared ) ) return;
 		fallData ??= new DeadlockParticleVertex[MaxFall * 5];
 		var now = Time.Now;
+		var forward = facing.Forward;
+		var cameraRight = facing.Right;
+		var cameraUp = facing.Up;
 		for ( int y = At( eye.y ) - Radius; y <= At( eye.y ) + Radius; y++ )
 		for ( int x = At( eye.x ) - Radius; x <= At( eye.x ) + Radius; x++ )
 		{
@@ -51,19 +71,21 @@ public sealed partial class DeadlockSnowSurface
 				float phase = (seed >> 8 & 65535) / 65536f;
 				float z = phase * 768 - now * speed;
 				z -= 768 * MathF.Floor( (z - eye.z + 384) / 768 );
-				float height = z - floor.z;
-				if ( height <= 0 ) continue;
 				float sway = phase * 37 + now * .83f;
-				var pos = new Vector3( floor.x + MathF.Sin( sway ) * 7, floor.y + MathF.Cos( sway * 1.3f ) * 7, z );
+				float dx = MathF.Sin( sway ) * 7, dy = MathF.Cos( sway * 1.3f ) * 7;
+				var pos = new Vector3( floor.x + dx, floor.y + dy, z );
 				var offset = pos - eye;
-				if ( Vector3.Dot( facing.Forward, offset ) <= 2 ) continue;
+				if ( Vector3.Dot( forward, offset ) <= 2 || offset.LengthSquared >= 840 * 840 ) continue;
+				if ( !TryFallFloor( tile, i + dx / Cell, j + dy / Cell, out var surface ) ) continue;
+				float height = z - surface;
+				if ( height <= 0 ) continue;
 				float distance = offset.Length;
 				float alpha = Math.Clamp( (distance - 12) / 40, 0, 1 ) * Math.Clamp( (840 - distance) / 220, 0, 1 )
 					* Math.Clamp( (384 - MathF.Abs( z - eye.z )) / 64, 0, 1 ) * Math.Clamp( height / 12, 0, 1 );
 				if ( alpha <= 0 ) continue;
 				float size = .65f + (seed >> 24) * .005f;
-				var right = facing.Right * size;
-				var up = facing.Up * (size * 1.2f);
+				var right = cameraRight * size;
+				var up = cameraUp * (size * 1.2f);
 				int k = fallCount++ * 5;
 				var v = new DeadlockParticleVertex { Position = pos, LightingPosition = new Vector4( pos, 1 ), Color = new Vector4( .85f, .93f, 1, alpha ) };
 				fallData[k] = v;
