@@ -35,11 +35,14 @@ try
     player.WorldPosition=Vector3.Up*16000;
     player.Components.Create<Deadlock.DeadlockHero>().StartAtSpawnPoint=false;
     player.Enabled=true;
+    var bridges=scene.GetAllComponents<Deadlock.DeadlockBridge>().ToArray();
+    foreach(var bridge in bridges)bridge.Delay=.05f;
     foreach(var team in new[]{2,3})
     {
         if(!routes.StartMatch())return new{Ready=true,Passed=false,reason="cannot start",count=targets.Length,stations=scene.GetAllComponents<Deadlock.DeadlockOrbStation>().Count(),rows};
         if(routes.StartMatch() || !ledger.InRound)errors.Add("double start or ledger");
         Tick(190);
+        if(bridges.Length!=2 || bridges.Any(b=>b.Current==null))errors.Add("missing bridge pickup");
         CheckDraftButtons("round "+team);
         var count=routes.Departures.Count(d=>routes.UnitAt(d).IsValid());
         if(count!=24 || routes.Wave!=1)errors.Add("wave");
@@ -95,9 +98,11 @@ try
         pending.Clear();
         Tick(3);
         if(routes.Winner!=team || routes.RoundLive || routes.Departures.Any(d=>routes.UnitAt(d).IsValid()))errors.Add("finish");
+        if(bridges.Any(b=>b.Current!=null))errors.Add("bridge pickup after victory");
         rows.Add(new{team,count,payout,routes.Winner,routes.RoundStatus,guardian.DamageTaken,walker=walker.DamageTaken,patron=patron.DamageTaken});
     }
     routes.EndMatch();Tick(3);
+    if(bridges.Any(b=>b.Current==null))errors.Add("bridge did not return to free play");
     CheckDraftButtons("reset");
     bool restored=routes.Winner==0 && !ledger.InRound && targets.Where(t=>t.PhaseTwoHealth>0).All(t=>t.DamageTaken==0 && t.BlockingBrush.Enabled && t.Body.Enabled);
     return new{Ready=true,Passed=errors.Count==0 && restored,restored,errors,rows};

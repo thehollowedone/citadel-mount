@@ -27,13 +27,13 @@ public sealed partial class DeadlockLaneRoutes
 	private DeadlockOrbStation station;
 	private DeadlockSoulLedger wallet;
 	private Func<GameObject, int> previousTeam;
-	private float nextWave, hold;
+	private float hold;
 	private bool latched;
 	[Sync( SyncFlags.FromHost )] public bool RoundLive { get; private set; }
 	[Sync( SyncFlags.FromHost )] public int Winner { get; private set; }
 	[Sync( SyncFlags.FromHost )] public int Wave { get; private set; }
 	[Sync( SyncFlags.FromHost )] public int RoundSeconds { get; private set; }
-	private float began;
+	private double elapsedRound;
 	[Sync( SyncFlags.FromHost )] public string RoundStatus { get; private set; }
 	private float refresh;
 	private static readonly int[] MatchLanes = [1, 4, 6];
@@ -101,9 +101,9 @@ public sealed partial class DeadlockLaneRoutes
 		previousTeam = wallet.TeamOf;
 		wallet.TeamOf = TeamFor;
 		RoundLive = true;
-		began = Time.Now;
+		elapsedRound = 0;
 		ResetTimers( true );
-		nextWave = refresh = 0;
+		refresh = 0;
 		return true;
 	}
 
@@ -169,6 +169,7 @@ public sealed partial class DeadlockLaneRoutes
 		}
 		Winner = 5 - o.Team;
 		RoundLive = false;
+		foreach ( var bridge in GetComponentsInChildren<DeadlockBridge>() ) bridge.RestartClock( finished: true );
 		GetComponent<DeadlockEncounters>()?.RefreshCampRewards( this, reset: true );
 		RoundStatus = Winner == 2 ? "Amber wins" : "Sapphire wins";
 	}
@@ -299,14 +300,16 @@ public sealed partial class DeadlockLaneRoutes
 			return;
 		}
 		int previousMinute = RoundSeconds / 60;
-		RoundSeconds = (int)Math.Max( 0, Time.Now - began );
+		// StartMatch may run between scene ticks. Count only time simulated by this round.
+		elapsedRound += Time.Delta;
+		RoundSeconds = (int)elapsedRound;
 		if ( previousMinute != RoundSeconds / 60 )
 			GetComponent<DeadlockEncounters>()?.RefreshCampRewards( this, reset: false );
-		if ( Time.Now >= nextWave )
+		int scheduledWave = 1 + RoundSeconds / 30;
+		if ( Wave < scheduledWave )
 		{
 			RetireDefeated();
-			Wave++;
-			nextWave = began + Wave * 30f;
+			Wave = scheduledWave;
 			foreach ( var source in Departures )
 			{
 				var track = Tracks[source.TrackIndex];

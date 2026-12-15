@@ -55,15 +55,19 @@ public sealed partial class DeadlockBridge : Component
 	private GameObject display;
 	private readonly List<DeadlockBridgeBonus> awards = [];
 
+	private bool postgame, anchorClock;
+
 	protected override void OnEnabled()
 	{
 		start = Time.Now;
 		next = start + Delay;
 	}
 
-	internal void RestartClock()
+	internal void RestartClock( bool finished = false )
 	{
 		if ( !Networking.IsHost ) return;
+		postgame = finished;
+		anchorClock = !finished;
 		ClearDisplay();
 		foreach ( var bonus in awards ) if ( bonus.IsValid() ) bonus.Retire();
 		awards.Clear();
@@ -77,8 +81,14 @@ public sealed partial class DeadlockBridge : Component
 	protected override void OnUpdate()
 	{
 		if ( Scene.IsEditor || Items.Count == 0 || Interval <= 0 ) return;
-		if ( Networking.IsHost && !IsProxy )
+		if ( Networking.IsHost && !IsProxy && !postgame )
 		{
+			if ( anchorClock )
+			{
+				anchorClock = false;
+				start = Time.Now - Time.Delta;
+				next = start + Delay;
+			}
 			if ( Time.Now >= next )
 			{
 				// The interval runs from map start, even when the last item was collected late.
