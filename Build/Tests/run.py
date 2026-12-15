@@ -32,11 +32,12 @@ integration_groups = (
     ["region-check", "escort-check", "objective-check"],
     ["snow-check", "winter-check"],
     ["tunnel-check", "vent-check", "cooldown-check"],
+    ["match-push", "match-march"],
     smoke,
 )
 cases += ("pcm-check",)
 integration = {case for group in integration_groups for case in group}
-requires_verdict = integration | {"neutral-check", "traversal-check", "match-push", "empty-session"}
+requires_verdict = integration | {"neutral-check", "traversal-check", "empty-session"}
 selected = sys.argv[1:]
 if selected == ["--smoke"]:
     selected = smoke
@@ -132,7 +133,7 @@ with log.open("w", encoding="utf-8") as stderr:
             print(name, "selector warnings in console history", warnings.count("Failed to select a valid option"), flush=True)
         if len(selected) <= 3 and set(selected).intersection(("grab-check", "team-check", "bone-check", "escort-check",
                                                             "traversal-check", "shrine-check", "contest-check",
-                                                            "match-check", "match-push", "pit-check")):
+                                                            "match-check", "match-push", "match-march", "pit-check")):
             # Simulated ticks run synchronously. Allow outstanding resource loads
             # to complete on real editor frames before closing a standalone run.
             result = engine_tool("run_csharp", {"code": "await System.Threading.Tasks.Task.Delay(8000); return 8000;"}, 2001)

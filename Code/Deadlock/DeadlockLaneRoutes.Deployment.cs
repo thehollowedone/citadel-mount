@@ -32,21 +32,31 @@ public sealed partial class DeadlockLaneRoutes
 
 	public MountedLaneTrooper UnitAt( Departure source )
 	{
-		var unit = deployed.FirstOrDefault( d => d.Source == source )?.Unit;
-		return unit.IsValid() && unit.Health > 0 ? unit : null;
+		foreach ( var trip in deployed )
+			if ( trip.Source == source && trip.Unit.IsValid() && trip.Unit.Health > 0 ) return trip.Unit;
+		return null;
 	}
 
-	// The host chooses wave timing and composition. One live unit per marker
-	// keeps a repeated request from duplicating an in-flight or landed NPC.
-	public bool TryDeployTrooper( int team, int lane, int slot, bool medic = false )
+	// Manual deployment remains idempotent. Only the round clock can reinforce a live slot.
+	public bool TryDeployTrooper( int team, int lane, int slot, bool medic = false ) =>
+		Deploy( team, lane, slot, medic, false );
+
+	private bool Deploy( int team, int lane, int slot, bool medic, bool reinforce )
 	{
 		if ( !Active || !Networking.IsHost || Scene.IsEditor || team is not (2 or 3) ) return false;
-		RetireDefeated();
-		if ( deployed.Count >= 24 ) return false;
+		if ( !reinforce ) RetireDefeated();
 		int index = Tracks.FindIndex( t => t.Lane == lane && t.Slot == slot );
 		if ( index < 0 || Tracks[index].Points.Count < 2 ) return false;
 		var source = Departures.FirstOrDefault( d => d.Team == team && d.TrackIndex == index );
-		if ( source == null || !source.Anchor.IsValid() || !source.Anchor.Active || deployed.Any( d => d.Source == source ) ) return false;
+		if ( source == null || !source.Anchor.IsValid() || !source.Anchor.Active ) return false;
+		// Bound stalled waves per marker so a blocked lane cannot exhaust another lane's budget.
+		int survivors = 0;
+		foreach ( var other in deployed )
+		{
+			if ( other.Source != source ) continue;
+			survivors++;
+			if ( !reinforce || other.Suspended != null || survivors >= 3 ) return false;
+		}
 
 		var trip = new Deployment { Source = source };
 		var start = source.Anchor.WorldPosition;

@@ -51,7 +51,7 @@ Items marked **Stat bonuses** apply only the listed bonuses the mount supports. 
 
 Start with 800 souls in free play or at the beginning of each practice round. The host can hold **Use + Reload** for two seconds to start or end a round.
 
-Push lanes with the troopers, clear camps and fight the midboss. The round tracks the clock, waves and winner.
+Push lanes with the troopers, clear camps and fight the midboss. Reinforcements arrive every 30 seconds. Each spawn point supports up to three living troopers at a time.
 
 You can buy items with effects your character supports. If you own a component, the shop deducts its price from the upgrade and reuses its slot.
 
@@ -91,7 +91,7 @@ With the build installed and s&box closed, run the smoke tests from the reposito
 python Build/Tests/run.py --smoke
 ```
 
-Run `python Build/Tests/run.py --integration` for the full suite. It also checks Hideout practice targets, the cat, the juggling ball, glass, shop audio, soundscapes, Midtown objectives, snow, tunnels and vents. The editor closes between groups to release map resources.
+Run `python Build/Tests/run.py --integration` for the full suite. It also checks Hideout practice targets, the cat, the juggling ball, glass, shop audio, soundscapes, Midtown objectives, snow, tunnels and vents. The wave tests check reinforcements and let each team push unopposed against structures with reduced health. The editor closes between groups to release map resources.
 
 The tests start a temporary Sandbox session through `sbox-cli`. Logs, results and screenshots stay in `Build/Tests` and Git ignores them.
 

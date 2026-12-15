@@ -26,20 +26,29 @@ try
             if(target.PhaseTwoHealth>0)target.PhaseTwoHealth=40;
         }
         if(!routes.StartMatch())return new{Ready=true,Passed=false,rows};
-        int ticks=0;
+        int ticks=0,peak=0;
         bool exposed=false;
         var patron=targets.Single(t=>t.PhaseTwoHealth>0);
         for(;ticks<5400 && routes.RoundLive;ticks+=6)
         {
             Tick(6);
+            if(ticks%30==0)
+            {
+                var live=scene.GetAllComponents<Deadlock.MountedLaneTrooper>().Where(u=>u.MapTeam==team && u.Health>0).ToArray();
+                peak=Math.Max(peak,live.Length);
+                if(live.GroupBy(u=>u.LaneIndex).Any(g=>g.Count()>3))
+                    return new{Ready=true,Passed=false,team,ticks,peak,reason="wave limit"};
+            }
             exposed |= patron.PhaseTwo && patron.DamageTaken<patron.TotalHealth;
         }
         var left=targets.Where(t=>t.DamageTaken<t.TotalHealth).Select(t=>new{name=t.GetComponent<Deadlock.DeadlockEntity>().Classname,at=t.WorldPosition.ToString(),t.DamageTaken}).ToArray();
         var actors=routes.Departures.Select(m=>routes.UnitAt(m)).Where(n=>n.IsValid()).Select(n=>new{n.LaneIndex,n.Health,n.BlockedPlans,n.BlockedSteps,position=n.WorldPosition.ToString()}).ToArray();
-        rows.Add(new{team,ticks,exposed,routes.Winner,routes.RoundStatus,left,actors});
-        if(routes.Winner!=team || targets.Length!=15 || patron.DamageTaken!=80)return new{Ready=true,Passed=false,rows};
+        rows.Add(new{team,ticks,peak,exposed,routes.Winner,routes.RoundStatus,left,actors});
+        if(routes.Winner!=team || targets.Length!=15 || patron.DamageTaken!=80 || peak<=12)return new{Ready=true,Passed=false,rows};
         routes.EndMatch();
         Tick(5);
+        if(routes.Wave!=0 || routes.Winner!=0 || scene.GetAllComponents<Deadlock.MountedLaneTrooper>().Any(u=>u.MapTeam==team))
+            return new{Ready=true,Passed=false,team,reason="wave cleanup",rows};
     }
     return new{Ready=true,Passed=true,rows};
 }

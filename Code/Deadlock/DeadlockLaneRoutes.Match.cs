@@ -304,13 +304,13 @@ public sealed partial class DeadlockLaneRoutes
 			GetComponent<DeadlockEncounters>()?.RefreshCampRewards( this, reset: false );
 		if ( Time.Now >= nextWave )
 		{
-			nextWave = Time.Now + 30;
+			RetireDefeated();
 			Wave++;
+			nextWave = began + Wave * 30f;
 			foreach ( var source in Departures )
 			{
-				if ( UnitAt( source ).IsValid() ) continue;
 				var track = Tracks[source.TrackIndex];
-				TryDeployTrooper( source.Team, track.Lane, track.Slot, track.Slot == 3 );
+				Deploy( source.Team, track.Lane, track.Slot, track.Slot == 3, true );
 			}
 		}
 		if ( Time.Now < refresh ) return;

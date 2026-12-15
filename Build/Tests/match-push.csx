@@ -19,16 +19,25 @@ try
         return e.Classname=="info_super_trooper_spawn" && e.Get("teamnumber")=="3";
     }).ToArray();
     Tick(210);
+    var first=amber.Select(d=>routes.UnitAt(d)).ToArray();
     foreach(var marker in blue)routes.UnitAt(marker).GameObject.Destroy();
     Tick(2);
     bool cleared=blue.All(m=>!routes.UnitAt(m).IsValid());
     Tick(910);
     bool refilled=routes.Wave==2 && blue.All(m=>routes.UnitAt(m).IsValid());
+    var survivors=first.Where(n=>n.IsValid() && n.Health>0).ToArray();
+    var reinforcements=scene.GetAllComponents<Deadlock.MountedLaneTrooper>()
+        .Where(n=>n.MapTeam==2 && n.Health>0 && !first.Contains(n)).ToArray();
+    bool reinforced=survivors.Length>0 && reinforcements.Length>0 &&
+        survivors.Any(s=>reinforcements.Any(r=>r.LaneIndex==s.LaneIndex));
     for(int i=0;i<110 && targets.Any(t=>t.DamageTaken==0);i++)Tick(12);
     var health=targets.Select(t=>new{t.DamageTaken,at=t.WorldPosition.ToString()}).ToArray();
     var actors=amber.Select(m=>routes.UnitAt(m)).Where(n=>n.IsValid()).Select(n=>new{n.LaneIndex,n.Health,n.BlockedPlans,n.BlockedSteps,position=n.WorldPosition.ToString()}).ToArray();
-    var result=new{Ready=true,Passed=cleared && refilled && health.Length==3 && health.All(t=>t.DamageTaken>0),cleared,refilled,routes.Wave,health,actors};
+    var wave=routes.Wave;
     routes.EndMatch();
-    return result;
+    Tick(3);
+    bool retired=first.Concat(reinforcements).All(n=>!n.IsValid());
+    return new{Ready=true,Passed=cleared && refilled && reinforced && retired && health.Length==3 && health.All(t=>t.DamageTaken>0),
+        cleared,refilled,reinforced,retired,wave,health,actors,survived=survivors.Length,added=reinforcements.Length};
 }
 finally{scene.Destroy();}
