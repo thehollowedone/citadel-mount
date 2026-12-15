@@ -20,6 +20,11 @@ try
     var ledger=scene.GetSystem<Deadlock.DeadlockSoulLedger>();
     var rows=new List<object>();
     var errors=new List<string>();
+    if(encounters.ClockFont!=14 || encounters.ClockHeight!=20 || encounters.ClockWidth!=80 ||
+        encounters.ClockPadding!=5 || encounters.ClockRadius!=5 || encounters.ClockTop!=8 ||
+        Math.Abs(encounters.ClockBackground.a-144f/255f)>.005f)
+        return new{Ready=true,Passed=false,encounters.ClockFont,encounters.ClockHeight,encounters.ClockWidth,
+            encounters.ClockPadding,encounters.ClockRadius,encounters.ClockTop,alpha=encounters.ClockBackground.a};
     void CheckDraftButtons(string phase)
     {
         var buttons=scene.GetAllComponents<Deadlock.DeadlockEntity>().Where(e=>e.Classname=="citadel_pregame_hero_draft_button").ToArray();
@@ -42,6 +47,39 @@ try
         if(!routes.StartMatch())return new{Ready=true,Passed=false,reason="cannot start",count=targets.Length,stations=scene.GetAllComponents<Deadlock.DeadlockOrbStation>().Count(),rows};
         if(routes.StartMatch() || !ledger.InRound)errors.Add("double start or ledger");
         Tick(190);
+        if(team==2)
+        {
+            var view=new GameObject(true,"Clock test").Components.Create<CameraComponent>();
+            view.IsMainCamera=false;
+            view.Priority=-200;
+            var main=new GameObject(true,"Gameplay view").Components.Create<CameraComponent>();
+            main.IsMainCamera=true;
+            view.WorldPosition=Vector3.Up*24000;
+            var paint=routes.GetType().GetMethod("DrawRoundHud",instance);
+            var render=typeof(Scene).GetMethod("PreRender",instance|System.Reflection.BindingFlags.Public);
+            foreach(int width in new[]{640,1600})
+            {
+                using var frame=new Sandbox.Bitmap(width,200);
+                for(int repeat=0;repeat<3;repeat++)
+                {
+                    Tick(1);
+                    render.Invoke(scene,null);
+                    var bottom=(float)paint.Invoke(routes,new object[]{view,new Vector2(width,width*9/16),"Wave 1    Midboss in 540s\nPit bonus   Amber ×1   Sapphire ×2\nRift 2   Contested   75%   Closing soon"});
+                    if(bottom<50 || bottom>=width*9/16*.45f)errors.Add("panel height at "+width);
+                    view.RenderToBitmap(frame,true);
+                }
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(__CAPTURE_DIR__,$"match-hud-{width}.png"),frame.ToPng());
+                int ink=0;
+                for(int y=6;y<40;y++)for(int x=width/2-34;x<width/2+34;x++)
+                {
+                    var pixel=frame.GetPixel(x,y);
+                    if(pixel.r>.8f && pixel.g>.8f && pixel.b>.75f)ink++;
+                }
+                if(ink<12)errors.Add("missing clock at "+width);
+            }
+            view.GameObject.DestroyImmediate();
+            main.GameObject.DestroyImmediate();
+        }
         if(bridges.Length!=2 || bridges.Any(b=>b.Current==null))errors.Add("missing bridge pickup");
         CheckDraftButtons("round "+team);
         var count=routes.Departures.Count(d=>routes.UnitAt(d).IsValid());

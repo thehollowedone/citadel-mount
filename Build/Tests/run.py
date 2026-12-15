@@ -55,7 +55,7 @@ snippets = {name: (root / f"{name}.csx").read_text(encoding="utf-8") for name in
 for case in ("load-check", "region-check", "midtown-view"):
     if case in snippets:
         snippets[case] = snippets[case].replace("// WORLD_SIGNATURE", (root / "world-signature.csx").read_text(encoding="utf-8"))
-for view in ("hideout-light", "midtown-view", "glass-check", "window-diag", "label-check", "veil-check", "store-check", "io-check", "veil-diag", "orb-view", "health-hud"):
+for view in ("hideout-light", "midtown-view", "glass-check", "window-diag", "label-check", "veil-check", "store-check", "io-check", "veil-diag", "orb-view", "health-hud", "match-check"):
     if view in snippets:
         controls = (root / "view-controls.csx").read_text(encoding="utf-8")
         snippets[view] = snippets[view].replace("// VIEW_CONTROLS", controls).replace("__CAPTURE_DIR__", json.dumps(root.as_posix()))

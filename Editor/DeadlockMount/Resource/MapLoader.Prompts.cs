@@ -41,7 +41,7 @@ internal sealed partial class MapLoader
 		static Color Background( string css, string selector, Color fallback )
 		{
 			var value = Value( css, selector, "background-color" );
-			if ( value.StartsWith( '#' ) && value.Length is 4 or 7 )
+			if ( value.StartsWith( '#' ) && value.Length is 4 or 7 or 9 )
 				return Color.Parse( value ) ?? fallback;
 			if ( value.StartsWith( "rgba(", StringComparison.Ordinal ) && value.EndsWith( ')' ) &&
 				value[5..^1].Split( ',' ) is [var red, var green, var blue, var alpha] &&
@@ -53,5 +53,13 @@ internal sealed partial class MapLoader
 		hud.HintBackground = Background( hints, ".capLeft", hud.HintBackground );
 		hud.KeyBackground = Background( glyph, ".KeyboardKeyGlyphContainer", hud.KeyBackground );
 		hud.ShopAccent = Background( shop, ".inputTextContainer", hud.ShopAccent );
+		var top = ReadPanelStyle( "panorama/styles/citadel_hud_top_bar.vcss_c" );
+		hud.ClockFont = Pixels( Value( top, ".GameTime", "font-size" ), hud.ClockFont );
+		hud.ClockWidth = Pixels( Value( top, ".GameTime", "width" ), hud.ClockWidth );
+		hud.ClockHeight = Pixels( Value( top, ".GameTime", "height" ), hud.ClockHeight );
+		hud.ClockPadding = Pixels( Value( top, ".GameClock", "padding" ), hud.ClockPadding );
+		hud.ClockTop = Pixels( Value( top, ".GameClock", "margin-top" ), hud.ClockTop );
+		hud.ClockRadius = Pixels( Value( top, ".GameClock", "border-radius" ), hud.ClockRadius );
+		hud.ClockBackground = Background( top, ".GameClock", hud.ClockBackground );
 	}
 }

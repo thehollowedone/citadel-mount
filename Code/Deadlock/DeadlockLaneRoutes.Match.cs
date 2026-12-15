@@ -242,6 +242,86 @@ public sealed partial class DeadlockLaneRoutes
 		foreach ( var point in GetComponentsInChildren<DeadlockCapturePoint>() ) point.RestartClock( match );
 	}
 
+	private string lastStatus;
+	private string[] teamLines = [];
+	private int lastSecond = -1;
+	private string clockText;
+
+	private float DrawRoundHud( CameraComponent camera, Vector2 viewport, string details )
+	{
+		if ( viewport.x <= 0 || viewport.y <= 0 ) return 0;
+		var style = GetComponent<DeadlockEncounters>();
+		float scale = Math.Min( viewport.x / 540f, Math.Clamp( viewport.y / 900f, .9f, 2f ) );
+		float mid = viewport.x / 2, top = (style?.ClockTop ?? 8) * scale;
+		float padding = (style?.ClockPadding ?? 5) * scale;
+		float font = (style?.ClockFont ?? 14) * scale;
+		var corners = new Vector4( (style?.ClockRadius ?? 5) * scale );
+		var paper = new Color( .953f, .941f, .906f );
+		var background = style?.HintBackground ?? new Color( 0, 0, 0, .8f );
+		TextRendering.Scope Fit( string text, float size )
+		{
+			var scope = new TextRendering.Scope( text, paper, size, "Inter", 600 );
+			float width = scope.Measure().x;
+			float available = viewport.x - 8 * padding;
+			return width > available && available > 0
+				? new TextRendering.Scope( text, paper, size * available / width, "Inter", 600 ) : scope;
+		}
+		void Panel( TextRendering.Scope label, Vector2 center, Vector2 size, Color fill )
+		{
+			var canvas = camera.Hud;
+			canvas.DrawRect( new Rect( center - size * .5f, size ), fill, corners );
+			canvas.DrawText( label, center, TextFlag.Center );
+		}
+		if ( !RoundLive )
+		{
+			if ( string.IsNullOrEmpty( RoundStatus ) ) return 0;
+			var winner = Fit( RoundStatus, font * 1.35f );
+			var size = winner.Measure() + new Vector2( 6, 2 ) * padding;
+			Panel( winner, new Vector2( mid, top + size.y / 2 ), size, background );
+			return top + size.y;
+		}
+		if ( lastSecond != RoundSeconds )
+		{
+			lastSecond = RoundSeconds;
+			clockText = $"{lastSecond / 60:00}:{lastSecond % 60:00}";
+		}
+		var clock = Fit( clockText, font );
+		float w = Math.Max( clock.Measure().x, (style?.ClockWidth ?? 80) * scale ) + 2 * padding;
+		float h = Math.Max( clock.Measure().y, (style?.ClockHeight ?? 20) * scale ) + 2 * padding;
+		float row = top + h / 2;
+		Panel( clock, new Vector2( mid, row ), new Vector2( w, h ), style?.ClockBackground ?? background );
+		top += h + padding;
+		if ( lastStatus != RoundStatus )
+		{
+			lastStatus = RoundStatus;
+			teamLines = RoundStatus?.Split( '\n' ) ?? [];
+		}
+		if ( teamLines.Length == 2 )
+		{
+			var left = Fit( teamLines[0], font );
+			var right = Fit( teamLines[1], font );
+			float width = Math.Max( left.Measure().x, right.Measure().x ) + 4 * padding;
+			if ( 2 * width + w + 4 * padding <= viewport.x )
+			{
+				float shift = (w + width) / 2 + padding;
+				Panel( left, new Vector2( mid - shift, row ), new Vector2( width, h ), background );
+				Panel( right, new Vector2( mid + shift, row ), new Vector2( width, h ), background );
+			}
+			else
+			{
+				var stacked = Fit( RoundStatus, font );
+				float height = stacked.Measure().y + 2 * padding;
+				Panel( stacked, new Vector2( mid, top + height / 2 ), new Vector2( width, height ), background );
+				top += height + padding;
+			}
+		}
+		if ( string.IsNullOrEmpty( details ) ) return top;
+		var info = Fit( details, font );
+		var box = info.Measure() + new Vector2( 4, 2 ) * padding;
+		Panel( info, new Vector2( mid, top + box.y / 2 ), box, background );
+		return top + box.y;
+	}
+
 	private void UpdateMatch()
 	{
 		if ( Scene.IsEditor || Departures.Count != 24 ) return;
@@ -261,30 +341,22 @@ public sealed partial class DeadlockLaneRoutes
 				pit = GetComponentsInChildren<DeadlockMidboss>().FirstOrDefault();
 				nextPitLookup = Time.Now + 1;
 			}
-			string text = RoundLive ? $"{RoundSeconds / 60:00}:{RoundSeconds % 60:00}   Wave {Wave}\n{RoundStatus}" : RoundStatus;
+			string text = RoundLive ? $"Wave {Wave}" : null;
 			if ( RoundLive && pit.IsValid() )
 			{
-				if ( pit.Waiting ) text += $"\nMidboss in {Math.Max( 0, pit.SpawnAt - RoundSeconds )}s";
+				if ( pit.Waiting ) text += $"    Midboss in {Math.Max( 0, pit.SpawnAt - RoundSeconds )}s";
 				if ( pit.AmberStacks + pit.SapphireStacks > 0 )
 					text += $"\nPit bonus   Amber ×{pit.AmberStacks}   Sapphire ×{pit.SapphireStacks}";
 			}
 			if ( RoundLive && GetComponent<DeadlockRift>() is { Active: true, Status: { Length: > 0 } status } )
 				text += "\n" + status;
-			if ( !string.IsNullOrEmpty( text ) )
-			{
-				float scale = Math.Min( Screen.Width / 680f, Math.Min( Screen.Height / 800f, 2f ) );
-				float height = 12 + 23 * (1 + text.Count( c => c == '\n' ));
-				float width = RoundLive ? 640 : 220;
-				var size = new Vector2( width, height ) * scale;
-				var center = new Vector2( Screen.Width * .5f, 12 * scale + size.y * .5f );
-				var hud = Scene.Camera.Hud;
-				hud.DrawRect( new Rect( center - size * .5f, size ), new Color( .09f, .075f, .07f, .9f ), new Vector4( 5 * scale ) );
-				hud.DrawText( new TextRendering.Scope( text, new Color( .953f, .941f, .906f ), 17 * scale, "Inter", 700 ), center, TextFlag.Center );
-			}
+			float bottom = RoundLive || Winner != 0
+				? DrawRoundHud( Scene.Camera, new Vector2( Screen.Width, Screen.Height ), text ) : 0;
 			if ( Networking.IsHost && (pressed || (!RoundLive && Input.Down( "Reload" )) || Winner != 0) )
 			{
 				var keys = $"{Input.GetButtonOrigin( "Use" ) ?? "Use"} + {Input.GetButtonOrigin( "Reload" ) ?? "Reload"}";
-				DeadlockHud.Prompt( this, RoundLive ? "Hold to stop match" : "Hold to start match", keys, RoundLive ? .26f : .12f );
+				float y = Math.Max( RoundLive ? .26f : .12f, bottom / Math.Max( 1, Screen.Height ) + .04f );
+				DeadlockHud.Prompt( this, RoundLive ? "Hold to stop match" : "Hold to start match", keys, y );
 			}
 		}
 		else

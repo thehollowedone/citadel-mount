@@ -5,6 +5,13 @@ namespace Deadlock;
 public sealed partial class DeadlockEncounters
 {
 	[Property] public float HintFont { get; set; } = 20;
+	[Property] public float ClockFont { get; set; } = 16;
+	[Property] public float ClockWidth { get; set; } = 84;
+	[Property] public float ClockHeight { get; set; } = 22;
+	[Property] public float ClockPadding { get; set; } = 6;
+	[Property] public float ClockTop { get; set; } = 10;
+	[Property] public float ClockRadius { get; set; } = 4;
+	[Property] public Color ClockBackground { get; set; } = new( 0, 0, 0, .7f );
 	[Property] public float KeyFont { get; set; } = 16;
 	[Property] public Color HintBackground { get; set; } = new( 0, 0, 0, .8f );
 	[Property] public Color KeyBackground { get; set; } = new( .2f, .2f, .2f );
