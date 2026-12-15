@@ -50,6 +50,27 @@ public sealed partial class DeadlockStore
 		}
 	}
 
+	// Tiers have different column counts and row heights. Follow the visible grid
+	// across tier boundaries and keep focus in place at the edge of the page.
+	private int Neighbor( int index, int dx, int dy )
+	{
+		var origin = cards[index].Card.Center;
+		int best = index;
+		float score = float.MaxValue;
+		for ( int i = 0; i < cards.Count; i++ )
+		{
+			var delta = cards[i].Card.Center - origin;
+			float forward = delta.x * dx + delta.y * dy;
+			float sideways = Math.Abs( delta.x * dy - delta.y * dx );
+			if ( forward <= 0 || sideways > forward ) continue;
+			float distance = forward + 2 * sideways;
+			if ( distance >= score ) continue;
+			best = i;
+			score = distance;
+		}
+		return best;
+	}
+
 	private void DrawCatalog( GameObject pawn, bool mounted, Vector2 viewport, DeadlockMapTrigger shop )
 	{
 		float scale = Math.Min( viewport.x/1600f, viewport.y/900f );
@@ -94,11 +115,10 @@ public sealed partial class DeadlockStore
 				if(cards[i].Card.IsInside(pointer)) { selected=hover=i; break; }
 		if ( shop.IsValid() && !click )
 		{
-			int step = Input.Keyboard.Pressed("Left") ? -1 : Input.Keyboard.Pressed("Right") ? 1 : 0;
-			int stride = Columns(cards[selected].Item.Tier);
-			if(Input.Keyboard.Pressed("Down")) step=stride;
-			if(Input.Keyboard.Pressed("Up")) step=-stride;
-			selected=(selected+cards.Count+step)%cards.Count;
+			if ( Input.Keyboard.Pressed( "Up" ) ) selected = Neighbor( selected, 0, -1 );
+			else if ( Input.Keyboard.Pressed( "Down" ) ) selected = Neighbor( selected, 0, 1 );
+			else if ( Input.Keyboard.Pressed( "Left" ) ) selected = Neighbor( selected, -1, 0 );
+			else if ( Input.Keyboard.Pressed( "Right" ) ) selected = Neighbor( selected, 1, 0 );
 		}
 		var focus=cards[selected].Item;
 		if ( shop.IsValid() && shop.ShopAudio.IsValid() )

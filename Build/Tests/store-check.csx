@@ -224,6 +224,8 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         var safe=browse!=null && (practice ? Buy(browse.Key) && Sell(browse.Key) : !Buy(browse.Key)) &&
             ledger.Balance(player)==remaining && store.ItemValue(player)==1600;
         var wells=new List<int>();
+        var neighbor=store.GetType().GetMethod("Neighbor",flags);
+        var pages=new List<int>();
         foreach(var section in new[]{0,2,1})
         {
             store.GetType().GetField("section",flags).SetValue(store,section);
@@ -235,6 +237,27 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
             }
             System.IO.File.WriteAllBytes(System.IO.Path.Combine(__CAPTURE_DIR__,$"store-{name}-{section}-{mount.GetType().Assembly.GetName().Version}.png"),frame.ToPng());
             wells.Add(Contrast(560,211,24));
+            var grid=(List<(Deadlock.DeadlockStore.Listing Item,Rect Card)>)store.GetType().GetField("cards",flags).GetValue(store);
+            int Move(int from,int dx,int dy)=>(int)neighbor.Invoke(store,new object[]{from,dx,dy});
+            var reachable=new HashSet<int>{0};
+            var queue=new Queue<int>();
+            queue.Enqueue(0);
+            while(queue.Count>0)
+            {
+                int from=queue.Dequeue();
+                foreach(var (dx,dy) in new[]{(1,0),(-1,0),(0,1),(0,-1)})
+                {
+                    int to=Move(from,dx,dy);
+                    var delta=grid[to].Card.Center-grid[from].Card.Center;
+                    if(to!=from && delta.x*dx+delta.y*dy<=0) throw new Exception("Shop focus moved backwards");
+                    if(reachable.Add(to)) queue.Enqueue(to);
+                }
+            }
+            int bottom=grid.FindLastIndex(c=>c.Item.Tier==1);
+            if(grid[Move(bottom,0,1)].Item.Tier!=3 || Move(0,-1,0)!=0 || Move(0,1,0)!=1)
+                throw new Exception($"Shop navigation crossed the wrong tier in section {section}");
+            pages.Add(reachable.Count);
+            if(reachable.Count!=grid.Count) throw new Exception($"Only {reachable.Count}/{grid.Count} cards reachable in section {section}");
         }
         int Contrast(int cx,int cy,int radius)
         {
@@ -251,7 +274,7 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         var filled=Contrast(68,641,22);
         var empty=Contrast(363,641,22);
         var highlight=frame.GetPixel(58,50);
-        var menu=counts.Length==3 && counts.All(c=>c.tiers==4) && links>0 && safe && art>=18 &&
+        var menu=pages.Sum()==store.ShopItems.Count && counts.Length==3 && counts.All(c=>c.tiers==4) && links>0 && safe && art>=18 &&
             store.ShopItems.Count(i=>i.Supported)==4 && wells.All(n=>n>20) && filled>20 && empty<filled;
         camera.GameObject.DestroyImmediate();
         ledger.BeginRound();
