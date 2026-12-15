@@ -75,6 +75,22 @@ try
     var press=(Component.IPressable)back;
     var use=new Component.IPressable.Event(pc,null);
     bool canPress=press.CanPress(use) && press.GetTooltip(new Component.IPressable.Event(null,null))?.Title=="Return to Hideout";
+    var view=new GameObject(true,"Travel view").Components.Create<CameraComponent>();
+    view.IsMainCamera=true;
+    Tick(1);
+    var hover=typeof(PlayerController).GetMethod("SwitchHovered",System.Reflection.BindingFlags.NonPublic |
+        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+    var binding=pc.UseButton;
+    pc.UseButton="Use";
+    hover.Invoke(pc,new object[]{back});
+    bool focused=pc.Hovered==back && press.GetTooltip(use)==null;
+    pc.UseButton="";
+    bool unbound=press.GetTooltip(use)?.Title=="Return to Hideout";
+    pc.UseButton=binding;
+    hover.Invoke(pc,new object[]{null});
+    bool blurred=pc.Hovered==null && press.GetTooltip(use)?.Title=="Return to Hideout";
+    view.GameObject.DestroyImmediate();
+    if(!focused || !unbound || !blurred)return new{Ready=true,Passed=false,focused,unbound,blurred};
     bool returned=await back.TryTravel(pc);
     var home=Portal();
     canPress &= home.IsValid() && ((Component.IPressable)home).GetTooltip(new Component.IPressable.Event(null,null))?.Title=="Enter training";

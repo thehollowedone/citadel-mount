@@ -20,7 +20,12 @@ internal static class DeadlockHud
 		e.Source is PlayerController { Active: true, IsProxy: false } pc && pc.Hovered == owner;
 
 	internal static Component.IPressable.Tooltip? Tooltip( Component owner, Component.IPressable.Event e,
-		Component.IPressable.Tooltip hint ) => Focused( owner, e ) ? null : hint;
+		Component.IPressable.Tooltip hint )
+	{
+		if ( !Focused( owner, e ) ) return hint;
+		if ( owner.GetComponentInParent<DeadlockStore>()?.CoversHud == true ) return null;
+		return string.IsNullOrWhiteSpace( ((PlayerController)e.Source).UseButton ) ? hint : null;
+	}
 
 	internal static void Look( Component owner, Component.IPressable.Event e, string action )
 	{

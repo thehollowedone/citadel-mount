@@ -76,20 +76,30 @@ try
     var toggle=store.GetType().GetField("menuToggle",privateInstance);
     var browsing=store.GetType().GetProperty("Browsing");
     bool shopCover;
+    var portal=scene.GetAllComponents<Deadlock.DeadlockTrainingPortal>().Single();
+    var observer=new GameObject(true,"Prompt observer").Components.Create<PlayerController>();
+    observer.UseButton="";
+    var hover=typeof(PlayerController).GetMethod("SwitchHovered",privateInstance|System.Reflection.BindingFlags.Public);
+    hover.Invoke(observer,new object[]{portal});
+    var request=new Component.IPressable.Event(observer,null);
+    bool HasHint()=>((Component.IPressable)portal).GetTooltip(request)!=null;
+    bool beforeShop=HasHint();
     try
     {
         toggle.SetValue(store,true);
-        shopCover=Draw()==0;
+        shopCover=beforeShop && !HasHint() && Draw()==0;
         toggle.SetValue(store,false);
         browsing.SetValue(store,true);
-        shopCover &= Draw()==0;
+        shopCover &= !HasHint() && Draw()==0;
     }
     finally
     {
         toggle.SetValue(store,false);
         browsing.SetValue(store,false);
     }
-    shopCover &= Draw()==visible;
+    shopCover &= HasHint() && Draw()==visible;
+    hover.Invoke(observer,new object[]{null});
+    observer.GameObject.DestroyImmediate();
     int ivory=0,red=0;
     for(int y=0;y<400;y++)for(int x=0;x<1280;x++){
         var p=image.GetPixel(x,y);
