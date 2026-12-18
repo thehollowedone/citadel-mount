@@ -19,6 +19,18 @@ public sealed partial class DeadlockMount
 		}
 	}
 
+	// The hero table's killer share is 1.25 by design: a hero kill pays the killer more than the orb carries.
+	internal float[] HeroShares()
+	{
+		lock ( _resolvedVData )
+		{
+			_vdata ??= ReadAllVData();
+			var values = genericData?.GetFloatArray( "m_flHeroKillGoldShareFrac" );
+			return values is { Length: > 0 and <= 12 } && values[0] == 1.25f && values.All( v => v is > 0 and <= 2 )
+				? values : [];
+		}
+	}
+
 	internal int DealerHealthPenalty()
 	{
 		lock ( _resolvedVData )

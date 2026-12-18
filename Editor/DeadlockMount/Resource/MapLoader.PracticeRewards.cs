@@ -69,6 +69,7 @@ internal sealed partial class MapLoader
 					}
 				}
 				station.TrooperShares = Host.TrooperShares();
+				station.HeroShares = Host.HeroShares();
 				station.Hit = FindParticleSound( Host, data?.GetString( "m_strOrbHitConfirm" ) ?? "Player.ClaimOrb.Hit" );
 				station.Lifetime = Read( "m_flLifeTime", .7f, 5 );
 				station.Immunity = Math.Min( station.Lifetime * .5f, Read( "m_flInvulDuration", .2f, 1 ) );

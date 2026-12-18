@@ -181,6 +181,7 @@ public sealed partial class DeadlockSouls : Component, Component.IDamageable
 	[Sync( SyncFlags.FromHost )] public int OwnerTeam { get; private set; }
 	[Sync( SyncFlags.FromHost )] public float Lifetime { get; private set; }
 	[Sync( SyncFlags.FromHost )] public bool Denied { get; private set; }
+	[Sync( SyncFlags.FromHost )] public bool HeroKill { get; private set; }
 	[Sync( SyncFlags.FromHost )] public GameObject Recipient { get; private set; }
 	private Component preferred;
 	private DeadlockSoulLedger ledger;
@@ -237,16 +238,16 @@ public sealed partial class DeadlockSouls : Component, Component.IDamageable
 	public bool Claimable => Flying && Total == 0 && (trainer ? Stage == PracticeStage.Ready : age >= immunity && age < Lifetime);
 
 	public static DeadlockSouls LaunchLane( DeadlockOrbStation station, Vector3 position, Vector3 direction,
-		int ownerTeam, int amount, GameObject beneficiary = null )
+		int ownerTeam, int amount, GameObject beneficiary = null, bool heroKill = false )
 	{
 		if ( !Networking.IsHost || !station.IsValid() || ownerTeam is not (2 or 3) || amount is < 1 or > 10000 ||
 			station.Scene.GetSystem<DeadlockSoulLedger>() is not { InRound: true } ||
 			(beneficiary is not null && (!beneficiary.IsValid() || beneficiary.Scene != station.Scene)) ) return null;
-		return LaunchOrb( station, position, direction, ownerTeam, amount, beneficiary );
+		return LaunchOrb( station, position, direction, ownerTeam, amount, beneficiary, heroKill: heroKill );
 	}
 
 	private static DeadlockSouls LaunchOrb( DeadlockOrbStation station, Vector3 position, Vector3 direction,
-		int ownerTeam, int amount, GameObject beneficiary, bool practice = false )
+		int ownerTeam, int amount, GameObject beneficiary, bool practice = false, bool heroKill = false )
 	{
 		if ( !Networking.IsHost || !station.IsValid() || !station.Active || station.Scene.IsEditor ||
 			!float.IsFinite( position.LengthSquared ) || !float.IsFinite( direction.LengthSquared ) ||
@@ -268,6 +269,7 @@ public sealed partial class DeadlockSouls : Component, Component.IDamageable
 		pickup.map = station.GetComponentInParent<DeadlockEncounters>();
 		pickup.sideways = direction.WithZ( 0 ).Normal;
 		pickup.OwnerTeam = ownerTeam;
+		pickup.HeroKill = heroKill;
 		if ( practice ) pickup.Stage = PracticeStage.Rising;
 		pickup.RiseDelay = practice ? Game.Random.Float( station.PracticeDelayMin, station.PracticeDelayMax ) : 0;
 		pickup.Lifetime = practice ? station.PracticeCycle( pickup.RiseDelay ) : station.Lifetime;
@@ -489,7 +491,9 @@ public sealed partial class DeadlockSouls : Component, Component.IDamageable
 	private void Claim( GameObject player, bool denied )
 	{
 		int before = ledger.Balance( player );
-		var balance = ledger.Collect( this, player, !denied && profile.IsValid() ? profile.TrooperShares : null );
+		var shares = HeroKill && profile.IsValid() && profile.HeroShares is { Length: > 0 } ? profile.HeroShares
+			: !denied && profile.IsValid() ? profile.TrooperShares : null;
+		var balance = ledger.Collect( this, player, shares );
 		if ( balance == 0 ) return;
 		Credited = balance - before;
 		if ( GetComponent<SphereCollider>() is { } collider ) collider.Enabled = false;

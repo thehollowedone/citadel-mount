@@ -49,6 +49,7 @@ public sealed partial class DeadlockOrbStation : Component
 	[Property] public string Ambient { get; set; }
 	[Property] public string SpawnEffect { get; set; }
 	[Property] public float[] TrooperShares { get; set; } = [];
+	[Property] public float[] HeroShares { get; set; } = [];
 	[Property] public float Immunity { get; set; }
 	[Property] public float Speed { get; set; }
 	[Property] public float SideSpeed { get; set; }

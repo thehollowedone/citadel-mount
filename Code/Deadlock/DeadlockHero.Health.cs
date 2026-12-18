@@ -147,7 +147,7 @@ public sealed partial class DeadlockHero : Component.IDamageable
 		var routes = Scene.GetAllComponents<DeadlockLaneRoutes>().FirstOrDefault( r => r.Active );
 		if ( routes.IsValid() && routes.Winner > 0 ) return;
 		if ( routes.IsValid() && routes.RoundLive )
-			DeadlockSouls.LaunchLane( station, WorldPosition, WorldRotation.Right, DeadlockLaneRoutes.TeamFor( attacker ), KillSouls, attacker );
+			DeadlockSouls.LaunchLane( station, WorldPosition, WorldRotation.Right, DeadlockLaneRoutes.TeamFor( attacker ), KillSouls, attacker, heroKill: true );
 		else
 			DeadlockSouls.Launch( station, WorldPosition, WorldRotation.Right );
 	}
