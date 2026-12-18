@@ -238,6 +238,11 @@ public sealed partial class DeadlockHero
 	private bool AbilityReady( int index, DeadlockHeroData.Slot skill )
 		=> skill.Charges > 1 ? signatureCharges[index] > 0 : signatureTimers[index] <= 0;
 
+	/// <summary>State for the HUD ability row: the slot's remaining cooldown, live charges and recharge timer.</summary>
+	public float SignatureCooldownRemaining( int slot ) => signatureTimers[slot];
+	public int SignatureChargesLeft( int slot ) => signatureCharges[slot];
+	public float SignatureRechargeLeft( int slot ) => signatureRecharges[slot];
+
 	private void AbilitySpent( int index, DeadlockHeroData.Slot skill )
 	{
 		if ( skill.Charges > 1 )

@@ -37,10 +37,6 @@ public sealed class DeadlockHudLayer : GameObjectSystem<DeadlockHudLayer>
 	//   public float SignatureCooldownRemaining( int slot ) => signatureTimers[slot];
 	//   public int SignatureChargesLeft( int slot ) => signatureCharges[slot];
 	//   public float SignatureRechargeLeft( int slot ) => signatureRecharges[slot];
-	static readonly FieldInfo Timers = typeof( DeadlockHero ).GetField( "signatureTimers", BindingFlags.Instance | BindingFlags.NonPublic );
-	static readonly FieldInfo Charges = typeof( DeadlockHero ).GetField( "signatureCharges", BindingFlags.Instance | BindingFlags.NonPublic );
-	static readonly FieldInfo Recharges = typeof( DeadlockHero ).GetField( "signatureRecharges", BindingFlags.Instance | BindingFlags.NonPublic );
-
 	readonly DeadlockHeroVitals vitals;
 	readonly Texture soulGlyph;
 
@@ -72,9 +68,6 @@ public sealed class DeadlockHudLayer : GameObjectSystem<DeadlockHudLayer>
 	void DrawAbilityRow( HudPainter hud, DeadlockHero hero, Vector2 viewport, float scale )
 	{
 		var signatures = hero.Data.Signatures;
-		var timers = Timers?.GetValue( hero ) as float[];
-		var charges = Charges?.GetValue( hero ) as int[];
-		var recharges = Recharges?.GetValue( hero ) as float[];
 		float reduction = (hero.GearCooldownReduction + hero.BridgeStat( "MODIFIER_VALUE_COOLDOWN_REDUCTION_PERCENTAGE" )) * .01f;
 
 		for ( int i = 0; i < 4; i++ )
@@ -91,9 +84,9 @@ public sealed class DeadlockHudLayer : GameObjectSystem<DeadlockHudLayer>
 			hud.DrawRect( iconRect, skill is null ? DeadlockHudStyle.OffWhite.WithAlpha( InertOpacity * .25f )
 				: DeadlockHudStyle.OffWhite.WithAlpha( .22f ), new Vector4( 5 * scale ) );
 
-			float remaining = timers is not null && i < timers.Length ? timers[i] : 0;
-			int chargeCount = charges is not null && i < charges.Length ? charges[i] : 1;
-			float rechargeLeft = recharges is not null && i < recharges.Length ? recharges[i] : 0;
+			float remaining = hero.SignatureCooldownRemaining( i );
+			int chargeCount = hero.SignatureChargesLeft( i );
+			float rechargeLeft = hero.SignatureRechargeLeft( i );
 			if ( skill is not null && remaining > 0 )
 			{
 				// #AbilityImageCooldown: the offBlack&ee dim runs the cooldown down from the icon's top.
