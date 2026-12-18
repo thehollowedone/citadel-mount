@@ -47,7 +47,7 @@ Launch s&box and open [Mounted Games](https://sbox.game/news/update-26-06-17) on
 
 ## Hideout
 
-Practice claiming and denying souls, spar with the two training bots or shoot hoops. The juggling ball is separate from the basketball. Build up a streak and it shatters when it hits the floor.
+Practice claiming and denying souls and spar with the two training bots. Build up a juggling streak and it shatters when the ball hits the floor.
 
 Equip any item for free. The shop shows the total value of your equipped items. Upgrades replace their components, even when all 12 slots are full. Selling frees a slot without changing your soul balance.
 
