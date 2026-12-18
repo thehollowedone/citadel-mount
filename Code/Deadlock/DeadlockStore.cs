@@ -117,6 +117,13 @@ public sealed partial class DeadlockStore : Component
 
 	public string[] Items( GameObject pawn ) => ledger?.Slots( pawn ).ToArray() ?? [];
 
+	/// <summary>
+	/// The spirit a pawn's mounted gear adds: the TechPower its owned items carry (a spirit item's own property),
+	/// which the ability casts read for their spirit scaling. The hero's gear fields belong to its own files, so the
+	/// total lives here.
+	/// </summary>
+	public float TechPower( GameObject pawn ) => equipped.TryGetValue( pawn, out var gear ) ? gear.TechPower : 0f;
+
 	public int ItemValue( GameObject pawn )
 	{
 		if ( ledger is null ) return 0;
@@ -390,7 +397,9 @@ public sealed partial class DeadlockStore : Component
 		private float health, speed, appliedSpeed, regen, rest;
 		private float? previousDeficit;
 		private float combatUntil;
+		private float techPower;
 		internal bool InCombat => Time.Now < combatUntil;
+		internal float TechPower => techPower;
 
 		internal void Apply( Item item, bool purchased )
 		{
@@ -418,6 +427,7 @@ public sealed partial class DeadlockStore : Component
 			float bulletResist = 0, techResist = 0, fireRate = 0, moveSpeed = 0, cooldown = 0, lifesteal = 0, reload = 0;
 			float regenAmp = 0, attackRange = 0, closeRange = 0, closeDistance = 0, longRange = 0, longDistance = 0, npcDamage = 0, npcResist = 0;
 			regen = rest = 0;
+			techPower = 0;
 			foreach ( var item in applied.Values )
 			{
 				if ( item.Stats is { } stats )
@@ -446,6 +456,9 @@ public sealed partial class DeadlockStore : Component
 					longDistance += stats.GetValueOrDefault( "LongRangeBonusWeaponPowerMinRange" );
 					npcDamage += stats.GetValueOrDefault( "NonPlayerBonusWeaponPower" );
 					npcResist += stats.GetValueOrDefault( "NonPlayerBulletResist" );
+					// The game's spirit stat: the store whitelists it under the three names items use for it.
+					techPower += stats.GetValueOrDefault( "TechPower" ) + stats.GetValueOrDefault( "SpiritPower" ) +
+						stats.GetValueOrDefault( "SpiritPowerInnate" );
 					continue;
 				}
 				switch ( item.Key )

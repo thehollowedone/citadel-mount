@@ -59,7 +59,7 @@ public sealed class DeadlockAbilityLeap : DeadlockAbility
 		// Down hard: everything near the crash takes the impact and the game's stun.
 		var at = Hero.WorldPosition;
 		Play( Slot.ImpactParticle, at, Rotation.Identity, false );
-		DamageArea( at, Property( "ImpactRadius", 9f * DeadlockHeroData.UnitsPerMeter ), Slot.Damage,
+		DamageArea( at, Property( "ImpactRadius", 9f * DeadlockHeroData.UnitsPerMeter ), Scaled( "Damage", Slot.Damage ),
 			Property( "ImpactHeight", 6f * DeadlockHeroData.UnitsPerMeter ), DeadlockStatusSpec.Stun( Slot.Data, Hero.GameObject ) );
 		Finish();
 	}

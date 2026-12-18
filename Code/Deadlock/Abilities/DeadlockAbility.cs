@@ -11,10 +11,20 @@ public abstract class DeadlockAbility
 	{
 		Hero = hero;
 		Slot = slot;
+		// The shop keeps the gear's spirit total (the store owns the one place the items are summed). A cast
+		// exists for one cast, so this is its spirit for life.
+		spiritPower = hero.Scene.GetAllComponents<DeadlockStore>().FirstOrDefault( s => s.Active )?.TechPower( hero.GameObject ) ?? 0f;
 	}
 
 	protected DeadlockHero Hero { get; }
 	protected DeadlockHeroData.Slot Slot { get; }
+
+	/// <summary>
+	/// The hero's spirit from its mounted gear, read once at the cast. Scales the casts' damage and healing the
+	/// game's way, per the scale function on each property.
+	/// </summary>
+	protected float SpiritPower => spiritPower;
+	private readonly float spiritPower;
 
 	/// <summary>Whether the cast drives the hero's movement itself while it runs (a charge does).</summary>
 	public virtual bool ClaimsMovement => false;
@@ -49,6 +59,21 @@ public abstract class DeadlockAbility
 	/// <summary>An ability property from the game's VData, meters converted to game units.</summary>
 	protected float Property( string name, float fallback = 0f )
 		=> Slot.Data is null ? fallback : DeadlockHeroData.AbilityProperty( Slot.Data, name, fallback );
+
+	/// <summary>
+	/// A property value with the game's own spirit scaling applied. The game scales an ability property through the
+	/// scale function on it (<c>m_subclassScaleFunction</c>): a <c>scale_function_tech_damage</c> or a
+	/// <c>scale_function_healing_spirit_scale</c> carries <c>m_flStatScale</c>, the amount the value gains per point
+	/// of spirit (the grenade's Damage is 60 at 0.6, the charge's 30 at 1.4). A property with no such function, or
+	/// gear spirit of zero, comes back as it went in.
+	/// </summary>
+	protected float Scaled( string property, float value )
+	{
+		if ( spiritPower == 0f || Slot.Data is null ) return value;
+		var scale = Slot.Data.GetSubCollection( "m_mapAbilityProperties" )?.GetSubCollection( property )?
+			.GetSubCollection( "m_subclassScaleFunction" )?.GetFloatProperty( "m_flStatScale" ) ?? 0f;
+		return scale == 0f ? value : value + spiritPower * scale;
+	}
 
 	/// <summary>
 	/// Damages every damageable in the sphere but the hero, the way the game's area hits do, applying

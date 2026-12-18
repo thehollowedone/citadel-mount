@@ -122,7 +122,12 @@ public sealed partial class DeadlockMount
 		("LongRangeBonusWeaponPower", "MODIFIER_VALUE_LONG_RANGE_BULLET_DAMAGE_INCREASE"),
 		("LongRangeBonusWeaponPowerMinRange", "MODIFIER_VALUE_BONUS_BULLET_DAMAGE_LONG_RANGE_MIN_RANGE"),
 		("NonPlayerBonusWeaponPower", "MODIFIER_VALUE_WEAPON_DAMAGE_TO_NPC_INCREASE"),
-		("NonPlayerBulletResist", "MODIFIER_VALUE_BULLET_RESIST_NON_HERO")
+		("NonPlayerBulletResist", "MODIFIER_VALUE_BULLET_RESIST_NON_HERO"),
+		// Spirit. The game names the stat three ways (a flat TechPower, a SpiritPower alias, and the innate half of
+		// Counterspell), all typed MODIFIER_VALUE_TECH_POWER; the casts read the sum as the hero's spirit.
+		("TechPower", "MODIFIER_VALUE_TECH_POWER"),
+		("SpiritPower", "MODIFIER_VALUE_TECH_POWER"),
+		("SpiritPowerInnate", "MODIFIER_VALUE_TECH_POWER")
 	];
 
 	private static void ReadStoreTooltip( DeadlockStore.Listing item, KVObject data, Dictionary<string, string> labels )

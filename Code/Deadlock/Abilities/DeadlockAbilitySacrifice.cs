@@ -40,7 +40,9 @@ public sealed class DeadlockAbilitySacrifice : DeadlockAbility
 		nextTick = MathF.Max( Property( "TickRate", 0.25f ), 0.05f );
 
 		// The bite the hero gives up this tick, and the game's share of it each ally in the radius gets back.
-		var bite = Property( "DPS" ) * nextTick;
+		// The game scales the DPS with spirit too (scale_function_tech_damage), so a spirit-built Abrams
+		// gives up more and heals more by the same share.
+		var bite = Scaled( "DPS", Property( "DPS" ) ) * nextTick;
 		((Component.IDamageable)Hero).OnDamage( new DamageInfo { Attacker = Hero.GameObject, Position = Hero.WorldPosition, Damage = bite } );
 
 		var share = bite * Property( "HealingFactor", 70f ) * 0.01f;

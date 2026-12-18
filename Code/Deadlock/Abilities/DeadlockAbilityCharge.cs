@@ -81,7 +81,7 @@ public sealed class DeadlockAbilityCharge : DeadlockAbility
 			if ( !damaged )
 			{
 				damaged = true;
-				var hit = new DamageInfo { Attacker = Hero.GameObject, Position = trace.EndPosition, Damage = Slot.Damage };
+				var hit = new DamageInfo { Attacker = Hero.GameObject, Position = trace.EndPosition, Damage = Scaled( "Damage", Slot.Damage ) };
 				DeadlockStatus.ScaleIncoming( trace.GameObject, hit );
 				victim.OnDamage( hit );
 				DeadlockStatus.Apply( trace.GameObject, DeadlockStatusSpec.Stun( Slot.Data, Hero.GameObject ) );

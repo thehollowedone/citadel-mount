@@ -94,7 +94,7 @@ public sealed class DeadlockAbilities
 		MoveSpeedBonus = SprintSpeedBonus = 0f;
 	}
 
-	// The casts of the first batch, by the ability class the game's VData names. A class without one here stays
+	// The implemented casts, by the ability class the game's VData names. A class without one here stays
 	// inert: no cast, no cooldown, exactly as the slots were before.
 	private DeadlockAbility Create( DeadlockHeroData.Slot slot ) => slot.Kind switch
 	{
@@ -103,6 +103,8 @@ public sealed class DeadlockAbilities
 		"citadel_ability_bull_heal" => new DeadlockAbilitySacrifice( hero, slot ),
 		"ability_icepath" => new DeadlockAbilityIcePath( hero, slot ),
 		"ability_ice_grenade" => new DeadlockAbilityGrenade( hero, slot ),
+		"ability_icebeam" => new DeadlockAbilityIceBeam( hero, slot ),
+		"ability_ice_dome" => new DeadlockAbilityIceDome( hero, slot ),
 		_ => null,
 	};
 }
