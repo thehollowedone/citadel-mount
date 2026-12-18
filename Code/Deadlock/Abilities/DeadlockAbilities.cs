@@ -59,11 +59,21 @@ public sealed class DeadlockAbilities
 
 		if ( movement is not null )
 		{
-			movement.Tick( dt );
-			if ( movement.Finished )
+			// A cast that is done driving the hero (the flame dash's dash is over, its fire still burning) hands
+			// movement back and burns on as a running cast.
+			if ( !movement.Finished && !movement.ClaimsMovement )
 			{
-				movement.End();
+				running.Add( movement );
 				movement = null;
+			}
+			else
+			{
+				movement.Tick( dt );
+				if ( movement.Finished )
+				{
+					movement.End();
+					movement = null;
+				}
 			}
 		}
 
@@ -106,6 +116,18 @@ public sealed class DeadlockAbilities
 		"ability_ice_grenade" => new DeadlockAbilityGrenade( hero, slot ),
 		"ability_icebeam" => new DeadlockAbilityIceBeam( hero, slot ),
 		"ability_ice_dome" => new DeadlockAbilityIceDome( hero, slot ),
+		"citadel_ability_lightning_ball" => new DeadlockAbilityBallLightning( hero, slot ),
+		"citadel_ability_storm_cloud" => new DeadlockAbilityStormCloud( hero, slot ),
+		"citadel_ability_sticky_bomb" => new DeadlockAbilityStickyBomb( hero, slot ),
+		"citadel_ability_bebop_laser_beam" => new DeadlockAbilityLaserBeam( hero, slot ),
+		"ability_sleep_dagger" => new DeadlockAbilitySleepDagger( hero, slot ),
+		"ability_flame_dash" => new DeadlockAbilityFlameDash( hero, slot ),
+		"ability_fire_bomb" => new DeadlockAbilityFireBomb( hero, slot ),
+		"ability_warden_crowd_control" => new DeadlockAbilityCrowdControl( hero, slot ),
+		"citadel_ability_lash_down_strike" => new DeadlockAbilityDownStrike( hero, slot ),
+		"ability_lash_flog" => new DeadlockAbilityFlog( hero, slot ),
+		"citadel_ability_fissure_wall" => new DeadlockAbilityFissureWall( hero, slot ),
+		"citadel_ability_mobile_resupply" => new DeadlockAbilityResupply( hero, slot ),
 		_ => null,
 	};
 }

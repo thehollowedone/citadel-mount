@@ -1,3 +1,5 @@
+using System;
+
 namespace Deadlock;
 
 /// <summary>
@@ -97,6 +99,45 @@ public abstract class DeadlockAbility
 			receiver.OnDamage( hit );
 			DeadlockStatus.Apply( target, status );
 		}
+	}
+
+	/// <summary>
+	/// Applies <paramref name="status"/> to every damageable in the sphere but the hero, without touching their
+	/// health: the auras that burn or slow on their own cadence while the cast runs (the flame dash's trail, the
+	/// wall's slow).
+	/// </summary>
+	protected void StatusArea( Vector3 center, float radius, DeadlockStatusSpec status, float height = 0f )
+	{
+		if ( status is null || radius <= 0f ) return;
+
+		foreach ( var target in Hero.Scene.FindInPhysics( new Sphere( center, radius ) ) )
+		{
+			if ( !target.IsValid() || target == Hero.GameObject || target.IsDescendant( Hero.GameObject ) ) continue;
+			if ( target.GetComponentInParent<Component.IDamageable>() is null ) continue;
+			if ( height > 0f && target.WorldPosition.z - center.z > height ) continue;
+
+			DeadlockStatus.Apply( target, status );
+		}
+	}
+
+	/// <summary>Distance from a point to a from→end segment, what the line casts sweep by.</summary>
+	protected static float SegmentDistance( Vector3 point, Vector3 from, Vector3 end )
+	{
+		var across = end - from;
+		var along = Math.Clamp( Vector3.Dot( point - from, across ) / MathF.Max( Vector3.Dot( across, across ), 1f ), 0f, 1f );
+		return (point - (from + across * along)).Length;
+	}
+
+	/// <summary>
+	/// One-shot playback of an event the cast names outside its cast/impact pair. The game's loop events (the
+	/// channel's m_strChannelLoopSound, a projectile's .Lp) ride their own sources; a one-shot play of those would
+	/// never stop, so they stay silent here.
+	/// </summary>
+	protected static void PlaySound( string eventName, Vector3 at )
+	{
+		if ( string.IsNullOrWhiteSpace( eventName ) ) return;
+		if ( eventName.EndsWith( "Loop", StringComparison.OrdinalIgnoreCase ) || eventName.EndsWith( ".Lp", StringComparison.OrdinalIgnoreCase ) ) return;
+		DeadlockMapAudio.PlayEvent( eventName, at );
 	}
 
 	/// <summary>Plays one of the cast's particles through the hero's own effect plumbing.</summary>

@@ -83,7 +83,7 @@ public sealed class DeadlockAbilityIceBeam : DeadlockAbilityChannel
 			if ( !target.IsValid() || target == Hero.GameObject || target.IsDescendant( Hero.GameObject ) ) continue;
 			if ( target.GetComponentInParent<Component.IDamageable>() is not { } victim ) continue;
 			// The beam rides at the hero's chest; a unit's middle is what the game's width catches.
-			if ( DistanceToSegment( target.WorldPosition + Vector3.Up * 32f, from, end ) > width ) continue;
+			if ( SegmentDistance( target.WorldPosition + Vector3.Up * 32f, from, end ) > width ) continue;
 
 			struck.Add( target );
 			buildup[target] = buildup.GetValueOrDefault( target ) + tickCarry;
@@ -126,12 +126,5 @@ public sealed class DeadlockAbilityIceBeam : DeadlockAbilityChannel
 		DeadlockHero.StopEffect( ref beam );
 		beamEnd = null;
 		buildup.Clear();
-	}
-
-	private static float DistanceToSegment( Vector3 point, Vector3 from, Vector3 end )
-	{
-		var across = end - from;
-		var along = Math.Clamp( Vector3.Dot( point - from, across ) / MathF.Max( Vector3.Dot( across, across ), 1f ), 0f, 1f );
-		return (point - (from + across * along)).Length;
 	}
 }

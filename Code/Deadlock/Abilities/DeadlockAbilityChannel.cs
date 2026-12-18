@@ -38,8 +38,9 @@ public abstract class DeadlockAbilityChannel : DeadlockAbility
 	/// <summary>The game's HOLDS_AT_MAX_CHANNEL: the channel would hold at full length instead of ending there.</summary>
 	protected bool HoldsAtMax { get; }
 
-	/// <summary>Seconds the channel lasts (the ability's own duration).</summary>
-	protected float ChannelTime => Slot.Duration;
+	/// <summary>Seconds the channel lasts: the game keeps an ice beam's length in AbilityDuration, a storm cloud's
+	/// in AbilityChannelTime.</summary>
+	protected virtual float ChannelTime => Slot.Duration;
 
 	public override bool Cast( SceneTraceResult aim )
 	{

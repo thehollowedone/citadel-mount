@@ -36,12 +36,15 @@ public abstract class DeadlockAbilityZone : DeadlockAbility
 	/// <summary>The zone's own particle, played at its center.</summary>
 	protected virtual string ZoneParticle => null;
 
+	/// <summary>How far out the zone reaches (the ice dome's Radius, the resupply's HealRadius).</summary>
+	protected virtual float ZoneRadius => Property( "Radius" );
+
 	/// <summary>Seconds between applications of the aura (the game's aura modifiers last half a second).</summary>
 	protected virtual float ZoneInterval => 0.5f;
 
 	public override bool Cast( SceneTraceResult aim )
 	{
-		var radius = Property( "Radius" );
+		var radius = ZoneRadius;
 		if ( radius <= 0f || Slot.Duration <= 0f ) return false;
 
 		// The game drops its zone out there, within the cast's own reach of the hero.
@@ -138,7 +141,7 @@ public abstract class DeadlockAbilityZone : DeadlockAbility
 	private void Split( List<GameObject> friendly, List<GameObject> enemy )
 	{
 		var team = TeamOf( Hero.GameObject );
-		foreach ( var unit in Hero.Scene.FindInPhysics( new Sphere( volume.WorldPosition, Property( "Radius" ) ) ) )
+		foreach ( var unit in Hero.Scene.FindInPhysics( new Sphere( volume.WorldPosition, ZoneRadius ) ) )
 		{
 			if ( !unit.IsValid() || unit.GetComponentInParent<Component.IDamageable>() is null ) continue;
 			if ( TeamOf( unit ) == team && team > 0 )

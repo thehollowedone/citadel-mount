@@ -3,11 +3,12 @@ using System;
 namespace Deadlock;
 
 /// <summary>
-/// A thrown projectile, the shape of the grenade casts: it lobs at the game's own bullet speed and gravity
-/// (m_mapWeaponInfos' primary) and bursts on the first thing it touches, or at its life's end. The flight is the
-/// package's projectile primitive; the options below are the shapes the game names on other projectiles - its
-/// PROJECTILE_PASS_THROUGH_WORLD bit, TrackingSpeed, the sticky bomb's FuseTime, the goo grenade's MaxBounces -
-/// all off by default, for the future casts to set from their own VData.
+/// A thrown projectile, the shape of the grenade casts: it lobs at the game's own speed and gravity - the ability's
+/// <c>m_mapProjectileInfos</c> primary when it names one (the sticky bomb, the flask), else its weapon infos' primary -
+/// and bursts on the first thing it touches, or at its life's end. The flight is the package's projectile primitive;
+/// the options below are the shapes the game names on other projectiles - its PROJECTILE_PASS_THROUGH_WORLD bit,
+/// TrackingSpeed, the sticky bomb's FuseTime, the goo grenade's MaxBounces - all off by default, for the future casts
+/// to set from their own VData.
 /// </summary>
 public abstract class DeadlockAbilityProjectile : DeadlockAbility
 {
@@ -16,6 +17,7 @@ public abstract class DeadlockAbilityProjectile : DeadlockAbility
 	protected DeadlockParticleEffect trail;
 	private Vector3 velocity;
 	private float radius;
+	private float worldRadius;
 	private float life;
 	private GameObject homingTarget;
 	private Vector3 homingPoint;
@@ -46,28 +48,77 @@ public abstract class DeadlockAbilityProjectile : DeadlockAbility
 	/// <summary>What the throw is called in the scene.</summary>
 	protected virtual string ProjectileName => "Projectile";
 
+	/// <summary>Whether the throw carries a payload at all. The lightning ball throws none, only its shock aura.</summary>
+	protected virtual bool HasPayload => Slot.Damage > 0f;
+
+	/// <summary>Whether touching a unit bursts the throw. The ball flies through what it passes instead.</summary>
+	protected virtual bool DetonatesOnUnit => true;
+
+	// The throw's numbers live on the ability's own projectile infos when it names one, falling back to the weapon
+	// infos the grenade casts keep.
+	private KVObject ProjectileInfo => Slot.Data?.GetSubCollection( "m_mapProjectileInfos" )?.GetSubCollection( "primary" );
+
+	private KVObject WeaponInfo => Slot.Data?.GetSubCollection( "m_mapWeaponInfos" )?.GetSubCollection( "primary" );
+
+	/// <summary>Flight speed, units a second (the projectile infos' m_flSpeed, else the weapon's m_flBulletSpeed).</summary>
+	protected virtual float ThrowSpeed
+		=> MathF.Max( ProjectileInfo?.GetFloatProperty( "m_flSpeed", 0f ) is { } speed && speed > 0f ? speed
+			: WeaponInfo?.GetFloatProperty( "m_flBulletSpeed", 1600f ) ?? 1600f, 100f );
+
+	/// <summary>Upward speed added to the lob (the flask's m_flUpSpeed). Zero keeps the aim as thrown.</summary>
+	protected virtual float ThrowUpSpeed => ProjectileInfo?.GetFloatProperty( "m_flUpSpeed", 0f ) ?? 0f;
+
+	/// <summary>Gravity scale in flight (the projectile infos' m_flGravityScale, else the weapon's m_flBulletGravityScale).</summary>
+	protected virtual float ThrowGravityScale
+		=> ProjectileInfo is { } info ? info.GetFloatProperty( "m_flGravityScale", 1f )
+			: WeaponInfo?.GetFloatProperty( "m_flBulletGravityScale", 1f ) ?? 1f;
+
+	/// <summary>How far out the throw reaches units (m_flPhysicsRadius, else the weapon's m_flBulletRadius).</summary>
+	protected virtual float ThrowRadius
+		=> ProjectileInfo?.GetFloatProperty( "m_flPhysicsRadius", 0f ) is { } physics && physics > 0f ? physics
+			: MathF.Max( WeaponInfo?.GetFloatProperty( "m_flBulletRadius", 1.5f ) ?? 1.5f, 1f );
+
+	/// <summary>How far out the throw reaches the world (the weapon's m_flBulletRadiusVsWorld, the sleep dagger's 1.5
+	/// against its 24.5 unit reach). Defaults to the unit reach, as the grenade casts throw.</summary>
+	protected virtual float ThrowRadiusVsWorld
+		=> WeaponInfo?.GetFloatProperty( "m_flBulletRadiusVsWorld", ThrowRadius ) ?? ThrowRadius;
+
+	/// <summary>The throw's own particle (the projectile infos' m_particle, else the weapon's travel tracer).</summary>
+	protected virtual string ThrowParticle
+	{
+		get
+		{
+			var particle = ProjectileInfo?.GetStringProperty( "m_particle" );
+			return string.IsNullOrWhiteSpace( particle ) ? WeaponInfo?.GetStringProperty( "m_szBulletTravelTracerParticle" ) : particle;
+		}
+	}
+
 	public override bool Cast( SceneTraceResult aim )
 	{
-		if ( Slot.Damage <= 0f ) return false;
+		if ( !HasPayload ) return false;
 
-		// The throw is the game's own projectile: its speed, radius and gravity, from the ability's weapon infos.
-		var info = Slot.Data?.GetSubCollection( "m_mapWeaponInfos" )?.GetSubCollection( "primary" );
-		var speed = MathF.Max( info?.GetFloatProperty( "m_flBulletSpeed", 1600f ) ?? 1600f, 100f );
-		radius = MathF.Max( info?.GetFloatProperty( "m_flBulletRadius", 1.5f ) ?? 1.5f, 1f );
-
+		// The throw is the game's own projectile: its speed, radius and gravity, from the ability's projectile
+		// infos or weapon infos.
 		var from = Hero.WorldPosition + Vector3.Up * (Hero.StandingHeight * 0.7f);
 		var across = aim.EndPosition - from;
 		if ( across.Length < 16f ) return false;
 
 		projectile = new GameObject( true, ProjectileName );
 		projectile.WorldPosition = from;
-		velocity = across.Normal * speed;
+		radius = ThrowRadius;
+		worldRadius = ThrowRadiusVsWorld;
+		// An up speed (the flask's m_flUpSpeed) throws along the aim's heading and lifts on its own; the rest
+		// throw straight at what was aimed.
+		var up = ThrowUpSpeed;
+		velocity = up != 0f && across.WithZ( 0f ).Length > 1f
+			? across.WithZ( 0f ).Normal * ThrowSpeed + Vector3.Up * up
+			: across.Normal * ThrowSpeed;
 		life = LifeTime;
 		bouncesLeft = MaxBounces;
 		fuseLeft = FuseTime;
 		homingTarget = aim.GameObject.IsValid() ? aim.GameObject : null;
 		homingPoint = aim.EndPosition;
-		trail = Play( TracerParticle, from, Rotation.Identity, false, parent: projectile );
+		trail = Play( ThrowParticle, from, Rotation.Identity, false, parent: projectile );
 		Hero.Trigger( Slot.CastAction );
 		return true;
 	}
@@ -87,13 +138,13 @@ public abstract class DeadlockAbilityProjectile : DeadlockAbility
 			fuseLeft -= dt;
 			if ( fuseLeft > 0f )
 				return;
-			Detonate( projectile.WorldPosition );
+			Detonate( default, projectile.WorldPosition );
 			return;
 		}
 
 		life -= dt;
 		var from = projectile.WorldPosition;
-		velocity = velocity.WithZ( velocity.z - Hero.EffectiveGravity * GravityScale * dt );
+		velocity = velocity.WithZ( velocity.z - Hero.EffectiveGravity * ThrowGravityScale * dt );
 		Steer( from, dt );
 		var to = from + velocity * dt;
 
@@ -102,7 +153,29 @@ public abstract class DeadlockAbilityProjectile : DeadlockAbility
 			.WithoutTags( DeadlockHero.PassableTag, "trigger" )
 			.Run();
 
-		projectile.WorldPosition = trace.Hit ? trace.EndPosition : to;
+		// The game lets a throw reach units wider than it reaches the world (the sleep dagger's 24.5 unit bullet
+		// radius against its 1.5 unit bullet radius vs world). A fat trace that found nothing at the world's own
+		// reach was a graze: the throw keeps flying.
+		if ( trace.Hit && UnitAt( trace ) is null && worldRadius < radius )
+		{
+			var worldTrace = Hero.Scene.Trace.Ray( from, to ).Radius( worldRadius )
+				.IgnoreGameObjectHierarchy( Hero.GameObject )
+				.WithoutTags( DeadlockHero.PassableTag, "trigger" )
+				.Run();
+			if ( !worldTrace.Hit )
+			{
+				projectile.WorldPosition = to;
+				if ( life > 0f && to.z > -500f ) return;
+				Detonate( worldTrace, to );
+				return;
+			}
+			trace = worldTrace;
+		}
+
+		var unit = trace.Hit ? UnitAt( trace ) : null;
+		// A throw that passes through units keeps its flight position, not the contact point.
+		var throughUnit = unit is not null && !DetonatesOnUnit;
+		projectile.WorldPosition = trace.Hit && !throughUnit ? trace.EndPosition : to;
 
 		if ( trace.Hit )
 		{
@@ -111,7 +184,7 @@ public abstract class DeadlockAbilityProjectile : DeadlockAbility
 				Attach( trace );
 				return;
 			}
-			if ( UnitAt( trace ) is null )
+			if ( unit is null )
 			{
 				if ( bouncesLeft > 0 )
 				{
@@ -123,12 +196,14 @@ public abstract class DeadlockAbilityProjectile : DeadlockAbility
 				if ( PassThroughWorld && life > 0f && to.z > -500f )
 					return;
 			}
+			else if ( throughUnit && life > 0f && to.z > -500f )
+				return;
 		}
 
 		if ( !trace.Hit && life > 0f && to.z > -500f )
 			return;
 
-		Detonate( trace.Hit ? trace.EndPosition : to );
+		Detonate( trace, trace.Hit ? trace.EndPosition : to );
 	}
 
 	public override void End()
@@ -139,8 +214,8 @@ public abstract class DeadlockAbilityProjectile : DeadlockAbility
 		DeadlockHero.StopEffect( ref trail );
 	}
 
-	/// <summary>The burst: whatever the throw does where it lands.</summary>
-	protected abstract void Detonate( Vector3 at );
+	/// <summary>The burst: whatever the throw does where it lands. The trace is empty (no hit) when the life ran out.</summary>
+	protected abstract void Detonate( SceneTraceResult trace, Vector3 at );
 
 	/// <summary>Turns the flight toward what the cast aimed at, no faster than the option allows.</summary>
 	private void Steer( Vector3 from, float dt )
@@ -170,14 +245,33 @@ public abstract class DeadlockAbilityProjectile : DeadlockAbility
 			projectile.SetParent( trace.GameObject, true );
 	}
 
+	/// <summary>
+	/// Latches the throw to a unit it flew near, the game's trigger radius (the sticky bomb's m_flTriggerRadius),
+	/// without waiting for a direct touch. False: nothing in reach.
+	/// </summary>
+	protected bool TryAttachNear( float reach )
+	{
+		if ( !projectile.IsValid() || stuck || reach <= 0f ) return false;
+
+		foreach ( var target in Hero.Scene.FindInPhysics( new Sphere( projectile.WorldPosition, reach ) ) )
+		{
+			if ( !target.IsValid() || target == Hero.GameObject || target.IsDescendant( Hero.GameObject ) ) continue;
+			if ( target.GetComponentInParent<Component.IDamageable>() is null ) continue;
+			stuck = true;
+			velocity = Vector3.Zero;
+			projectile.SetParent( target, true );
+			return true;
+		}
+		return false;
+	}
+
+	/// <summary>Whether the throw is riding a unit or the world it stuck to.</summary>
+	protected bool Stuck => stuck;
+
 	/// <summary>Whether the trace struck a unit that can take the payload, as against the world.</summary>
 	private static Component.IDamageable UnitAt( SceneTraceResult trace )
 		=> trace.GameObject.IsValid() ? trace.GameObject.GetComponentInParent<Component.IDamageable>() : null;
 
 	/// <summary>How long the throw lives before it gives up (and bursts where it is).</summary>
 	protected virtual float LifeTime => 3f;
-
-	private float GravityScale => Slot.Data?.GetSubCollection( "m_mapWeaponInfos" )?.GetSubCollection( "primary" )?.GetFloatProperty( "m_flBulletGravityScale", 1f ) ?? 1f;
-
-	private string TracerParticle => Slot.Data?.GetSubCollection( "m_mapWeaponInfos" )?.GetSubCollection( "primary" )?.GetStringProperty( "m_szBulletTravelTracerParticle" );
 }

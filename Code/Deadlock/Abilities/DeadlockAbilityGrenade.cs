@@ -11,7 +11,7 @@ public sealed class DeadlockAbilityGrenade : DeadlockAbilityProjectile
 
 	protected override string ProjectileName => "Ice Grenade";
 
-	protected override void Detonate( Vector3 at )
+	protected override void Detonate( SceneTraceResult trace, Vector3 at )
 	{
 		Play( Slot.ImpactParticle, at, Rotation.Identity, false );
 		var slow = DeadlockStatusSpec.Slow( Slot.Data, Hero.GameObject );
