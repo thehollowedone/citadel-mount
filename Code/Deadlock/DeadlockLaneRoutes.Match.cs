@@ -265,24 +265,52 @@ public sealed partial class DeadlockLaneRoutes
 	private int lastSecond = -1;
 	private string clockText;
 
+	// citadel_hud_top_bar's .TimeLow/.TimeCritical swap the clock's pulse keyframes on, but the
+	// thresholds themselves are set by the game's scripts, which ship outside the VPK. 0 keeps the
+	// pulse off; when set, the clock pulses once the round clock passes the second count.
+	[Property] public float TimeLowSeconds { get; set; }
+	[Property] public float TimeCriticalSeconds { get; set; }
+
+	// The score rows' team crests, from the top bar's .team1/.team2 .TeamIcon; two fixed textures,
+	// cached for the process because their paths are constants.
+	static Texture teamIcon1, teamIcon2;
+
+	Texture TeamIcon( int team )
+	{
+		if ( team != 2 && team != 3 ) return null;
+		if ( teamIcon1 is null )
+			teamIcon1 = Texture.Load( DeadlockMounts.Path( "panorama/images/hud/core/icon_team1_psd.vtex" ), false );
+		if ( teamIcon2 is null )
+			teamIcon2 = Texture.Load( DeadlockMounts.Path( "panorama/images/hud/core/icon_team2_psd.vtex" ), false );
+		var icon = team == 2 ? teamIcon1 : teamIcon2;
+		return icon is { IsValid: true, IsError: false } ? icon : null;
+	}
+
 	private float DrawRoundHud( CameraComponent camera, Vector2 viewport, string details )
 	{
 		if ( viewport.x <= 0 || viewport.y <= 0 ) return 0;
 		var style = GetComponent<DeadlockEncounters>();
+		// .connectedToHideout .GameClock/.TeamNetworth: the top bar collapses in the hideout.
+		if ( style is { Training: true } ) return 0;
 		float scale = Math.Min( viewport.x / 540f, Math.Clamp( viewport.y / 900f, .9f, 2f ) );
 		float mid = viewport.x / 2, top = (style?.ClockTop ?? 8) * scale;
 		float padding = (style?.ClockPadding ?? 5) * scale;
 		float font = (style?.ClockFont ?? 14) * scale;
 		var corners = new Vector4( (style?.ClockRadius ?? 5) * scale );
+		// citadel_hud_top_bar: the clock and the score panels sit on .GameClock's #00000090, and
+		// .GameTime's text is offWhite at 90/255. The intro card and details keep their own fill.
 		var paper = new Color( .953f, .941f, .906f );
+		var clockTextColor = DeadlockHudStyle.OffWhite.WithAlpha( 144f / 255f );
 		var background = style?.HintBackground ?? new Color( 0, 0, 0, .8f );
-		TextRendering.Scope Fit( string text, float size )
+		var plate = style?.ClockBackground ?? DeadlockHudStyle.ClockBackground;
+		TextRendering.Scope Fit( string text, float size, Color? tint = null )
 		{
-			var scope = new TextRendering.Scope( text, paper, size, "Inter", 600 );
+			var color = tint ?? paper;
+			var scope = new TextRendering.Scope( text, color, size, "Inter", 600 );
 			float width = scope.Measure().x;
 			float available = viewport.x - 8 * padding;
 			return width > available && available > 0
-				? new TextRendering.Scope( text, paper, size * available / width, "Inter", 600 ) : scope;
+				? new TextRendering.Scope( text, color, size * available / width, "Inter", 600 ) : scope;
 		}
 		void Panel( TextRendering.Scope label, Vector2 center, Vector2 size, Color fill )
 		{
@@ -293,9 +321,9 @@ public sealed partial class DeadlockLaneRoutes
 		if ( !RoundLive )
 		{
 			if ( string.IsNullOrEmpty( RoundStatus ) ) return 0;
-			var winner = Fit( RoundStatus, font * 1.35f );
+			var winner = Fit( RoundStatus, font * 1.35f, clockTextColor );
 			var size = winner.Measure() + new Vector2( 6, 2 ) * padding;
-			Panel( winner, new Vector2( mid, top + size.y / 2 ), size, background );
+			Panel( winner, new Vector2( mid, top + size.y / 2 ), size, plate );
 			return top + size.y;
 		}
 		if ( lastSecond != RoundSeconds )
@@ -303,11 +331,26 @@ public sealed partial class DeadlockLaneRoutes
 			lastSecond = RoundSeconds;
 			clockText = $"{lastSecond / 60:00}:{lastSecond % 60:00}";
 		}
-		var clock = Fit( clockText, font );
-		float w = Math.Max( clock.Measure().x, (style?.ClockWidth ?? 80) * scale ) + 2 * padding;
-		float h = Math.Max( clock.Measure().y, (style?.ClockHeight ?? 20) * scale ) + 2 * padding;
+		var clock = Fit( clockText, font, clockTextColor );
+		// .GameTime adds its own padding 2px 10px and margin-top 1px inside the clock's padding 5.
+		float w = Math.Max( clock.Measure().x, (style?.ClockWidth ?? 80) * scale ) + 2 * padding + 20 * scale;
+		float h = Math.Max( clock.Measure().y, (style?.ClockHeight ?? 20) * scale ) + 2 * padding + 5 * scale;
 		float row = top + h / 2;
-		Panel( clock, new Vector2( mid, row ), new Vector2( w, h ), style?.ClockBackground ?? background );
+		// The authored TimeLow/TimeCritical pulses: 1.5s between #00000090 and #ebc93490, 1s between
+		// #6b0b0b90 and #ff0f0f90 with the panel scaling to 1.2 at the peak.
+		float lowWave = TimeLowSeconds > 0 && RoundSeconds >= TimeLowSeconds ? TriangleWave( Time.Now / 1.5f ) : 0;
+		float criticalWave = TimeCriticalSeconds > 0 && RoundSeconds >= TimeCriticalSeconds ? TriangleWave( Time.Now / 1f ) : 0;
+		var clockFill = criticalWave > lowWave
+			? Color.Lerp( DeadlockHudStyle.TimeCriticalFrom, DeadlockHudStyle.TimeCriticalPulse, criticalWave )
+			: lowWave > 0 ? Color.Lerp( DeadlockHudStyle.ClockBackground, DeadlockHudStyle.TimeLowPulse, lowWave )
+			: style?.ClockBackground ?? DeadlockHudStyle.ClockBackground;
+		if ( criticalWave > 0 )
+		{
+			float grow = 1 + .2f * criticalWave;
+			w *= grow;
+			h *= grow;
+		}
+		Panel( clock, new Vector2( mid, row ), new Vector2( w, h ), clockFill );
 		top += h + padding;
 		if ( lastStatus != RoundStatus )
 		{
@@ -316,20 +359,37 @@ public sealed partial class DeadlockLaneRoutes
 		}
 		if ( teamLines.Length == 2 )
 		{
-			var left = Fit( teamLines[0], font );
-			var right = Fit( teamLines[1], font );
-			float width = Math.Max( left.Measure().x, right.Measure().x ) + 4 * padding;
-			if ( 2 * width + w + 4 * padding <= viewport.x )
+			// The game's score rows carry each team's crest (.TeamIcon 30x26) and its wash
+			// (unit_status_v2's Team1Color/Team2Color); the mount's rows carry lane state text.
+			var tints = new[] { DeadlockHudStyle.Team1, DeadlockHudStyle.Team2 };
+			var icons = new[] { TeamIcon( 2 ), TeamIcon( 3 ) };
+			float plateWidth = 0, plateHeight = 0;
+			for ( int side = 0; side < 2; side++ )
 			{
-				float shift = (w + width) / 2 + padding;
-				Panel( left, new Vector2( mid - shift, row ), new Vector2( width, h ), background );
-				Panel( right, new Vector2( mid + shift, row ), new Vector2( width, h ), background );
+				var line = Fit( teamLines[side], font );
+				plateWidth = MathF.Max( plateWidth, line.Measure().x + 4 * padding + (icons[side] is not null ? 34 * scale : 0) );
+				plateHeight = MathF.Max( plateHeight, line.Measure().y + 2 * padding );
+			}
+			if ( 2 * plateWidth + w + 4 * padding <= viewport.x )
+			{
+				float shift = (w + plateWidth) / 2 + padding;
+				for ( int side = 0; side < 2; side++ )
+				{
+					var center = new Vector2( mid + (side == 0 ? -shift : shift), row );
+					Panel( Fit( teamLines[side], font, tints[side] ), center, new Vector2( plateWidth, plateHeight ), plate );
+					if ( icons[side] is not null )
+					{
+						var canvas = camera.Hud;
+						canvas.DrawTexture( icons[side], new Rect( center.x - plateWidth * .5f + 4 * scale,
+							row - 13 * scale, 30 * scale, 26 * scale ), tints[side] );
+					}
+				}
 			}
 			else
 			{
-				var stacked = Fit( RoundStatus, font );
+				var stacked = Fit( RoundStatus, font, clockTextColor );
 				float height = stacked.Measure().y + 2 * padding;
-				Panel( stacked, new Vector2( mid, top + height / 2 ), new Vector2( width, height ), background );
+				Panel( stacked, new Vector2( mid, top + height / 2 ), new Vector2( plateWidth, height ), plate );
 				top += height + padding;
 			}
 		}
@@ -357,6 +417,13 @@ public sealed partial class DeadlockLaneRoutes
 		var box = info.Measure() + new Vector2( 4, 2 ) * padding;
 		Panel( info, new Vector2( mid, top + box.y / 2 ), box, background );
 		return top + box.y;
+	}
+
+	// The pulse keyframes' 0->peak->0 loop, as a 0..1 triangle.
+	private static float TriangleWave( float t )
+	{
+		t -= MathF.Truncate( t );
+		return t < .5f ? t * 2 : (1 - t) * 2;
 	}
 
 	private void UpdateMatch()
