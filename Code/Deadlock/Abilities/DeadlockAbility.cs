@@ -51,10 +51,11 @@ public abstract class DeadlockAbility
 		=> Slot.Data is null ? fallback : DeadlockHeroData.AbilityProperty( Slot.Data, name, fallback );
 
 	/// <summary>
-	/// Damages every damageable in the sphere but the hero, the way the game's area hits do. Targets higher than
-	/// <paramref name="height"/> over the center (a leap's impact height) are missed.
+	/// Damages every damageable in the sphere but the hero, the way the game's area hits do, applying
+	/// <paramref name="status"/> to each and leaving it stunned or slowed by the game's own numbers. Targets higher
+	/// than <paramref name="height"/> over the center (a leap's impact height) are missed.
 	/// </summary>
-	protected void DamageArea( Vector3 center, float radius, float damage, float height = 0f )
+	protected void DamageArea( Vector3 center, float radius, float damage, float height = 0f, DeadlockStatusSpec status = null )
 	{
 		if ( damage <= 0f || radius <= 0f ) return;
 
@@ -66,7 +67,9 @@ public abstract class DeadlockAbility
 
 			var hit = new DamageInfo { Attacker = Hero.GameObject, Position = target.WorldPosition, Damage = damage };
 			hit.Tags.Add( "ability" );
+			DeadlockStatus.ScaleIncoming( target, hit );
 			receiver.OnDamage( hit );
+			DeadlockStatus.Apply( target, status );
 		}
 	}
 

@@ -4,8 +4,8 @@ namespace Deadlock;
 
 /// <summary>
 /// Kelvin's Ice Grenade (ability_ice_grenade): a lobbed projectile at the game's own bullet speed and gravity that
-/// bursts on the first thing it touches, damaging everything in its blast radius. The game also slows its victims;
-/// nothing here can slow an NPC yet.
+/// bursts on the first thing it touches, damaging everything in its blast radius and slowing it by the game's
+/// SlowPercent (32) for its SlowDuration (4), wearing the game's own slow modifier particle.
 /// </summary>
 public sealed class DeadlockAbilityGrenade : DeadlockAbility
 {
@@ -81,11 +81,16 @@ public sealed class DeadlockAbilityGrenade : DeadlockAbility
 		projectile = null;
 
 		Play( Slot.ImpactParticle, at, Rotation.Identity, false );
-		DamageArea( at, Property( "Radius", 6.5f * DeadlockHeroData.UnitsPerMeter ), Slot.Damage );
+		var slow = DeadlockStatusSpec.Slow( Slot.Data, Hero.GameObject );
+		slow.Particle = SlowParticle;
+		DamageArea( at, Property( "Radius", 6.5f * DeadlockHeroData.UnitsPerMeter ), Slot.Damage, status: slow );
 		Finish();
 	}
 
 	private float GravityScale => Slot.Data?.GetSubCollection( "m_mapWeaponInfos" )?.GetSubCollection( "primary" )?.GetFloatProperty( "m_flBulletGravityScale", 1f ) ?? 1f;
 
 	private string TracerParticle => Slot.Data?.GetSubCollection( "m_mapWeaponInfos" )?.GetSubCollection( "primary" )?.GetStringProperty( "m_szBulletTravelTracerParticle" );
+
+	// The slow lives on the game's own debuff modifier, whose particle the victims wear.
+	private string SlowParticle => Slot.Data?.GetSubCollection( "m_IceGrenadeSlowModifier" )?.GetStringProperty( "m_strParticleEffect" );
 }

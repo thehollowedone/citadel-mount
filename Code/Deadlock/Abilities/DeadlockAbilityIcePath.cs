@@ -5,7 +5,8 @@ namespace Deadlock;
 /// <summary>
 /// Kelvin's Ice Path (ability_icepath): freezes the ground along the aim into a road of the game's own path tiles
 /// (the body model of its modifier in the game's VData) that speeds the hero up for as long as they walk it. The
-/// game also slows enemies that touch the path; nothing here can slow an NPC yet.
+/// path slows no one in the game either: its modifier only buffs the units standing on it (no SlowPercent or
+/// SlowDuration in its VData, none in its tooltip), so there is nothing to apply to the enemies on it.
 /// </summary>
 public sealed class DeadlockAbilityIcePath : DeadlockAbility
 {

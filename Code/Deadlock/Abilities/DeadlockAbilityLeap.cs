@@ -4,8 +4,8 @@ namespace Deadlock;
 
 /// <summary>
 /// Abrams' Seismic Impact (citadel_ability_bull_leap): a leap that comes down on the aimed point and crashes
-/// there, damaging everything within the game's impact radius and height. The game also stuns its victims and
-/// makes the leap unstoppable; nothing here can stun an NPC, so they take the impact's damage only.
+/// there, damaging everything within the game's impact radius and height and stunning it for the game's
+/// StunDuration (1.6). The game also makes the leap unstoppable; nothing here tracks states like that yet.
 /// </summary>
 public sealed class DeadlockAbilityLeap : DeadlockAbility
 {
@@ -56,11 +56,11 @@ public sealed class DeadlockAbilityLeap : DeadlockAbility
 		airborne = false;
 		DeadlockHero.StopEffect( ref hover );
 
-		// Down hard: everything near the crash takes the impact.
+		// Down hard: everything near the crash takes the impact and the game's stun.
 		var at = Hero.WorldPosition;
 		Play( Slot.ImpactParticle, at, Rotation.Identity, false );
 		DamageArea( at, Property( "ImpactRadius", 9f * DeadlockHeroData.UnitsPerMeter ), Slot.Damage,
-			Property( "ImpactHeight", 6f * DeadlockHeroData.UnitsPerMeter ) );
+			Property( "ImpactHeight", 6f * DeadlockHeroData.UnitsPerMeter ), DeadlockStatusSpec.Stun( Slot.Data, Hero.GameObject ) );
 		Finish();
 	}
 

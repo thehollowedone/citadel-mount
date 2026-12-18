@@ -4,9 +4,9 @@ namespace Deadlock;
 
 /// <summary>
 /// Abrams' Charge (citadel_ability_bull_charge): a run at the game's charge speed, growing from its initial speed
-/// over the charge and steered toward where the hero looks, that damages the first enemy in its path and slams
-/// into walls. The game also drags its victim along and stuns them; nothing here can carry or stun an NPC yet, so
-/// they take the charge's damage only.
+/// over the charge and steered toward where the hero looks, that damages the first enemy in its path, stuns it for
+/// the game's StunDuration (0.3) and slams into walls. The game also drags its victim along; nothing here can carry
+/// an NPC yet, so they take the charge's damage and stun only.
 /// </summary>
 public sealed class DeadlockAbilityCharge : DeadlockAbility
 {
@@ -77,11 +77,14 @@ public sealed class DeadlockAbilityCharge : DeadlockAbility
 		if ( trace.GameObject.GetComponentInParent<Component.IDamageable>() is { } victim )
 		{
 			// In the game the charge drags its victim the rest of the way. Nothing here can carry an NPC,
-			// so the hero pushes through, the first enemy having taken the hit.
+			// so the hero pushes through, the first enemy having taken the hit and the charge's stun.
 			if ( !damaged )
 			{
 				damaged = true;
-				victim.OnDamage( new DamageInfo { Attacker = Hero.GameObject, Position = trace.EndPosition, Damage = Slot.Damage } );
+				var hit = new DamageInfo { Attacker = Hero.GameObject, Position = trace.EndPosition, Damage = Slot.Damage };
+				DeadlockStatus.ScaleIncoming( trace.GameObject, hit );
+				victim.OnDamage( hit );
+				DeadlockStatus.Apply( trace.GameObject, DeadlockStatusSpec.Stun( Slot.Data, Hero.GameObject ) );
 			}
 			return true;
 		}
