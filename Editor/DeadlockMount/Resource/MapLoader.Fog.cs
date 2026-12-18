@@ -60,6 +60,10 @@ internal sealed partial class MapLoader
 				case "env_cubemap_fog":
 					AddCubemapFog( entity, gameObject, entities );
 					break;
+
+				case "env_fog_controller":
+					AddFogController( entity, gameObject );
+					break;
 			}
 		}
 	}
@@ -87,6 +91,33 @@ internal sealed partial class MapLoader
 		fog.FalloffExponent = entity.GetFloat( "fogfalloffexponent", 1 );
 		fog.Height = endHeight - startHeight;
 		fog.VerticalFalloffExponent = entity.GetFloat( "fogverticalexponent", 1 );
+	}
+
+	/// <summary>
+	/// env_fog_controller, the classic distance fog. Spawnflags 1 marks the master, the controller players listen to
+	/// at start; its fog renders only while enabled (its TurnOn input), and both shipped maps author fogenable off —
+	/// their haze comes from the gradient, cubemap and volumetric fog above — so a disabled controller sets nothing.
+	/// The master carries no height keys, so its band is drawn well past the map in both directions to keep the
+	/// height factor out of the way. The second controller per map (the game's white blinded-state fog, driven by
+	/// inputs) and the scattering, blendtobackground and locallightscale keys have no s&amp;box fog to map onto.
+	/// </summary>
+	private static void AddFogController( MapEntity entity, GameObject gameObject )
+	{
+		if ( !entity.GetBool( "fogenable" ) || (entity.GetInt( "spawnflags" ) & 1) == 0 )
+			return;
+
+		// s&box's gradient fog reads its heights off its GameObject, like AddGradientFog's holder.
+		var holder = new GameObject( true, "fog controller" );
+		holder.SetParent( gameObject, false );
+		holder.WorldPosition = gameObject.WorldPosition - Vector3.Up * 65536;
+
+		var fog = holder.Components.Create<GradientFog>();
+		var color = ReadColor( entity, "fogcolor", [255, 255, 255] ) * entity.GetFloat( "HDRColorScale", 1 );
+		fog.Color = new Color( color.r, color.g, color.b, entity.GetFloat( "fogmaxdensity", 1 ) );
+		fog.StartDistance = entity.GetFloat( "fogstart" );
+		fog.EndDistance = entity.GetFloat( "fogend" );
+		fog.FalloffExponent = entity.GetFloat( "fogexponent", 1 );
+		fog.Height = 131072;
 	}
 
 	/// <summary>

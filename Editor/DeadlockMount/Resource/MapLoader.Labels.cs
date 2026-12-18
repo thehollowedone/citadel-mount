@@ -5,6 +5,14 @@ namespace Sandbox.Mounting.Deadlock;
 
 internal sealed partial class MapLoader
 {
+	/// <summary>
+	/// point_clientui_world_panel, the in-world signs. Every panel the shipped maps author uses the
+	/// hideout_in_world_label layout, one per css class the label stylesheet defines (dl_hideout's nine, plus the
+	/// practice map's trip back to the hideout), so the other hideout layouts never arrive as entities: the ranked
+	/// board is an info_offscreen_panorama_texture, which renders a native Panorama panel into a render attribute
+	/// its target models read — s&amp;box has no Panorama to draw it with, so it stays unset — and the release-vote
+	/// status is spawned by the vote these matches don't run.
+	/// </summary>
 	private static void BuildHideoutLabels( List<(MapEntity Entity, GameObject GameObject)> entities )
 	{
 		foreach ( var (panel, anchor) in entities )
@@ -30,6 +38,7 @@ internal sealed partial class MapLoader
 				"hideoutLabel voiceacting" => "Voice Acting",
 				"hideoutLabel shop" => "Shop",
 				"hideoutLabel tpSandbox" => "Training",
+				"hideoutLabel tpHideout" => "Hideout",
 				_ => null
 			};
 			if ( caption == null ) continue;

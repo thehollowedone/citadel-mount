@@ -254,6 +254,9 @@ PS
 	Texture2D g_tAmbientOcclusion < Channel( RGBA, Box( DeadlockAmbientOcclusion ), Linear ); OutputFormat( BC7 ); SrgbRead( false ); >;
 	Texture2D g_tRimLightMask < Channel( RGBA, Box( DeadlockRimLightMask ), Linear ); OutputFormat( BC7 ); SrgbRead( false ); >;
 	Texture2D g_tNprTransmissiveColor < Channel( RGBA, Box( DeadlockTransmissiveColor ), Srgb ); OutputFormat( BC7 ); SrgbRead( true ); >;
+	// generic.vfx keeps a classic RGB normal map, read when the importer flags g_flGenericNormal.
+	CreateInputTexture2D( DeadlockGenericNormal, Linear, 8, "None", "_mask", "Deadlock", Default4( 0.5, 0.5, 1, 1 ) );
+	Texture2D g_tGenericNormal < Channel( RGBA, Box( DeadlockGenericNormal ), Linear ); OutputFormat( BC7 ); SrgbRead( false ); >;
 
 	TextureAttribute( RepresentativeTexture, g_tColor );
 	TextureAttribute( LightSim_DiffuseAlbedoTexture, g_tColor );
@@ -268,6 +271,11 @@ PS
 	float4 g_vAmbientOcclusionChannel < Default4( 0, 0, 0, 0 ); >;
 	float g_flAmbientOcclusionSecondaryUv < Default( 0 ); >;
 	float4 g_vRimLightMaskChannel < Default4( 0, 0, 0, 0 ); >;
+
+	// The game's AO strengths, read as layer 1: how much of the texel's and the vertex colour alpha's occlusion applies.
+	float g_flTexelAOAmount < Default( 1 ); >;
+	float g_flVertexAOAmount < Default( 1 ); >;
+	float g_flGenericNormal < Default( 0 ); >;
 
 	//
 	// Albedo: color correction and tint, as rows of the 3x4 matrices Deadlock builds from the material
@@ -859,6 +867,9 @@ PS
 			albedo = lerp( albedo, albedo * vertexColor.rgb, vertexColorAmount );
 
 		float3 normalTs = DecodeHemiOctahedronNormal( normalRoughness.rg );
+		// generic.vfx keeps a classic signed RGB normal map instead of the packed one.
+		if ( g_flGenericNormal > 0.5 )
+			normalTs = normalize( g_tGenericNormal.Sample( g_sAniso, normalUv ).rgb * 2.0 - 1.0 );
 
 		// Back faces flip the vertex normal under the normal map, unless the material keeps the front one.
 		float3 vertexNormalWs = i.vNormalWs;
@@ -870,7 +881,10 @@ PS
 		float3 normalWs = TransformNormal( normalTs, vertexNormalWs, i.vTangentUWs, i.vTangentVWs );
 
 		float2 aoUv = g_flAmbientOcclusionSecondaryUv > 0.5 ? uv2 : uv;
-		float ambientOcclusion = saturate( SampleMask( g_tAmbientOcclusion, aoUv, g_vAmbientOcclusionChannel, 1.0 ) );
+		// The texel's occlusion, weakened by the material's amount; the vertex colour alpha carries the baked
+		// per-vertex shade, which its own amount scales (the props that paint something else into the alpha set 0).
+		float ambientOcclusion = lerp( 1.0, saturate( SampleMask( g_tAmbientOcclusion, aoUv, g_vAmbientOcclusionChannel, 1.0 ) ), g_flTexelAOAmount )
+			* lerp( 1.0, vertexColor.a, g_flVertexAOAmount );
 
 		#if S_NPR_OUTLINE
 		{

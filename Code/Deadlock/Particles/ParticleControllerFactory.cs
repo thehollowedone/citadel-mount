@@ -130,6 +130,7 @@ namespace Deadlock.Particles
                 ["C_OP_Cull"] = operatorInfo => new Cull(operatorInfo),
                 ["C_OP_CycleScalar"] = operatorInfo => new CycleScalar(operatorInfo),
                 ["C_OP_ControlpointLight"] = operatorInfo => new ControlpointLight(operatorInfo),
+                ["C_OP_CalculateVectorAttribute"] = operatorInfo => new CalculateVectorAttribute(operatorInfo),
                 ["C_OP_CylindricalDistanceToTransform"] = operatorInfo => new CylindricalDistanceToTransform(operatorInfo),
                 ["C_OP_DampenToCP"] = operatorInfo => new DampenToCP(operatorInfo),
                 ["C_OP_Decay"] = operatorInfo => new Decay(operatorInfo),

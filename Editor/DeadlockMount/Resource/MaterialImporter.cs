@@ -56,6 +56,7 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		[
 			("g_tColor", true, new( 1, 1, 1, 1 )),
 			("g_tNormalRoughness", false, new( 0.5f, 0.5f, 1, 1 )),
+			("g_tGenericNormal", false, new( 0.5f, 0.5f, 1, 1 )),
 			("g_tMetalness", false, new( 0, 0, 0, 0 )),
 			("g_tTintMask", false, new( 1, 1, 1, 1 )),
 			("g_tSelfIllumMask", false, new( 1, 1, 1, 1 )),
@@ -356,7 +357,9 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		}
 
 		BindMask( "g_tAmbientOcclusion", "g_tAmbientOcclusion", Red, "g_vAmbientOcclusionChannel" );
-		SetBool( "g_flAmbientOcclusionSecondaryUv", "g_bUseSecondaryUvForAmbientOcclusion" );
+		SetBoolLayer( "g_flAmbientOcclusionSecondaryUv", "g_bUseSecondaryUvForAmbientOcclusion" );
+		_material.Set( "g_flTexelAOAmount", FloatLayer( "g_flTexelAOAmount", 1f ) );
+		_material.Set( "g_flVertexAOAmount", FloatLayer( "g_flVertexAOAmount", 1f ) );
 
 		SetAlbedoAdjustments( "1", "g_tColor" );
 		SetTextureCoordinates( Combo( "F_ENABLE_TEXTURE_TRANSFORMS" ) );
@@ -368,7 +371,7 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		_material.Set( "g_flOpacityScale", steam ? .24f : Float( "g_flOpacityScale1", 1f ) );
 		_material.Set( "g_flAlphaAnglePower", steam ? 1.8f : Float( "g_flAlphaAnglePower1", 0f ) );
 		if ( steam ) _material.Set( "g_flVertexColorStrength", .24f );
-		_material.Set( "g_flAlphaBoostStrength", Float( "g_flAlphaBoostStrength", 3f ) );
+		_material.Set( "g_flAlphaBoostStrength", FloatLayer( "g_flAlphaBoostStrength", 3f ) );
 		_material.Set( "g_flAlphaBoostDistance", MathF.Max( Float( "g_flAlphaBoostDistance", 20000f ), 1f ) );
 		_material.Set( "g_flUseFrontFaceNormalsForBackFaces", Combo( "F_USE_FRONT_FACE_NORMALS_FOR_BACK_FACES" ) ? 1f : 0f );
 		_material.Set( "g_flUnlitAdditiveScale", Float( "g_flUnlitAdditiveScale1", 1f ) );
@@ -376,10 +379,11 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		// Blooms by its colour times this and the self illumination mask, unthresholded (Deadlock Bloom Layer).
 		_material.Set( "g_flBloomAmount", Combo( "F_OVERRIDE_BLOOM_AMOUNT" ) && !translucent ? Float( "g_flOverrideBloomAmount1", 1f ) : 0f );
 
-		// The game spells the cubemap one "Cubmap".
-		_material.Set( "g_flGradientFogAmount", Float( "g_flGradientFogAmount", 1f ) );
-		_material.Set( "g_flCubemapFogAmount", Float( "g_flCubmapFogAmount", 1f ) );
-		_material.Set( "g_flVolumeFogAmount", Float( "g_flVolumeFogAmount", 1f ) );
+		// The game's own uniform spells the cubemap one "Cubmap"; the materials spell the parameter correctly,
+		// in layer 1.
+		_material.Set( "g_flGradientFogAmount", FloatLayer( "g_flGradientFogAmount", 1f ) );
+		_material.Set( "g_flCubemapFogAmount", FloatLayer( "g_flCubemapFogAmount", 1f ) );
+		_material.Set( "g_flVolumeFogAmount", FloatLayer( "g_flVolumeFogAmount", 1f ) );
 
 		SetupJitter();
 	}
@@ -411,11 +415,11 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 			return;
 
 		BindTexture( "g_tJitterMask", "g_tJitterMask" );
-		SetBool( "g_flJitterMaskSecondaryUv", "g_bUseSecondaryUvForJitterMask" );
+		SetBoolLayer( "g_flJitterMaskSecondaryUv", "g_bUseSecondaryUvForJitterMask" );
 		_material.Set( "g_flJitterSynchronize", source.GetInt( "g_bSynchronizeJitter1", 1 ) != 0 ? 1f : 0f );
 		_material.Set( "g_flJitterQuantizeTime", Float( "g_flJitterQuantizeTime1", 0f ) );
 		_material.Set( "g_flJitterQuantizeDisplacement", Float( "g_flJitterQuantizeDisplacement1", 0f ) );
-		_material.Set( "g_vJitterExpression", GetVector3( "g_vJitterExpression", 0 ) );
+		_material.Set( "g_vJitterExpression", GetVector3Layer( "g_vJitterExpression", 0 ) );
 
 		_material.Set( "g_vJitterFrequenciesA", GetVector3( "g_vJitterFrequenciesA1", 0.02f, 0.04f, 0.08f ) );
 		_material.Set( "g_vJitterAmplitudesXA", GetVector3( "g_vJitterAmplitudesXA1", 4 ) );
@@ -440,14 +444,14 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 
 		BindTexture( "g_tNprOutlineMask", "g_tNprOutlineMask" );
 		_material.Set( "g_flNprOutlineEnabled", enabled ? 1f : 0f );
-		_material.Set( "g_flNprOutlineThickness", Combo( "F_OVERRIDE_NPR_OUTLINE" ) ? Float( "g_flOverrideNprOutlineThickness", 0.2f ) : 0.1f );
+		_material.Set( "g_flNprOutlineThickness", Combo( "F_OVERRIDE_NPR_OUTLINE" ) ? FloatLayer( "g_flOverrideNprOutlineThickness", 0.2f ) : 0.1f );
 
 		var solid = Combo( "F_SOLID_COLOR_OUTLINE" );
 		_material.Set( "g_flNprSolidOutline", solid ? 1f : 0f );
 
 		if ( solid )
 		{
-			var tint = GetVector3( "g_vSolidOutlineTint", 0.1f );
+			var tint = GetVector3Layer( "g_vSolidOutlineTint", 0.1f );
 			_material.Set( "g_vNprSolidOutlineTint", new Vector3( ColorMatrices.SrgbToLinear( tint.x ), ColorMatrices.SrgbToLinear( tint.y ), ColorMatrices.SrgbToLinear( tint.z ) ) );
 		}
 	}
@@ -780,8 +784,8 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 	}
 
 	/// <summary>
-	/// generic.vfx has an RGB normal map and a separate roughness texture, which the shader doesn't read
-	/// yet, so it keeps a flat normal.
+	/// generic.vfx keeps a classic RGB normal map in g_tNormal, which the packed slot's hemi-octahedral decode
+	/// would read as garbage; the shader takes it through its own input when the material says so.
 	/// </summary>
 	private void SetupGeneric()
 	{
@@ -793,6 +797,9 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		SetFeature( "F_RENDER_BACKFACES", Combo( "F_RENDER_BACKFACES" ) );
 
 		BindTexture( "g_tColor", "g_tColor" );
+		_material.Set( "g_flGenericNormal", BindTexture( "g_tGenericNormal", "g_tNormal" ) ? 1f : 0f );
+		_material.Set( "g_flTexelAOAmount", FloatLayer( "g_flTexelAOAmount", 1f ) );
+		_material.Set( "g_flVertexAOAmount", FloatLayer( "g_flVertexAOAmount", 1f ) );
 
 		if ( Combo( "F_SELF_ILLUM" ) )
 			SetupSelfIllum( "g_tSelfIllumMask", Red );
@@ -853,7 +860,7 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		_material.Set( "g_flMaskColorTint", source.GetInt( $"g_bMaskColorTint{layer}", 1 ) != 0 ? 1f : 0f );
 		_material.Set( "g_flMaskVertexColorTint", source.GetInt( $"g_bMaskVertexColorTint{layer}", 1 ) != 0 ? 1f : 0f );
 		_material.Set( "g_flVertexColorStrength", Float( $"g_fVertexColorStrength{layer}", 1f ) );
-		SetBool( "g_flApplyTintToVertexColors", "g_bApplyTintToVertexColors" );
+		SetBoolLayer( "g_flApplyTintToVertexColors", "g_bApplyTintToVertexColors" );
 	}
 
 	private void SetTextureCoordinates( bool transforms )
@@ -925,6 +932,20 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 	private void SetBool( string shaderParameter, string parameter ) => _material.Set( shaderParameter, source.GetInt( parameter ) != 0 ? 1f : 0f );
 
 	private float Float( string parameter, float fallback ) => source.FloatParams.TryGetValue( parameter, out var value ) ? value : fallback;
+
+	/// <summary>
+	/// pbr stores its layer-1 parameters with a "1" suffix, which the unsuffixed name the shader spells misses:
+	/// read the unsuffixed name first, then the stored one.
+	/// </summary>
+	private float FloatLayer( string parameter, float fallback ) => Float( parameter, Float( parameter + "1", fallback ) );
+
+	private int IntLayer( string parameter, int fallback ) => source.IntParams.TryGetValue( parameter, out var value ) ? (int)value : (int)source.GetInt( parameter + "1", fallback );
+
+	private Vector3 GetVector3Layer( string parameter, float fallback ) => source.VectorParams.TryGetValue( parameter, out var value )
+		? new Vector3( value[0], value[1], value[2] )
+		: GetVector3( parameter + "1", fallback );
+
+	private void SetBoolLayer( string shaderParameter, string parameter ) => _material.Set( shaderParameter, IntLayer( parameter, 0 ) != 0 ? 1f : 0f );
 
 	private Vector2 GetVector2( string parameter, float fallback ) => GetVector2( parameter, fallback, fallback );
 

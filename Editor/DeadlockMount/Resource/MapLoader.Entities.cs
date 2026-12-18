@@ -1,4 +1,7 @@
 using Deadlock;
+using Deadlock.Particles;
+using Deadlock.Particles.Upgrade;
+using ParticleKV = Deadlock.KVObject;
 using System;
 
 namespace Sandbox.Mounting.Deadlock;
@@ -92,10 +95,11 @@ internal sealed partial class MapLoader
 		BuildFloatingHealth( created );
 		BuildRegeneration( created );
 		BuildPracticeRewards( created );
+		// The label layout serves the hideout and the practice map alike; maps without panels loop over nothing.
+		BuildHideoutLabels( created );
 		if ( mapName == "dl_hideout" )
 		{
 			BuildPracticeBall( created.FirstOrDefault( x => x.Entity.Classname == "citadel_hideout_shootable_target_spawner" ).GameObject );
-			BuildHideoutLabels( created );
 		}
 		BuildTrain( root, created, byName );
 		BuildStorms( created );
@@ -190,6 +194,10 @@ internal sealed partial class MapLoader
 
 			case "info_particle_system":
 				AddParticleSystem( entity, gameObject );
+				break;
+
+			case "path_particle_rope":
+				AddPathParticleRope( entity, gameObject );
 				break;
 
 			case "light_omni2":
@@ -575,6 +583,126 @@ internal sealed partial class MapLoader
 		}
 
 		light.Enabled = entity.GetBool( "enabled", true );
+	}
+
+	/// <summary>
+	/// path_particle_rope, midtown's hanging cables: a rope of particles along the entity's Hammer path rows (the
+	/// same rows the lane tracks read), drawn by the mount's rope renderer with the game's cable albedo. The effect
+	/// the entities name, particles/entity/path_particle_cable_default.vpcf, is in no shipped archive — the game
+	/// draws nothing for these either — so this stands in for the cable: particles at the entity's spacing and
+	/// radius, coloured by the first path node colour when one is authored. The authored path runs taut (every
+	/// slack is below 1, the rest-length multiplier the rope spring reads), so the curve's own handles carry the shape.
+	/// </summary>
+	private void AddPathParticleRope( MapEntity entity, GameObject gameObject )
+	{
+		var track = ReadLaneTrack( entity.GetString( "pathNodes" ), new Transform( Vector3.Zero, Rotation.Identity ) );
+		if ( track is not { Points.Count: >= 2 } )
+			return;
+
+		var spacing = MathF.Max( entity.GetFloat( "particle_spacing", 32 ), 1f );
+		var length = 0f;
+		for ( var index = 1; index < track.Points.Count; index++ )
+			length += track.Points[index - 1].Distance( track.Points[index] );
+
+		var count = Math.Clamp( (int)MathF.Ceiling( length / spacing ) + 1, 2, 128 );
+
+		// The one rope that authors node colours starts at this steel gray.
+		var tint = new Vector3( 0.11f, 0.11f, 0.118f );
+		if ( entity.Values.TryGetValue( "pathNodeColors", out var colors ) && colors is object[] { Length: > 0 } rows
+			&& rows[0] is object[] { Length: >= 3 } row )
+			tint = new Vector3( KVValue.ToFloat( row[0] ), KVValue.ToFloat( row[1] ), KVValue.ToFloat( row[2] ) );
+
+		var pointList = new ParticleKV();
+		pointList["_class"] = new ParticleKV( "C_INIT_PointList" );
+		pointList["m_nFieldOutput"] = new ParticleKV( (int)ParticleField.Position );
+		pointList["m_bPlaceAlongPath"] = new ParticleKV( true );
+		pointList["m_nNumPointsAlongPath"] = new ParticleKV( count );
+		pointList["m_pointList"] = ParticleKV.Array( track.Points.Select( point =>
+		{
+			var entry = new ParticleKV();
+			entry["m_nControlPoint"] = new ParticleKV( 0 );
+			entry["m_bLocalCoords"] = new ParticleKV( true );
+			entry["m_vOffset"] = Vector( point );
+			return entry;
+		} ) );
+
+		var color = new ParticleKV();
+		color["_class"] = new ParticleKV( "C_INIT_InitVec" );
+		color["m_nOutputField"] = new ParticleKV( (int)ParticleField.Color );
+		color["m_InputValue"] = Vector( tint );
+
+		var renderer = new ParticleKV();
+		renderer["_class"] = new ParticleKV( "C_OP_RenderRopes" );
+		renderer["m_flTextureVWorldSize"] = Number( 64 );
+		var textures = ParticleKV.Array();
+		textures.Add( ParticleKV.Collection( new KeyValuePair<string, ParticleKV>[]
+		{
+			new( "m_hTexture", new ParticleKV( RopeTexture ) ),
+		} ) );
+		renderer["m_vecTexturesInput"] = textures;
+
+		var definition = new ParticleKV();
+		definition["m_nBehaviorVersion"] = new ParticleKV( ParticleFormatUpgrader.LatestBehaviorVersion );
+
+		var emitters = ParticleKV.Array();
+		emitters.Add( ParticleKV.Collection( new KeyValuePair<string, ParticleKV>[]
+		{
+			new( "_class", new ParticleKV( "C_OP_InstantaneousEmitter" ) ),
+			new( "m_nParticlesToEmit", Number( count ) ),
+		} ) );
+		definition["m_Emitters"] = emitters;
+
+		var initializers = ParticleKV.Array();
+		initializers.Add( pointList );
+		initializers.Add( Init( ParticleField.LifeDuration, 86400 ) );
+		initializers.Add( Init( ParticleField.Radius, entity.GetFloat( "radius", 4 ) ) );
+		initializers.Add( color );
+		definition["m_Initializers"] = initializers;
+
+		var renderers = ParticleKV.Array();
+		renderers.Add( renderer );
+		definition["m_Renderers"] = renderers;
+
+		var effect = gameObject.Components.Create<DeadlockParticleEffect>( false );
+		effect.Particle = new DeadlockParticleSystem
+		{
+			Definition = new global::Deadlock.Particles.ParticleSystem( RopeEffect, definition, ParticleFormatUpgrader.LatestFormat ),
+		};
+		effect.StartActive = entity.GetBool( "start_active", true );
+		effect.Enabled = true;
+	}
+
+	/// <summary>The game's cable albedo, from the white cable material its own cable renderer reads.</summary>
+	private const string RopeTexture = "materials/particle/cables/white_cable_material_vmat_g_tcolor_a00ef19e.vtex";
+	private const string RopeEffect = "particles/entity/path_particle_cable_default.vpcf";
+
+	private static ParticleKV Number( float value )
+	{
+		var provider = new ParticleKV();
+		provider["m_nType"] = new ParticleKV( "PF_TYPE_LITERAL" );
+		provider["m_flLiteralValue"] = new ParticleKV( value );
+		return provider;
+	}
+
+	private static ParticleKV Vector( Vector3 value )
+	{
+		var provider = new ParticleKV();
+		provider["m_nType"] = new ParticleKV( "PVEC_TYPE_LITERAL" );
+		var literal = ParticleKV.Array();
+		literal.Add( new ParticleKV( value.x ) );
+		literal.Add( new ParticleKV( value.y ) );
+		literal.Add( new ParticleKV( value.z ) );
+		provider["m_vLiteralValue"] = literal;
+		return provider;
+	}
+
+	private static ParticleKV Init( ParticleField field, float value )
+	{
+		var initializer = new ParticleKV();
+		initializer["_class"] = new ParticleKV( "C_INIT_InitFloat" );
+		initializer["m_nOutputField"] = new ParticleKV( (int)field );
+		initializer["m_InputValue"] = Number( value );
+		return initializer;
 	}
 
 	private static void AddSpawnPoint( MapEntity entity, GameObject gameObject )
