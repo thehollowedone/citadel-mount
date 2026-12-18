@@ -76,7 +76,7 @@ public sealed partial class DeadlockMount
 				{
 					if ( properties.GetObject( key ) is not { } prop || prop.GetString( "m_eProvidedPropertyType" ) != type ||
 						prop.GetString( "m_strValue" ) is not { Length: > 0 } raw || raw == prop.GetString( "m_strDisableValue" ) ) continue;
-					bool speed = key == "BonusSprintSpeed";
+					bool speed = key is "BonusSprintSpeed" or "BonusMoveSpeed" or "CloseRangeBonusDamageRange" or "LongRangeBonusWeaponPowerMinRange";
 					if ( speed && !raw.EndsWith( 'm' ) ) continue;
 					if ( !float.TryParse( speed ? raw[..^1] : raw, System.Globalization.NumberStyles.Float,
 						System.Globalization.CultureInfo.InvariantCulture, out var value ) || !float.IsFinite( value ) ||
@@ -106,7 +106,23 @@ public sealed partial class DeadlockMount
 		("Stamina", "MODIFIER_VALUE_STAMINA"),
 		("StaminaCooldownReduction", "MODIFIER_VALUE_STAMINA_REGEN_PER_SECOND_PERCENTAGE"),
 		("BonusClipSizePercent", "MODIFIER_VALUE_AMMO_CLIP_SIZE_PERCENT"),
-		("BaseAttackDamagePercent", "MODIFIER_VALUE_WEAPON_DAMAGE_INCREASE")
+		("BaseAttackDamagePercent", "MODIFIER_VALUE_WEAPON_DAMAGE_INCREASE"),
+		("BonusClipSize", "MODIFIER_VALUE_AMMO_CLIP_SIZE"),
+		("BonusFireRate", "MODIFIER_VALUE_FIRE_RATE"),
+		("BonusMoveSpeed", "MODIFIER_VALUE_MOVEMENT_SPEED_MAX"),
+		("BulletResist", "MODIFIER_VALUE_BULLET_ARMOR_DAMAGE_RESIST"),
+		("TechResist", "MODIFIER_VALUE_TECH_RESIST"),
+		("CooldownReduction", "MODIFIER_VALUE_COOLDOWN_REDUCTION_PERCENTAGE"),
+		("BulletLifestealPercent", "MODIFIER_VALUE_BULLET_LIFESTEAL"),
+		("ReloadSpeedMultipler", "MODIFIER_VALUE_RELOAD_SPEED"),
+		("HealAmpRegenPercent", "MODIFIER_VALUE_HEAL_AMP_REGEN_PERCENT"),
+		("BonusAttackRangePercent", "MODIFIER_VALUE_BONUS_ATTACK_RANGE_PERCENT"),
+		("CloseRangeBonusWeaponPower", "MODIFIER_VALUE_CLOSE_RANGE_WEAPON_DAMAGE_INCREASE"),
+		("CloseRangeBonusDamageRange", "MODIFIER_VALUE_BONUS_WEAPON_DAMAGE_CLOSE_RANGE_MAX_RANGE"),
+		("LongRangeBonusWeaponPower", "MODIFIER_VALUE_LONG_RANGE_BULLET_DAMAGE_INCREASE"),
+		("LongRangeBonusWeaponPowerMinRange", "MODIFIER_VALUE_BONUS_BULLET_DAMAGE_LONG_RANGE_MIN_RANGE"),
+		("NonPlayerBonusWeaponPower", "MODIFIER_VALUE_WEAPON_DAMAGE_TO_NPC_INCREASE"),
+		("NonPlayerBulletResist", "MODIFIER_VALUE_BULLET_RESIST_NON_HERO")
 	];
 
 	private static void ReadStoreTooltip( DeadlockStore.Listing item, KVObject data, Dictionary<string, string> labels )
