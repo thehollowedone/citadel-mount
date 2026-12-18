@@ -13,6 +13,7 @@ cases = ("load-check", "region-check", "neutral-check", "camp-timing", "flashlig
          "escort-check", "traversal-check", "contest-check", "shrine-check", "seat-check", "projection-check", "shop-check", "io-check", "ball-check", "surface-check", "smoke-check", "glass-check", "hotel-check", "grab-check", "wall-check", "portal-check", "label-check",
          "storm-check", "court-check", "surface-diag", "lighting-check", "radius-check", "sound-start", "flame-curves",
          "lane-souls", "match-check", "match-push", "match-march", "match-contested", "patron-motion", "store-check", "pit-check", "book-check", "veil-check",
+         "cast-check", "gear-check", "wave-check", "postgame-check",
          "material-frame", "grid-check", "clock-check", "team-check", "companion-check", "loadout-check", "player-fit", "selector-check", "interaction-parity", "sound-parity",
          "ability-test", "radial-check", "bone-check", "inherit-check", "model-point", "blob-check", "train-check", "train-audio", "bloom-check",
          "fireplace-check", "candle-check", "particle-ramp", "street-glow", "opacity-mask", "lifetime-check", "sandbox-fx",
@@ -34,6 +35,8 @@ integration_groups = (
     ["tunnel-check", "vent-check", "cooldown-check"],
     ["match-push", "match-march"],
     ["match-contested", "bridge-check"],
+    ["cast-check", "gear-check"],
+    ["wave-check", "postgame-check"],
     smoke,
 )
 cases += ("pcm-check",)
@@ -134,7 +137,8 @@ with log.open("w", encoding="utf-8") as stderr:
             print(name, "selector warnings in console history", warnings.count("Failed to select a valid option"), flush=True)
         if len(selected) <= 3 and set(selected).intersection(("grab-check", "team-check", "bone-check", "escort-check",
                                                             "traversal-check", "shrine-check", "contest-check",
-                                                            "match-check", "match-push", "match-march", "match-contested", "pit-check")):
+                                                            "match-check", "match-push", "match-march", "match-contested", "pit-check",
+                                                            "wave-check", "postgame-check")):
             # Simulated ticks run synchronously. Allow outstanding resource loads
             # to complete on real editor frames before closing a standalone run.
             result = engine_tool("run_csharp", {"code": "await System.Threading.Tasks.Task.Delay(8000); return 8000;"}, 2001)
