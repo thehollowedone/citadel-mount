@@ -72,8 +72,10 @@ public sealed partial class DeadlockMount
 			ReadStoreTooltip( listing, data, labels );
 			if ( !listing.Supported && data.GetObject( "m_mapAbilityProperties" ) is { } properties )
 			{
+				var gated = GatedStats( data, properties );
 				foreach ( var (key, type) in ProvidedStats )
 				{
+					if ( gated.Contains( key ) ) continue;
 					if ( properties.GetObject( key ) is not { } prop || prop.GetString( "m_eProvidedPropertyType" ) != type ||
 						prop.GetString( "m_strValue" ) is not { Length: > 0 } raw || raw == prop.GetString( "m_strDisableValue" ) ) continue;
 					bool speed = key is "BonusSprintSpeed" or "BonusMoveSpeed" or "CloseRangeBonusDamageRange" or "LongRangeBonusWeaponPowerMinRange";
@@ -94,6 +96,27 @@ public sealed partial class DeadlockMount
 			entry.Upgrades = upgrades[entry.Key].ToArray();
 			store.ShopItems.Add( entry );
 		}
+	}
+
+	// The stats the game gates on health sit in the item's passive tooltip section, named by a threshold property
+	// (LifeThreshold/LowHealthThreshold/HealthThreshold). The runtime applies them conditionally
+	// (DeadlockItemActives), so they must not also ride the always-on bonuses and double-apply.
+	private static HashSet<string> GatedStats( KVObject data, KVObject properties )
+	{
+		var gated = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		bool threshold = false;
+		foreach ( var gate in new[] { "LifeThreshold", "LowHealthThreshold", "HealthThreshold" } )
+			threshold |= properties.GetObject( gate )?.GetString( "m_strValue" ) is { Length: > 0 };
+		if ( !threshold ) return gated;
+		foreach ( var section in data.GetObjects( "m_vecTooltipSectionInfo" ) )
+		{
+			if ( section.GetString( "m_eAbilitySectionType" ) != "EArea_Passive" ) continue;
+			foreach ( var group in section.GetObjects( "m_vecSectionAttributes" ) )
+				foreach ( var prop in group.GetObjects( "m_vecImportantAbilityProperties" ) )
+					if ( prop.GetString( "m_strImportantProperty" ) is { Length: > 0 } name )
+						gated.Add( name );
+		}
+		return gated;
 	}
 
 	// Both identifiers matter. Conditional proc values can have the same modifier type.

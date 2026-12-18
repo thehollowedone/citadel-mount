@@ -124,6 +124,14 @@ public sealed partial class DeadlockStore : Component
 	/// </summary>
 	public float TechPower( GameObject pawn ) => equipped.TryGetValue( pawn, out var gear ) ? gear.TechPower : 0f;
 
+	/// <summary>The pawn's team per the soul ledger, for the item actives' ally healing.</summary>
+	internal int Team( GameObject pawn ) => ledger?.Team( pawn ) ?? 0;
+
+	internal void RecalculateGear( GameObject pawn )
+	{
+		if ( equipped.TryGetValue( pawn, out var gear ) ) gear.Recalculate( false );
+	}
+
 	public int ItemValue( GameObject pawn )
 	{
 		if ( ledger is null ) return 0;
@@ -308,7 +316,7 @@ public sealed partial class DeadlockStore : Component
 		if ( !equipped.TryGetValue( pawn, out var gear ) )
 		{
 			if ( pawn.GetComponent<DeadlockHero>() is not { Active: true } && StockPlayer( pawn ) is not { Active: true } ) return;
-			equipped[pawn] = gear = new Gear( pawn );
+			equipped[pawn] = gear = new Gear( pawn, this );
 		}
 		foreach ( var key in slots )
 			if ( Resolve( key ) is { } item ) gear.Apply( item, key == purchased );
@@ -388,12 +396,13 @@ public sealed partial class DeadlockStore : Component
 	}
 
 
-	private sealed class Gear( GameObject pawn )
+	private sealed class Gear( GameObject pawn, DeadlockStore owner )
 	{
 		private readonly Dictionary<string, Item> applied = [];
 		private readonly DeadlockHero hero = pawn.GetComponent<DeadlockHero>();
 		private readonly PlayerController pc = pawn.GetComponent<PlayerController>();
 		private readonly Component stock = StockPlayer( pawn );
+		private DeadlockItemActives actives;
 		private float health, speed, appliedSpeed, regen, rest;
 		private float? previousDeficit;
 		private float combatUntil;
@@ -421,7 +430,7 @@ public sealed partial class DeadlockStore : Component
 			Recalculate( true );
 		}
 
-		private void Recalculate( bool purchased )
+		internal void Recalculate( bool purchased )
 		{
 			float hp = 0, sprint = 0, stamina = 0, recovery = 0, clipPercent = 0, clipBonus = 0, damage = 0;
 			float bulletResist = 0, techResist = 0, fireRate = 0, moveSpeed = 0, cooldown = 0, lifesteal = 0, reload = 0;
@@ -472,6 +481,19 @@ public sealed partial class DeadlockStore : Component
 			}
 			if ( hero.IsValid() )
 			{
+				// Item actives and their conditional stats ride the same totals. The component exists for heroes
+				// only - a stock pawn reads nothing else that folds in here.
+				if ( !actives.IsValid() ) actives = pawn.Components.GetOrCreate<DeadlockItemActives>();
+				actives.Sync( applied.Keys, owner );
+				var sums = new DeadlockItemActives.Contribution();
+				actives.Contribute( ref sums );
+				damage += sums.Damage;
+				fireRate += sums.FireRate;
+				moveSpeed += sums.MoveSpeed;
+				sprint += sums.Sprint;
+				cooldown += sums.Cooldown;
+				techPower += sums.Spirit;
+
 				hero.SetGearHealth( hp, purchased );
 				hero.GearSprint = sprint;
 				hero.GearStamina = stamina;
@@ -513,6 +535,9 @@ public sealed partial class DeadlockStore : Component
 				return;
 			}
 			float rate = regen + (hero.IsOutOfCombat ? rest : 0);
+			// Chonky's no-damage regen ticks with the rest of it.
+			if ( actives.IsValid() )
+				rate += actives.NoDamageRegen( hero.MaxHealth );
 			if ( rate > 0 ) hero.Heal( rate * (1 + hero.GearRegenAmp * .01f) * Time.Delta );
 		}
 
@@ -574,6 +599,7 @@ public sealed partial class DeadlockStore : Component
 				hero.GearFireRate = hero.GearReloadSpeed = hero.GearCooldownReduction = hero.GearLifesteal = hero.GearAttackRangePercent = 0;
 				hero.GearCloseRange = hero.GearCloseRangeDistance = hero.GearLongRange = hero.GearLongRangeDistance = 0;
 				hero.GearNonPlayerDamage = hero.GearNonPlayerResist = 0;
+				actives?.Sync( [], owner );
 			}
 			else Shift( -health, -appliedSpeed );
 		}
