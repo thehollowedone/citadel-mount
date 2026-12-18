@@ -35,7 +35,7 @@ public partial class DeadlockMap : Component, Component.ExecuteInEditor
 	/// <summary>
 	/// The mounted scene the map loads from.
 	/// </summary>
-	public string ScenePath => $"mount://deadlock/maps/{MapName}.scene";
+	public string ScenePath => DeadlockMounts.MapScene( MapName );
 
 	private string _loadedMap;
 	private string _missingMap;

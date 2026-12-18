@@ -20,7 +20,7 @@ internal sealed class RenderBlobs : ParticleFunctionRenderer
 		// Other blob materials include translucent and refractive effects that need a different pass.
 		if ( !string.Equals( parse.Data.GetStringProperty( "m_hMaterial" )?.Replace( '\\', '/' ), Wax, StringComparison.OrdinalIgnoreCase ) )
 			return null;
-		var material = Sandbox.Material.Load( $"mount://deadlock/{Wax}" );
+		var material = Sandbox.Material.Load( DeadlockMounts.Path( Wax ) );
 		return material.IsValid() && material.Shader?.ResourcePath == "shaders/deadlock_pbr.shader"
 			? new RenderBlobs( parse, material ) : null;
 	}

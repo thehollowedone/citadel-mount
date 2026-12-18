@@ -188,7 +188,7 @@ public sealed partial class DeadlockPracticeTarget : Component, Component.IDamag
 
 	private void DropGift()
 	{
-		const string path = "mount://deadlock/entities/breakables/giftbox.prefab";
+		const string path = DeadlockMounts.PathPrefix + "entities/breakables/giftbox.prefab";
 		if ( PrefabFile.Load( path ) is not { } prefab )
 			return;
 		var drop = GameObject.Clone( prefab, new CloneConfig

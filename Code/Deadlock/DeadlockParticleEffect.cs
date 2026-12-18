@@ -22,7 +22,7 @@ public sealed partial class DeadlockParticleEffect : Component, Component.Execut
 	private const float MaxFrameTime = 0.1f;
 
 	/// <summary>
-	/// The particle system to play, e.g. <c>mount://deadlock/particles/foo.vpcf</c>.
+	/// The particle system to play, e.g. <c>mount://citadel/particles/foo.vpcf</c>.
 	/// </summary>
 	[Property]
 	public DeadlockParticleSystem Particle

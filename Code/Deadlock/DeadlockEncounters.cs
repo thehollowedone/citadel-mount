@@ -241,8 +241,8 @@ public sealed partial class DeadlockEncounters : Component
 		var slug = spot.Slug;
 		if ( string.IsNullOrEmpty( slug ) || slug.Length > 72 || slug.Any( c => !char.IsAsciiLetterOrDigit( c ) && c != '_' ) )
 			return false;
-		var path = $"mount://deadlock/entities/npcs/{slug}.prefab";
-		if ( Sandbox.Mounting.Directory.Get( "deadlock" )?.GetByPath( path )?.Tags.Contains( "npc" ) != true
+		var path = DeadlockMounts.Path( $"entities/npcs/{slug}.prefab" );
+		if ( Sandbox.Mounting.Directory.Get( DeadlockMounts.Ident )?.GetByPath( path )?.Tags.Contains( "npc" ) != true
 			|| PrefabFile.Load( path ) is not { } prefab )
 		{
 			if ( missing.Add( slug ) )

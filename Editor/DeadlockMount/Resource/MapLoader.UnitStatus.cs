@@ -72,7 +72,7 @@ internal sealed partial class MapLoader
 						var path = value[prefix.Length..^2];
 						if ( path.StartsWith( "panorama/images/", StringComparison.Ordinal ) &&
 							!path.Contains( ".." ) && !path.Contains( '\\' ) && Host.FileExists( path + "_c" ) )
-							hud.CampIcons[tier] = $"mount://deadlock/{path}";
+							hud.CampIcons[tier] = global::Deadlock.DeadlockMounts.Path( path );
 						continue;
 					}
 					if ( key == "visibility" && value is "visible" or "collapse" )

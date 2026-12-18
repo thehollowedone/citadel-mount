@@ -90,7 +90,7 @@ internal static class MountedPlant
 
 	internal static void Build( DeadlockMount host, string title, string modelPath )
 	{
-		if ( FindSlug( modelPath ) is not { } slug || Model.Load( $"mount://deadlock/{modelPath}" ) is not { IsValid: true, IsError: false } model )
+		if ( FindSlug( modelPath ) is not { } slug || Model.Load( global::Deadlock.DeadlockMounts.Path( modelPath ) ) is not { IsValid: true, IsError: false } model )
 			throw new InvalidOperationException( $"Cannot create {title} from {modelPath}." );
 
 		var root = new GameObject( false, title );

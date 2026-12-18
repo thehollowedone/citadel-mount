@@ -8,7 +8,7 @@ public sealed class DeadlockTraineePose : Component
 	{
 		if ( !body.IsValid() || string.IsNullOrWhiteSpace( model ) ) return false;
 
-		var hero = Model.Load( $"mount://deadlock/{model}" );
+		var hero = Model.Load( DeadlockMounts.Path( model ) );
 		if ( hero is not { IsValid: true, IsError: false, BoneCount: > 0 } ) return false;
 		if ( string.IsNullOrWhiteSpace( graph ) && hero.TryGetData<DeadlockAnimGraphs>( out var graphs )
 			&& graphs?.Graphs is { Count: > 0 } references )

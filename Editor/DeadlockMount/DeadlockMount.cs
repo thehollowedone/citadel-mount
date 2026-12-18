@@ -26,8 +26,8 @@ public sealed partial class DeadlockMount : BaseGameMount
 	internal Dictionary<uint, Texture> SolidTextures { get; private set; } = [];
 	internal System.Collections.Concurrent.ConcurrentDictionary<string, ModelImporter.UvScaleByModel> UvScales { get; private set; } = new( StringComparer.OrdinalIgnoreCase );
 
-	public override string Ident => "deadlock";
-	public override string Title => "Deadlock";
+	public override string Ident => global::Deadlock.DeadlockMounts.Ident;
+	public override string Title => "Deadlock Overhaul";
 	public override long? SteamAppId => AppId;
 
 	protected override void Initialize( InitializeContext context )

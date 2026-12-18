@@ -215,7 +215,7 @@ public sealed partial class DeadlockEncounters
 			float font = UnitSizes.GetValueOrDefault( "#NeutralBounty Label:font-size", 24f ) * factor;
 			float y = -barHeight - (style.Named ? style.Font * 1.4f : 0) - size - 2;
 			if ( !campTextures.TryGetValue( tag.Role, out var icon ) && CampIcons.TryGetValue( tag.Role, out var path ) &&
-				path.StartsWith( "mount://deadlock/panorama/images/", StringComparison.Ordinal ) && !path.Contains( ".." ) )
+				path.StartsWith( DeadlockMounts.PathPrefix + "panorama/images/", StringComparison.Ordinal ) && !path.Contains( ".." ) )
 				campTextures[tag.Role] = icon = Texture.Load( path, false );
 			bool showIcon = icon is { IsValid: true, IsError: false };
 			float valueWidth = font * 4.5f;

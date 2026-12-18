@@ -11,7 +11,7 @@ internal sealed partial class MapLoader
 	private void BindShopStyles( DeadlockStore store )
 	{
 		const string purchased = "panorama/images/upgrades/checkmark_purchased_psd.vtex";
-		if ( Host.FileExists( purchased + "_c" ) ) store.ShopArt["purchased"] = $"mount://deadlock/{purchased}";
+		if ( Host.FileExists( purchased + "_c" ) ) store.ShopArt["purchased"] = global::Deadlock.DeadlockMounts.Path( purchased );
 		foreach ( var style in new[] { "citadel_hud_hero_shop", "citadel_shop_mod_view", "citadel_shop_mods_list", "citadel_shop_mods_tier" } )
 		{
 			var file = $"panorama/styles/{style}.vcss_c";
@@ -26,7 +26,7 @@ internal sealed partial class MapLoader
 				if ( !key.StartsWith( "catalog_shop_bg_" ) && !key.StartsWith( "catalog_shop_tab_" ) &&
 					!key.StartsWith( "card_backer_" ) ) continue;
 				var path = image.Groups[1].Value;
-				if ( Host.FileExists( path + "_c" ) ) store.ShopArt.TryAdd( key, $"mount://deadlock/{path}" );
+				if ( Host.FileExists( path + "_c" ) ) store.ShopArt.TryAdd( key, global::Deadlock.DeadlockMounts.Path( path ) );
 			}
 		}
 	}

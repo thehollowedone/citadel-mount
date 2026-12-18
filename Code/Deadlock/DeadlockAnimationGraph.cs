@@ -6,7 +6,7 @@ namespace Deadlock;
 
 /// <summary>
 /// A Deadlock AnimGraph 2 graph (a <c>.vnmgraph</c>) as the Deadlock mount serves it, at
-/// <c>mount://deadlock/animgraphs/....vnmgraph</c>: the graph and every file it uses (child graphs, clips and the
+/// <c>mount://citadel/animgraphs/....vnmgraph</c>: the graph and every file it uses (child graphs, clips and the
 /// skeleton), as their KeyValues data. <see cref="DeadlockAnimator"/> plays it.
 /// </summary>
 public sealed class DeadlockAnimationGraph : GameResource, IAnimationFileLoader
@@ -38,7 +38,7 @@ public sealed class DeadlockAnimationGraph : GameResource, IAnimationFileLoader
 			path = path[..^2];
 
 		if ( !path.StartsWith( "mount://" ) )
-			path = $"mount://deadlock/{path}";
+			path = DeadlockMounts.Path( path );
 
 		return GameResource.Load<DeadlockAnimationGraph>( path ) is { Root: not null } graph ? graph : null;
 	}
@@ -86,7 +86,7 @@ public sealed class DeadlockVData : GameResource
 			return null;
 
 		if ( !path.StartsWith( "mount://" ) )
-			path = $"mount://deadlock/{path}";
+			path = DeadlockMounts.Path( path );
 
 		return GameResource.Load<DeadlockVData>( path ) is { Data: not null } vdata ? vdata : null;
 	}

@@ -79,7 +79,7 @@ internal static class MountedBreakable
 
 	internal static void Build( string title, string modelPath )
 	{
-		if ( !Supports( modelPath ) || Model.Load( $"mount://deadlock/{modelPath}" ) is not { IsValid: true, IsError: false } model
+		if ( !Supports( modelPath ) || Model.Load( global::Deadlock.DeadlockMounts.Path( modelPath ) ) is not { IsValid: true, IsError: false } model
 			|| model.Physics is not { Parts.Count: > 0 } )
 			throw new InvalidOperationException( $"Cannot create {title} from {modelPath}." );
 

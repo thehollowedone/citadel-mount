@@ -33,7 +33,7 @@ internal static class MountedNpc
 
 	internal static void Build( DeadlockMount host, string slug, string title, string modelPath, bool friendly )
 	{
-		var model = Model.Load( $"mount://deadlock/{modelPath}" );
+		var model = Model.Load( global::Deadlock.DeadlockMounts.Path( modelPath ) );
 		if ( model is not { IsValid: true, IsError: false } )
 			throw new InvalidOperationException( $"Cannot create {title} from {modelPath}." );
 
@@ -158,8 +158,8 @@ internal static class MountedNpc
 			}
 			// A nonempty list also allows Sandbox to substitute the player's NPC picker choice at spawn.
 			var equipment = modelPath == Heavy ? "ember_lantern" : "oracle_pulse";
-			var path = $"mount://deadlock/entities/weapons/{equipment}.prefab";
-			if ( Directory.Get( "deadlock" )?.GetByPath( path )?.Tags.Contains( "weapon" ) == true
+			var path = global::Deadlock.DeadlockMounts.Path( $"entities/weapons/{equipment}.prefab" );
+			if ( Directory.Get( global::Deadlock.DeadlockMounts.Ident )?.GetByPath( path )?.Tags.Contains( "weapon" ) == true
 				&& GameObject.GetPrefab( path ) is { } prefab
 				&& prefab.GetComponent<BaseCombatWeapon>( true ) is { UsableByNpcs: true } )
 				trooper.WeaponChoices = [prefab];

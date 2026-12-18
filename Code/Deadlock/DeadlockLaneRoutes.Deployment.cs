@@ -93,7 +93,7 @@ public sealed partial class DeadlockLaneRoutes
 		}
 
 		var slug = (medic ? "medic_trooper" : "trooper") + (team == 2 ? "_ally" : "");
-		var prefab = PrefabFile.Load( $"mount://deadlock/entities/npcs/{slug}.prefab" );
+		var prefab = PrefabFile.Load( DeadlockMounts.Path( $"entities/npcs/{slug}.prefab" ) );
 		if ( prefab is null ) return false;
 		var actor = trip.Actor = GameObject.Clone( prefab, new CloneConfig
 		{

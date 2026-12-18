@@ -249,7 +249,7 @@ internal sealed class ParticleTextureLayer
 				return cached;
 		}
 
-		var texture = Texture.Load( $"mount://deadlock/{path}", false );
+		var texture = Texture.Load( DeadlockMounts.Path( path ), false );
 		if ( texture is null || !texture.IsValid() || texture.IsError )
 			texture = Texture.White;
 

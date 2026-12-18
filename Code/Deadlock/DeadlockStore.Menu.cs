@@ -119,7 +119,7 @@ public sealed partial class DeadlockStore
 	private Texture ShopIcon( Item item )
 	{
 		// The mount owns the texture. Only resolve it for visible items on the client.
-		if ( item.IconPath is not { Length: > 0 } path || !path.StartsWith( "mount://deadlock/panorama/images/items/", StringComparison.Ordinal ) )
+		if ( item.IconPath is not { Length: > 0 } path || !path.StartsWith( DeadlockMounts.PathPrefix + "panorama/images/items/", StringComparison.Ordinal ) )
 			return null;
 		if ( !icons.TryGetValue( path, out var texture ) )
 			icons[path] = texture = Texture.Load( path, false );

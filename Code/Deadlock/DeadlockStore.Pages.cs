@@ -18,7 +18,7 @@ public sealed partial class DeadlockStore
 
 	private Texture ShopTexture( string path )
 	{
-		if ( string.IsNullOrEmpty( path ) || !path.StartsWith( "mount://deadlock/panorama/images/", StringComparison.Ordinal ) ) return null;
+		if ( string.IsNullOrEmpty( path ) || !path.StartsWith( DeadlockMounts.PathPrefix + "panorama/images/", StringComparison.Ordinal ) ) return null;
 		if ( !icons.TryGetValue( path, out var texture ) ) icons[path] = texture = Texture.Load( path, false );
 		return texture is { IsValid: true, IsError: false } ? texture : null;
 	}

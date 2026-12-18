@@ -282,5 +282,5 @@ internal sealed class RenderSceneModels( ParticleDefinitionParser parse, SceneWo
 		base.Dispose();
 	}
 
-	private static string MountedPath( string path ) => $"mount://deadlock/{path.Replace( '\\', '/' )}";
+	private static string MountedPath( string path ) => DeadlockMounts.Path( path.Replace( '\\', '/' ) );
 }

@@ -13,7 +13,7 @@ internal sealed record MountedFocus( string Slug, string Title, string ModelPath
 
 	private SkinnedModelRenderer AddVisual( GameObject root, Vector3 center )
 	{
-		var model = Model.Load( $"mount://deadlock/{ModelPath}" );
+		var model = Model.Load( global::Deadlock.DeadlockMounts.Path( ModelPath ) );
 		if ( model is not { IsValid: true, IsError: false } )
 			throw new InvalidOperationException( $"Could not load {ModelPath}." );
 		var scale = Size / Math.Max( 1f, model.Bounds.Size.Length );
@@ -58,8 +58,8 @@ internal sealed record MountedFocus( string Slug, string Title, string ModelPath
 		focus.Ballistics = new BaseCombatWeapon.BallisticConfig { Damage = Power };
 		focus.UsableByNpcs = true;
 		focus.Npc = new BaseCombatWeapon.NpcUsage { CanBePickedUp = true };
-		focus.ViewModelPrefab = GameObject.GetPrefab( $"mount://deadlock/presentation/{Slug}_view.prefab" );
-		focus.WorldModelPrefab = GameObject.GetPrefab( $"mount://deadlock/presentation/{Slug}_world.prefab" );
+		focus.ViewModelPrefab = GameObject.GetPrefab( global::Deadlock.DeadlockMounts.Path( $"presentation/{Slug}_view.prefab" ) );
+		focus.WorldModelPrefab = GameObject.GetPrefab( global::Deadlock.DeadlockMounts.Path( $"presentation/{Slug}_world.prefab" ) );
 		var visual = AddVisual( root, Vector3.Up * (Size * 0.5f) );
 		var box = root.Components.Create<BoxCollider>();
 		box.Center = Vector3.Up * (Size * 0.5f);

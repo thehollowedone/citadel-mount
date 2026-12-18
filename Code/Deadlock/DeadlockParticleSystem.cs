@@ -6,7 +6,7 @@ namespace Deadlock;
 
 /// <summary>
 /// A Deadlock particle system (a <c>.vpcf</c>) as the Deadlock mount serves it, at
-/// <c>mount://deadlock/particles/....vpcf</c>: its definition, upgraded to the newest format, and the sprite sheets
+/// <c>mount://citadel/particles/....vpcf</c>: its definition, upgraded to the newest format, and the sprite sheets
 /// of the textures its renderers draw with. <see cref="DeadlockParticleEffect"/> plays it.
 /// </summary>
 public sealed class DeadlockParticleSystem : GameResource
@@ -46,7 +46,7 @@ public sealed class DeadlockParticleSystem : GameResource
 			path = path[..^2];
 
 		if ( !path.StartsWith( "mount://" ) )
-			path = $"mount://deadlock/{path}";
+			path = DeadlockMounts.Path( path );
 
 		return GameResource.Load<DeadlockParticleSystem>( path ) is { Definition: not null } system ? system : null;
 	}

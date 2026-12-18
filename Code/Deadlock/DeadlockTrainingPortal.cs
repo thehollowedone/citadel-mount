@@ -84,7 +84,7 @@ public partial class DeadlockMap
 			if ( !Current() || !portal.ContainsPlayer( pawn ) ) return false;
 			if ( PrepareResources is { } prepare ) await prepare( target, Current );
 			if ( !Current() || !portal.ContainsPlayer( pawn ) ) return false;
-			var file = await SceneFile.LoadAsync( $"mount://deadlock/maps/{target}.scene" );
+			var file = await SceneFile.LoadAsync( DeadlockMounts.MapScene( target ) );
 			if ( file?.GameObjects is null || !Current() || !portal.ContainsPlayer( pawn ) ) return false;
 
 			using var scope = Scene.Push();

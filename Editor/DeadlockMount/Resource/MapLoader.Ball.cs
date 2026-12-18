@@ -122,7 +122,7 @@ internal sealed partial class MapLoader
 			}
 			var tier = new DeadlockPracticeBall.Stage
 			{
-				Count = count, Group = group, MaterialPath = "mount://deadlock/" + material,
+				Count = count, Group = group, MaterialPath = global::Deadlock.DeadlockMounts.PathPrefix + material,
 				Rays = item.GetString( "m_RaysParticle", "" )
 			};
 			var color = item.GetFloatArray( count == 0 ? "m_vOriginalParticleColor" : "m_vParticleColor" );

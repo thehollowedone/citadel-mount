@@ -48,7 +48,7 @@ public sealed partial class DeadlockCapturePoint
 	{
 		if ( Team is not (2 or 3) || Profile is not { Valid: true } p ) return;
 		var slug = Team == 2 ? "heavy_trooper_ally" : "heavy_trooper";
-		if ( PrefabFile.Load( $"mount://deadlock/entities/npcs/{slug}.prefab" ) is not { } prefab ) return;
+		if ( PrefabFile.Load( DeadlockMounts.Path( $"entities/npcs/{slug}.prefab" ) ) is not { } prefab ) return;
 		var center = Volume.WorldTransform.PointToWorld( Volume.Model.PhysicsBounds.Center );
 		var direction = Team == 2 ? Vector3.Left : Vector3.Right;
 		for ( int i = 0; i < 5; i++ )

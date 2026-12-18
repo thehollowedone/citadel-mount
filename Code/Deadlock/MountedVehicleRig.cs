@@ -63,7 +63,7 @@ public sealed class MountedVehicleRig : Component
 		if ( !Body.IsValid() || CarNumber is < 1 or > 5 )
 			return;
 
-		Body.Model = Model.Load( $"mount://deadlock/models/props_vehicles/car_{CarNumber:00}.vmdl" );
+		Body.Model = Model.Load( DeadlockMounts.Path( $"models/props_vehicles/car_{CarNumber:00}.vmdl" ) );
 		var renderer = Components.Get<SkinnedModelRenderer>();
 		if ( !renderer.IsValid() )
 		{

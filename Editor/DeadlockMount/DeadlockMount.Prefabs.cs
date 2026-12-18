@@ -31,7 +31,7 @@ public sealed partial class DeadlockMount
 			Add( context, $"entities/breakables/{prop.Slug}", prop.Title, "item", () => MountedBreakable.Build( prop.Title, prop.ModelPath ) );
 
 		foreach ( var car in MountedVehicle.Catalog.Where( x => FileExists( x.ModelPath + "_c" ) ) )
-			Add( context, $"entities/vehicles/{car.Slug}", car.Title, "item", () => MountedVehicle.Build( car.Title, car.ModelPath ), $"mount://deadlock/{car.ModelPath}" );
+			Add( context, $"entities/vehicles/{car.Slug}", car.Title, "item", () => MountedVehicle.Build( car.Title, car.ModelPath ), global::Deadlock.DeadlockMounts.Path( car.ModelPath ) );
 	}
 
 	// Sandbox reads the tags before it requests any of the models or prefab contents.

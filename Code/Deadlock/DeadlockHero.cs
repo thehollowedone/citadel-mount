@@ -441,7 +441,7 @@ public sealed partial class DeadlockHero : Component
 
 	private void CreateBody()
 	{
-		var model = Model.Load( $"mount://deadlock/{Data.ModelName}" );
+		var model = Model.Load( DeadlockMounts.Path( Data.ModelName ) );
 
 		var bodyObject = new GameObject( true, "Body" );
 		bodyObject.SetParent( GameObject, false );
