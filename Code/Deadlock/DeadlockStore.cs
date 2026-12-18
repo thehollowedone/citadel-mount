@@ -414,7 +414,9 @@ public sealed partial class DeadlockStore : Component
 
 		private void Recalculate( bool purchased )
 		{
-			float hp = 0, sprint = 0, stamina = 0, recovery = 0, clip = 0, damage = 0;
+			float hp = 0, sprint = 0, stamina = 0, recovery = 0, clipPercent = 0, clipBonus = 0, damage = 0;
+			float bulletResist = 0, techResist = 0, fireRate = 0, moveSpeed = 0, cooldown = 0, lifesteal = 0, reload = 0;
+			float regenAmp = 0, attackRange = 0, closeRange = 0, closeDistance = 0, longRange = 0, longDistance = 0, npcDamage = 0, npcResist = 0;
 			regen = rest = 0;
 			foreach ( var item in applied.Values )
 			{
@@ -426,8 +428,24 @@ public sealed partial class DeadlockStore : Component
 					rest += stats.GetValueOrDefault( "OutOfCombatHealthRegen" );
 					stamina += stats.GetValueOrDefault( "Stamina" );
 					recovery += stats.GetValueOrDefault( "StaminaCooldownReduction" );
-					clip += stats.GetValueOrDefault( "BonusClipSizePercent" );
+					clipPercent += stats.GetValueOrDefault( "BonusClipSizePercent" );
+					clipBonus += stats.GetValueOrDefault( "BonusClipSize" );
 					damage += stats.GetValueOrDefault( "BaseAttackDamagePercent" );
+					bulletResist += stats.GetValueOrDefault( "BulletResist" );
+					techResist += stats.GetValueOrDefault( "TechResist" );
+					fireRate += stats.GetValueOrDefault( "BonusFireRate" );
+					moveSpeed += stats.GetValueOrDefault( "BonusMoveSpeed" );
+					cooldown += stats.GetValueOrDefault( "CooldownReduction" );
+					lifesteal += stats.GetValueOrDefault( "BulletLifestealPercent" );
+					reload += stats.GetValueOrDefault( "ReloadSpeedMultipler" );
+					regenAmp += stats.GetValueOrDefault( "HealAmpRegenPercent" );
+					attackRange += stats.GetValueOrDefault( "BonusAttackRangePercent" );
+					closeRange += stats.GetValueOrDefault( "CloseRangeBonusWeaponPower" );
+					closeDistance += stats.GetValueOrDefault( "CloseRangeBonusDamageRange" );
+					longRange += stats.GetValueOrDefault( "LongRangeBonusWeaponPower" );
+					longDistance += stats.GetValueOrDefault( "LongRangeBonusWeaponPowerMinRange" );
+					npcDamage += stats.GetValueOrDefault( "NonPlayerBonusWeaponPower" );
+					npcResist += stats.GetValueOrDefault( "NonPlayerBulletResist" );
 					continue;
 				}
 				switch ( item.Key )
@@ -436,7 +454,7 @@ public sealed partial class DeadlockStore : Component
 					case DealerKey: hp += item.Primary; break;
 					case "upgrade_sprint_booster": sprint += item.Primary; rest += item.Secondary; break;
 					case "upgrade_improved_stamina": stamina += item.Primary; recovery += item.Secondary; break;
-					case "upgrade_clip_size": clip += item.Primary; damage += item.Secondary; break;
+					case "upgrade_clip_size": clipPercent += item.Primary; damage += item.Secondary; break;
 				}
 			}
 			if ( hero.IsValid() )
@@ -445,8 +463,24 @@ public sealed partial class DeadlockStore : Component
 				hero.GearSprint = sprint;
 				hero.GearStamina = stamina;
 				hero.GearRecovery = Math.Clamp( recovery, -100, 90 );
-				hero.GearClip = Math.Max( -99, clip );
+				hero.GearClipPercent = Math.Max( -99, clipPercent );
+				hero.GearClipBonus = Math.Max( 0, clipBonus );
 				hero.GearDamage = Math.Max( -100, damage );
+				hero.GearBulletResist = Math.Clamp( bulletResist, -100, 90 );
+				hero.GearTechResist = Math.Clamp( techResist, -100, 90 );
+				hero.GearFireRate = Math.Max( -99, fireRate );
+				hero.GearMoveSpeed = moveSpeed;
+				hero.GearCooldownReduction = Math.Clamp( cooldown, -100, 90 );
+				hero.GearLifesteal = lifesteal;
+				hero.GearReloadSpeed = Math.Clamp( reload, -80, 100 );
+				hero.GearRegenAmp = regenAmp;
+				hero.GearAttackRangePercent = Math.Max( -99, attackRange );
+				hero.GearCloseRange = closeRange;
+				hero.GearCloseRangeDistance = Math.Max( 0, closeDistance );
+				hero.GearLongRange = longRange;
+				hero.GearLongRangeDistance = Math.Max( 0, longDistance );
+				hero.GearNonPlayerDamage = Math.Max( -100, npcDamage );
+				hero.GearNonPlayerResist = Math.Clamp( npcResist, -100, 90 );
 			}
 			else
 			{
@@ -466,7 +500,7 @@ public sealed partial class DeadlockStore : Component
 				return;
 			}
 			float rate = regen + (hero.IsOutOfCombat ? rest : 0);
-			if ( rate > 0 ) hero.Heal( rate * Time.Delta );
+			if ( rate > 0 ) hero.Heal( rate * (1 + hero.GearRegenAmp * .01f) * Time.Delta );
 		}
 
 		private void TickStock()
@@ -522,7 +556,11 @@ public sealed partial class DeadlockStore : Component
 			if ( hero.IsValid() )
 			{
 				hero.SetGearHealth( 0 );
-				hero.GearSprint = hero.GearStamina = hero.GearRecovery = hero.GearClip = hero.GearDamage = 0;
+				hero.GearSprint = hero.GearStamina = hero.GearRecovery = hero.GearClipPercent = hero.GearClipBonus = hero.GearDamage = 0;
+				hero.GearBulletResist = hero.GearTechResist = hero.GearMoveSpeed = hero.GearRegenAmp = 0;
+				hero.GearFireRate = hero.GearReloadSpeed = hero.GearCooldownReduction = hero.GearLifesteal = hero.GearAttackRangePercent = 0;
+				hero.GearCloseRange = hero.GearCloseRangeDistance = hero.GearLongRange = hero.GearLongRangeDistance = 0;
+				hero.GearNonPlayerDamage = hero.GearNonPlayerResist = 0;
 			}
 			else Shift( -health, -appliedSpeed );
 		}

@@ -548,8 +548,8 @@ public sealed partial class DeadlockHero : Component
 
 	private float GroundSpeed()
 	{
-		var speed = IsCrouching ? Data.CrouchSpeed : Data.MaxMoveSpeed +
-			(IsOutOfCombat ? Data.SprintSpeed + GearSprint + BridgeStat( "MODIFIER_VALUE_SPRINT_SPEED_BONUS" ) : 0f);
+		var speed = MathF.Max( 0, IsCrouching ? Data.CrouchSpeed : Data.MaxMoveSpeed + GearMoveSpeed +
+			(IsOutOfCombat ? Data.SprintSpeed + GearSprint + BridgeStat( "MODIFIER_VALUE_SPRINT_SPEED_BONUS" ) : 0f) );
 		return meleePhase == MeleePhase.Charging ? MathF.Min( speed, Data.MeleeChargeMoveSpeed ) : speed;
 	}
 

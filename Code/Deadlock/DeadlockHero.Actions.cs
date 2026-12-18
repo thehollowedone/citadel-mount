@@ -9,8 +9,16 @@ public sealed partial class DeadlockHero
 	public float ReloadTime { get; private set; }
 	public int PrimaryUses { get; private set; }
 	public float BridgeStat( string stat ) => DeadlockBridgeBonus.For( GameObject, stat );
-	public int LoadedCapacity => (int)MathF.Ceiling( (Data?.Primary?.Capacity ?? 0) *
-		(1 + (GearClip + BridgeStat( "MODIFIER_VALUE_AMMO_CLIP_SIZE_PERCENT" )) * .01f) );
+	public int LoadedCapacity
+	{
+		get
+		{
+			var capacity = Data?.Primary?.Capacity ?? 0;
+			if ( capacity <= 0 ) return 0;
+			return (int)MathF.Ceiling( Math.Max( 1, capacity + GearClipBonus ) *
+				(1 + (GearClipPercent + BridgeStat( "MODIFIER_VALUE_AMMO_CLIP_SIZE_PERCENT" )) * .01f) );
+		}
+	}
 	private float actionDelay;
 	private readonly float[] signatureTimers = new float[4];
 
@@ -80,7 +88,8 @@ public sealed partial class DeadlockHero
 			var owner = Data;
 			if ( !ActivateSignature( skill, Aim( skill.Range > 0 ? skill.Range : primary?.Range ?? 4000 ) ) || Data != owner ) return;
 			DeadlockVents.Reveal( GameObject );
-			signatureTimers[index] = MathF.Max( 0, skill.Cooldown * (1 - BridgeStat( "MODIFIER_VALUE_COOLDOWN_REDUCTION_PERCENTAGE" ) * .01f) );
+			signatureTimers[index] = MathF.Max( 0, skill.Cooldown *
+				(1 - (GearCooldownReduction + BridgeStat( "MODIFIER_VALUE_COOLDOWN_REDUCTION_PERCENTAGE" )) * .01f) );
 			combatTime = OutOfCombatDelay;
 			return;
 		}
@@ -88,13 +97,16 @@ public sealed partial class DeadlockHero
 		if ( capacity > 0 && (Remaining == 0 || (input.Reload && Remaining < capacity)) )
 		{
 			// Local practice reload until a mode supplies its inventory.
-			ReloadTime = 1.5f;
+			ReloadTime = 1.5f * Math.Clamp( 1 + GearReloadSpeed * .01f, .2f, 2f );
 			if ( pendingAction is null ) Trigger( "reload" );
 			return;
 		}
 		if ( !input.PrimaryHeld || primary.Damage <= 0 ) return;
-		var hit = Aim( primary.Range );
-		actionDelay = primary.Interval / (1 + BridgeStat( "MODIFIER_VALUE_FIRE_RATE" ) * .01f);
+		var range = primary.Range;
+		if ( GearAttackRangePercent != 0 && range > 0 ) range *= 1 + GearAttackRangePercent * .01f;
+		var hit = Aim( range );
+		var fireRate = MathF.Max( -99, GearFireRate + BridgeStat( "MODIFIER_VALUE_FIRE_RATE" ) );
+		actionDelay = primary.Interval / (1 + fireRate * .01f);
 		combatTime = OutOfCombatDelay;
 		PrimaryUses++;
 		DeadlockVents.Reveal( GameObject );
@@ -107,10 +119,15 @@ public sealed partial class DeadlockHero
 		// A practice hit aggregates the volley at the reticle. The target owns damage acceptance.
 		var t = primary.FalloffEnd > primary.FalloffStart
 			? InverseLerp( primary.FalloffStart, primary.FalloffEnd, hit.Distance ) : 0;
+		var damage = primary.Damage * primary.Count * (1 + GearDamage * .01f);
+		if ( GearCloseRangeDistance > 0 && hit.Distance <= GearCloseRangeDistance ) damage *= 1 + GearCloseRange * .01f;
+		if ( GearLongRangeDistance > 0 && hit.Distance >= GearLongRangeDistance ) damage *= 1 + GearLongRange * .01f;
+		if ( receiver is BaseCombatNpc or DeadlockMidboss ) damage *= 1 + GearNonPlayerDamage * .01f;
+		damage *= MathX.Lerp( 1, primary.EndScale, t );
 		receiver.OnDamage( new DamageInfo
 		{
-			Attacker = GameObject, Position = hit.EndPosition,
-			Damage = primary.Damage * primary.Count * (1 + GearDamage * .01f) * MathX.Lerp( 1, primary.EndScale, t )
+			Attacker = GameObject, Position = hit.EndPosition, Damage = damage
 		} );
+		if ( GearLifesteal > 0 ) Heal( damage * GearLifesteal * .01f );
 	}
 }

@@ -10,7 +10,10 @@ public sealed partial class DeadlockHero : Component.IDamageable
 	private Vector3 practiceStart;
 	private Angles practiceFacing;
 	private float recovery, healthBonus;
-	internal float GearHealth, GearSprint, GearStamina, GearRecovery, GearClip, GearDamage;
+	internal float GearHealth, GearSprint, GearStamina, GearRecovery, GearClipPercent, GearClipBonus, GearDamage;
+	internal float GearBulletResist, GearTechResist, GearMoveSpeed, GearRegenAmp;
+	internal float GearFireRate, GearReloadSpeed, GearCooldownReduction, GearLifesteal, GearAttackRangePercent;
+	internal float GearCloseRange, GearCloseRangeDistance, GearLongRange, GearLongRangeDistance, GearNonPlayerDamage, GearNonPlayerResist;
 
 	internal void SetGearHealth( float amount, bool purchased = false )
 	{
@@ -62,7 +65,14 @@ public sealed partial class DeadlockHero : Component.IDamageable
 		if ( !Networking.IsHost || !Active || Scene.IsEditor || Health <= 0 ||
 			!float.IsFinite( hit.Damage ) || hit.Damage <= 0 ||
 			(hit.Attacker.IsValid() && hit.Attacker.Scene != Scene) ) return;
-		Health = Math.Max( 0, Health - hit.Damage );
+		// Spirit-tagged hits answer to spirit resist; everything else the mount fires is bullets.
+		bool spirit = hit.Tags.Has( "spirit" );
+		float resist = spirit ? GearTechResist : GearBulletResist;
+		if ( !spirit && hit.Attacker.IsValid() &&
+			(hit.Attacker.GetComponentInParent<BaseCombatNpc>() is { Active: true } ||
+				hit.Attacker.GetComponentInParent<DeadlockMidboss>() is { Active: true }) )
+			resist += GearNonPlayerResist;
+		Health = Math.Max( 0, Health - hit.Damage * (1 - Math.Clamp( resist, -100, 90 ) * .01f) );
 		combatTime = OutOfCombatDelay;
 		if ( Health > 0 ) return;
 		recovery = 4;
@@ -89,7 +99,7 @@ public sealed partial class DeadlockHero : Component.IDamageable
 		if ( !KnockedOut )
 		{
 			if ( Health < MaxHealth )
-				Heal( Time.Delta * (Data.HealthRegen + (IsOutOfCombat ? Data.RestRegen : 0)) );
+				Heal( Time.Delta * (Data.HealthRegen + (IsOutOfCombat ? Data.RestRegen : 0)) * (1 + GearRegenAmp * .01f) );
 			return;
 		}
 		if ( (recovery -= Time.Delta) > 0 ) return;
