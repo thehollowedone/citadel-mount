@@ -47,15 +47,15 @@ public sealed class DeadlockBloomLayer : DeadlockModelPass
 		return CachedCopy( BloomMaterials, material, "bloom_layer", copy => copy.SetFeature( "F_BLOOM_LAYER", 1 ) );
 	}
 
-	// A bloom layer material with no amount discards everything.
+	// A bloom layer material with no amount discards everything; on the stock shader, full transparency.
 	protected override Material Nothing()
 	{
 		if ( _nothing.IsValid() )
 			return _nothing;
 
-		_nothing = Material.Create( "deadlock/bloom_layer_nothing", ShaderPath );
-		_nothing.SetFeature( "F_BLOOM_LAYER", 1 );
-		_nothing.Set( "g_flBloomAmount", 0f );
+		_nothing = Material.Create( "deadlock/bloom_layer_nothing", "shaders/standard.shader" );
+		_nothing.SetFeature( "F_TRANSLUCENT", 1 );
+		_nothing.Set( "OpacityScale", 0f );
 		return _nothing;
 	}
 }

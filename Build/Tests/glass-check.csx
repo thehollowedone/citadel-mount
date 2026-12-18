@@ -20,7 +20,7 @@ try
             var m=r.MaterialOverride ?? r.Materials.GetOverride(i) ?? r.Materials.GetOriginal(i);
             if(m?.Shader?.ResourcePath=="shaders/deadlock_glass.shader" && !m.ResourcePath.Contains("frost")) panes.Add((r,i,m));
         }
-    var nothing=Material.Create("glass-test-hidden","shaders/deadlock_pbr.shader");
+    var nothing=Material.Create("glass-test-hidden","shaders/standard.shader");
     nothing.SetFeature("F_USE_NPR_LIGHTING",1);
     nothing.SetFeature("F_NPR_OUTLINE",1);
     nothing.SetFeature("F_RENDER_BACKFACES",1);
@@ -94,7 +94,7 @@ try
     var bare=Capture("bare");
     // Clear glass can match the uncovered skyline. Use an opaque substitute
     // on the same slots to prove this camera actually looks through the pane.
-    var opaque=Material.Create("glass-test-blocked","shaders/deadlock_pbr.shader");
+    var opaque=Material.Create("glass-test-blocked","shaders/standard.shader");
     opaque.SetFeature("F_RENDER_BACKFACES",1);
     foreach(var (r,i,m) in panes)
         if(m.GetVector4("g_flWindowFilm").x>0) r.Materials.SetOverride(i,opaque);

@@ -19,12 +19,22 @@ internal sealed class MaterialLoader( string filePath ) : ResourceLoader<Deadloc
 }
 
 /// <summary>
-/// Builds an s&amp;box material on <c>deadlock_pbr.shader</c> from a Deadlock material, translating its
-/// parameters the way the game's shaders consume them. Its large textures are <paramref name="textureLevel"/> mips
+/// Builds an s&amp;box material from a Deadlock material, translating its parameters the way the game's
+/// shaders consume them. General surfaces land on s&amp;box's stock standard shader (see <see cref="CustomPbrAvailable"/>);
+/// the specialised looks keep their custom shaders. Its large textures are <paramref name="textureLevel"/> mips
 /// down (see <see cref="DeadlockMount.LoadTexture(string, int)"/>).
 /// </summary>
 internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial source, string name, int textureLevel = 0 )
 {
+	/// <summary>
+	/// Whether the general surfaces may use <see cref="Shader"/>. The shader compiles only through the s&amp;box
+	/// ShaderCompiler, whose full feature run locks the whole machine up, so it is off and its source stays out of
+	/// the package: everything the stock standard shader can carry is remapped onto it instead, and only the NPR
+	/// toon look is lost. Flip this back on only after a real compile has produced its .shader_c.
+	/// </summary>
+	public const bool CustomPbrAvailable = false;
+
+	public const string StandardShader = "shaders/standard.shader";
 	public const string Shader = "shaders/deadlock_pbr.shader";
 	public const string EnvironmentShader = "shaders/deadlock_environment.shader";
 	public const string ParallaxShader = "shaders/deadlock_parallax_layered.shader";
@@ -52,6 +62,14 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 	/// </summary>
 	private static readonly Dictionary<string, (string Texture, bool Srgb, Vector4 Value)[]> DefaultTextures = new()
 	{
+		[StandardShader] =
+		[
+			("Color", true, new( 1, 1, 1, 1 )),
+			("Normal", false, new( 0.5f, 0.5f, 1, 1 )),
+			("AmbientOcclusion", false, new( 1, 1, 1, 1 )),
+			("TintMask", false, new( 1, 1, 1, 1 )),
+			("SelfIllumMask", false, new( 1, 1, 1, 1 )),
+		],
 		[Shader] =
 		[
 			("g_tColor", true, new( 1, 1, 1, 1 )),
@@ -127,6 +145,7 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 
 	private Material _material;
 	private readonly HashSet<string> _boundTextures = [];
+	private float[][] _tintRows;
 
 	public Material Import()
 	{
@@ -149,11 +168,12 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 			_ when glass => GlassShader,
 			_ when smoke => SmokeShader,
 			"environment_parallax_layered.vfx" => ParallaxShader,
-			"citadel_overlay.vfx" when IsRoadPaint( source.Name ) => Shader,
+			"citadel_overlay.vfx" when IsRoadPaint( source.Name ) => TargetPbr,
 			"citadel_overlay.vfx" => OverlayShader,
 			"cosmic_veil.vfx" => VeilShader,
-			_ => Shader,
+			_ => TargetPbr,
 		};
+		var stock = shader == StandardShader;
 
 		_material = Material.Create( name, shader, false )
 			?? throw new InvalidOperationException( $"Couldn't create a material with {shader}." );
@@ -221,10 +241,78 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 		if ( source.StringAttributes.TryGetValue( "PhysicsSurfaceProperties", out var surface ) && mount.GetSurface( surface ) is { } mapped )
 			_material.Attributes.Set( "PhysicsSurfaceProperties", mapped.ResourceName );
 
+		if ( stock )
+			ApplyStockRemap();
+
 		BindDefaultTextures( shader );
 		ApplyDynamicParams();
 
 		return _material;
+	}
+
+	/// <summary>Where a pbr-class material lands: the custom shader when allowed, stock standard otherwise.</summary>
+	private static string TargetPbr => CustomPbrAvailable ? Shader : StandardShader;
+
+	/// <summary>
+	/// Re-states what a stock standard shader can carry, in its own parameter names, for the materials whose
+	/// Setup wrote them in the game shader's names. The custom shaders' feature spellings already match stock
+	/// where they overlap, so only the textures, the tint and the two cutout scalars need restating. What stock
+	/// has no place for - the NPR toon shading, vertex jitter, bloom layers, the game's baked lightmap mood -
+	/// stays at the stock defaults.
+	/// </summary>
+	private void ApplyStockRemap()
+	{
+		var steam = source.Name == "materials/effects/vent_steam_01.vmat";
+		var translucent = steam || Combo( "F_TRANSLUCENT" );
+		var alphaTest = Combo( "F_ALPHA_TEST" ) && !translucent;
+		var npr = source.ShaderName == "pbr.vfx" && Combo( "F_USE_NPR_LIGHTING" );
+
+		if ( steam )
+		{
+			// Opaque albedo alpha encodes metalness and cannot supply coverage; the steam card shows a solid.
+			_material.Set( "Color", SolidTexture( new Vector4( .74f, .89f, .84f, 1f ), true ) );
+			_boundTextures.Add( "Color" );
+		}
+		else if ( FirstTexture( "g_tColor", "g_tColor1" ) is { } colorParameter )
+			BindTexture( "Color", colorParameter );
+
+		if ( FirstTexture( "g_tNormalRoughness", "g_tNormalRoughness1" ) is { } normalParameter )
+			BindTexture( "Normal", normalParameter );
+
+		if ( FirstTexture( "g_tAmbientOcclusion" ) is { } occlusionParameter )
+			BindTexture( "AmbientOcclusion", occlusionParameter );
+
+		// Opaque metalness rides the colour alpha, which stock reads itself; the game keeps it in a red-channel
+		// texture where stock would misread the green one, so cutouts and translucents take flat instead.
+		if ( alphaTest || translucent )
+			_material.Set( "Metalness", 0f );
+
+		// The tint mask keeps the tint off the parts the game kept un-tinted; the NPR packed mask carries it
+		// in its red channel the same way.
+		var tintMaskParameter = npr ? FirstTexture( "g_tTintMaskRimLightMask" ) : FirstTexture( "g_tTintMask" );
+		SetFeature( "F_TINT_MASK", tintMaskParameter is not null );
+		if ( tintMaskParameter is not null )
+			BindTexture( "TintMask", tintMaskParameter );
+
+		SetFeature( "F_SELF_ILLUM", Combo( "F_SELF_ILLUM" ) );
+		if ( Combo( "F_SELF_ILLUM" ) )
+		{
+			if ( FirstTexture( "g_tSelfIllumMask" ) is { } maskParameter )
+				BindTexture( "SelfIllumMask", maskParameter );
+			_material.Set( "SelfIllumTint", GetVector3( "g_vSelfIllumTint1", 1 ) );
+			_material.Set( "SelfIllumScale", Float( "g_flSelfIllumScale1", 0f ) );
+		}
+
+		if ( _tintRows is { } rows )
+		{
+			// Stock tints by a colour, the game by a matrix: white through the matrix is the row sum.
+			_material.Set( "ColorTint", new Color( rows[0][0] + rows[0][1] + rows[0][2] + rows[0][3],
+				rows[1][0] + rows[1][1] + rows[1][2] + rows[1][3],
+				rows[2][0] + rows[2][1] + rows[2][2] + rows[2][3] ) );
+		}
+
+		_material.Set( "OpacityScale", steam ? .24f : FloatLayer( "g_flOpacityScale", 1f ) );
+		_material.Set( "AlphaTestReference", FloatLayer( "g_flAlphaTestReference", 0.5f ) );
 	}
 
 	/// <summary>
@@ -887,6 +975,8 @@ internal sealed class MaterialImporter( DeadlockMount mount, CompiledMaterial so
 
 	private void SetRows( string prefix, float[][] rows )
 	{
+		if ( prefix.StartsWith( "g_vColorTint", StringComparison.Ordinal ) )
+			_tintRows = rows;
 		_material.Set( $"{prefix}R", new Vector4( rows[0][0], rows[0][1], rows[0][2], rows[0][3] ) );
 		_material.Set( $"{prefix}G", new Vector4( rows[1][0], rows[1][1], rows[1][2], rows[1][3] ) );
 		_material.Set( $"{prefix}B", new Vector4( rows[2][0], rows[2][1], rows[2][2], rows[2][3] ) );

@@ -17,7 +17,7 @@ editor. `DeadlockMount.cs` and `Resource/` turn it into s&box resources. Shaders
 | `Resource/ParticleLoader.cs`, `Resource/KeyValuesLoaders.cs` | Particle systems (`vpcf_c`), animation graphs with every file they use (`vnmgraph_c`) and VData as game resources. |
 | `DeadlockMount.Surfaces.cs` | Maps Deadlock surface properties (`surfaceproperties.vsurf_c`) to the closest s&box surface. |
 | `Resource/ModelLoader.cs`, `ModelImporter*.cs` | Builds the s&box `Model`: meshes per draw call, LODs, skeleton, morphs and the flex rig, physics bodies and joints, attachments and hitboxes. |
-| `Resource/MaterialImporter.cs` | Builds materials on the Deadlock shaders from `vmat_c` parameters. |
+| `Resource/MaterialImporter.cs` | Builds materials from `vmat_c` parameters: stock standard for the general surfaces, the ported shaders for the specialised looks. |
 | `Resource/MapLoader*.cs` | Builds a map as a scene (`mount://citadel/maps/<name>.scene`): world geometry, collision, entities, lighting (`MapLoader.Lighting.cs`), fog and post processing. |
 | `Resource/TextureLoader.cs` | Uploads `vtex_c` mip chains (BCn as is), cubes, arrays, volumes and embedded PNG/JPEG. |
 | `Formats/Vpk` | VPK directory and archive reader. |
@@ -30,7 +30,7 @@ editor. `DeadlockMount.cs` and `Resource/` turn it into s&box resources. Shaders
 | `Formats/World` | `vwrld_c` worlds, `vwnod_c` world nodes (scene objects, aggregates and their fragments) and `vents_c` entity lumps. |
 | `Formats/Material` | `vmat_c` parameters, and the albedo colour correction and tint matrices. |
 | `../../Assets/shaders/deadlock_lighting.hlsl` | Deadlock's deferred lighting pass, as forward shading every Deadlock shader below uses. |
-| `../../Assets/shaders/deadlock_pbr.shader` | Port of Deadlock's `pbr.vfx`, including the NPR hero lighting. |
+| `../../Assets/shaders/deadlock_pbr.shader` | Port of Deadlock's `pbr.vfx`, including the NPR hero lighting. Not compiled and not shipped: its compiler run locks a machine up, so `MaterialImporter` maps the general surfaces onto s&box's stock standard shader instead, and this shader waits for a compile the owner approves. |
 | `../../Assets/shaders/deadlock_glass.shader` | `pbr.vfx` with `F_GLASS`. |
 | `../../Assets/shaders/deadlock_environment.shader` | `environment_blend`, `environment_layer` and `environment_simple`. |
 | `../../Assets/shaders/deadlock_parallax_layered.shader` | `environment_parallax_layered` (parallax windows). |

@@ -50,7 +50,7 @@ try
         return pixels.ToArray();
     }
     var shown=new[]{Capture(-1,"shown"),Capture(1,"shown")};
-    var hidden=Material.Create("doorway-test-hidden","shaders/deadlock_pbr.shader");
+    var hidden=Material.Create("doorway-test-hidden","shaders/standard.shader");
     hidden.SetFeature("F_USE_NPR_LIGHTING",1);
     hidden.SetFeature("F_NPR_OUTLINE",1);
     hidden.SetFeature("F_RENDER_BACKFACES",1);
@@ -66,7 +66,7 @@ try
     var restored=pass.Veils.All(r=>r.RenderOptions.Game);
     foreach(var (r,slot,m) in local) r.Materials.SetOverride(slot,hidden);
     var bare=new[]{Capture(-1,"bare"),Capture(1,"bare")};
-    var solid=Material.Create("doorway-test-solid","shaders/deadlock_pbr.shader");
+    var solid=Material.Create("doorway-test-solid","shaders/standard.shader");
     solid.SetFeature("F_RENDER_BACKFACES",1);
     foreach(var (r,slot,m) in local) r.Materials.SetOverride(slot,solid);
     var blocked=new[]{Capture(-1,"solid"),Capture(1,"solid")};

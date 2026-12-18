@@ -57,15 +57,20 @@
     <Reference Include="$(SboxManaged)/Microsoft.AspNetCore.Components.dll" Private="false" />
   </ItemGroup>
 
-  <!-- Use only the compiled outputs corresponding to this checkout's shader sources. -->
+  <!-- Ship the nine compiled shaders and their sources. deadlock_pbr stays out entirely: its source would
+       make s&box compile it at load on the player's machine, and the stock standard shader carries the
+       general surfaces instead (see MaterialImporter.CustomPbrAvailable). -->
+  <PropertyGroup>
+    <MountShaderNames>deadlock_bloom;deadlock_cosmic_veil;deadlock_environment;deadlock_glass;deadlock_overlay;deadlock_parallax_layered;deadlock_particle;deadlock_postprocess;deadlock_smoke</MountShaderNames>
+  </PropertyGroup>
   <Target Name="CheckMountShaders" BeforeTargets="PrepareForBuild">
-    <Error Condition="'$(CompiledShaderDirectory)' == ''" Text="Run Build\build-mount.cmd to compile and package the mount shaders." />
+    <Error Condition="'$(CompiledShaderDirectory)' == ''" Text="Run Build\build-mount.cmd to stage and package the mount shaders." />
     <ItemGroup>
-      <MountShaders Include="..\..\Assets\shaders\deadlock_*.*" Exclude="..\..\Assets\shaders\*.shader_c" />
-      <MountShaderSource Include="..\..\Assets\shaders\deadlock_*.shader" />
-      <CompiledMountShader Include="@(MountShaderSource->'$(CompiledShaderDirectory)\%(Filename).shader_c')" />
+      <MountShaders Include="..\..\Assets\shaders\deadlock_*.*" Exclude="..\..\Assets\shaders\*.shader_c;..\..\Assets\shaders\deadlock_pbr.shader;..\..\Assets\shaders\deadlock_pbr.shader.meta" />
+      <MountShaderSource Include="$(MountShaderNames)" />
+      <CompiledMountShader Include="@(MountShaderSource->'$(CompiledShaderDirectory)\%(Identity).shader_c')" />
     </ItemGroup>
-    <Error Condition="!Exists('%(CompiledMountShader.Identity)')" Text="Missing compiled mount shader %(CompiledMountShader.Filename). Run Build\build-mount.cmd." />
+    <Error Condition="!Exists('%(CompiledMountShader.Identity)')" Text="Missing staged mount shader %(CompiledMountShader.Filename) in $(CompiledShaderDirectory)." />
   </Target>
 
   <Target Name="CopyShaders" AfterTargets="Build" DependsOnTargets="CheckMountShaders">

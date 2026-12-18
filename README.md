@@ -28,7 +28,7 @@ The script looks for s&box in `FACEPUNCH_ENGINE` or the default Steam library. I
 .\Build\build-mount.cmd "D:\SteamLibrary\steamapps\common\sbox"
 ```
 
-The script runs the shader compiler that ships with s&box, then builds the mount with .NET. Wait for the `Built` message before copying any files. The pbr shader is large and can take half an hour on its own; that is normal, and the script is done only when it prints `Built`.
+The script builds the mount with .NET. It runs no shader compiler: the package ships nine compiled shaders staged in `Build\obj\mount-shaders`, and every general surface uses the shaders s&box itself ships, so a build takes seconds and never loads the machine. Wait for the `Built` message before copying any files.
 
 ### 2. Copy the mount into s&box
 
@@ -83,7 +83,7 @@ Keys **1–4** cast signature abilities where implemented: Abrams' Sinner's Sacr
 
 ## Known issues
 
-Five ability casts exist, three of Abrams' and two of Kelvin's, and the rest of the roster's abilities do nothing. The shop applies 24 stat keys and no actives, procs or spirit scaling; ability sounds are not wired. AI and map rules are incomplete. Animations, particles and lighting can differ from Deadlock. Large maps use a lot of memory while loading. Deadlock updates sometimes change file formats. Multiplayer is untested between separate machines.
+Twenty-one ability casts exist across nine heroes; the rest of the roster needs systems the mount doesn't reach yet (tethers, summons, transformations) or hold-to-charge input. The shop applies its stat keys, runs five active items, five conditional passives and five on-hit procs; item effects that need hero cooperation (teleports, silences) are not implemented. Sounds for Seven's and Warden's newest casts are not mounted yet. Surfaces draw on s&box's stock shaders, so lighting reads flatter than the game's baked lightmaps and the toon shading on heroes is off; the specialised shaders (glass, environment layers, parallax, smoke) are ported. AI and map rules are incomplete. Animations and particles can differ from Deadlock. Large maps use a lot of memory while loading. Deadlock updates sometimes change file formats. Multiplayer is untested between separate machines.
 
 ## Development
 

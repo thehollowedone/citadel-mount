@@ -17,7 +17,7 @@ try
             var m=r.MaterialOverride ?? r.Materials.GetOverride(i) ?? r.Materials.GetOriginal(i);
             if(m?.Shader?.ResourcePath=="shaders/deadlock_glass.shader" || m?.ResourcePath?.Contains("frost")==true || r.Model.ResourcePath?.Contains("frost")==true) slots.Add((r,i,m));
         }
-    var nothing=Material.Create("diagonal-hidden","shaders/deadlock_pbr.shader");
+    var nothing=Material.Create("diagonal-hidden","shaders/standard.shader");
     nothing.SetFeature("F_USE_NPR_LIGHTING",1);
     nothing.SetFeature("F_NPR_OUTLINE",1);
     nothing.SetFeature("F_RENDER_BACKFACES",1);

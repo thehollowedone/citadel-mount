@@ -46,17 +46,15 @@ public sealed class DeadlockNprOutline : DeadlockModelPass
 		} );
 	}
 
-	// An outline material with the outline turned off discards everything.
+	// An outline material with the outline turned off discards everything; on the stock shader, full transparency.
 	protected override Material Nothing()
 	{
 		if ( _nothing.IsValid() )
 			return _nothing;
 
-		_nothing = Material.Create( "deadlock/npr_outline_nothing", ShaderPath );
-		_nothing.SetFeature( "F_USE_NPR_LIGHTING", 1 );
-		_nothing.SetFeature( "F_NPR_OUTLINE", 1 );
-		_nothing.SetFeature( "F_RENDER_BACKFACES", 1 );
-		_nothing.Set( "g_flNprOutlineEnabled", 0f );
+		_nothing = Material.Create( "deadlock/npr_outline_nothing", "shaders/standard.shader" );
+		_nothing.SetFeature( "F_TRANSLUCENT", 1 );
+		_nothing.Set( "OpacityScale", 0f );
 		return _nothing;
 	}
 }
