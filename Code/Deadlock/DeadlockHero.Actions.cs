@@ -22,6 +22,11 @@ public sealed partial class DeadlockHero
 	private float actionDelay;
 	private readonly float[] signatureTimers = new float[4];
 
+	// A charged slot (the game's AbilityCharges) holds its charges and recharges one every
+	// AbilityCooldownBetweenCharge; uncharged slots just run their cooldown timer.
+	private readonly int[] signatureCharges = new int[4];
+	private readonly float[] signatureRecharges = new float[4];
+
 	/// <summary>Return true only when the host mode accepted and applied the requested ability.</summary>
 	public Func<DeadlockHeroData.Slot, SceneTraceResult, bool> ActivateSignature { get; set; }
 
@@ -49,7 +54,13 @@ public sealed partial class DeadlockHero
 		PrimaryUses = 0;
 		Remaining = LoadedCapacity;
 		Array.Clear( signatureTimers );
+		Array.Clear( signatureRecharges );
+		for ( var i = 0; i < signatureCharges.Length; i++ )
+			signatureCharges[i] = Data?.Signatures is { Count: 4 } signatures ? Math.Max( 1, signatures[i]?.Charges ?? 1 ) : 1;
 	}
+
+	/// <summary>The hero's own casting, when no host mode brings its own.</summary>
+	private bool CastSignature( DeadlockHeroData.Slot skill, SceneTraceResult aim ) => abilities?.Cast( skill, aim ) ?? false;
 
 	/// <summary>Resolve the reticle from the shoulder, then enforce the actor's own line of sight.</summary>
 	public SceneTraceResult Aim( float range )
@@ -71,7 +82,20 @@ public sealed partial class DeadlockHero
 		if ( IsProxy || !Networking.IsHost || Scene.IsEditor || !float.IsFinite( dt ) ) return;
 		actionDelay = MathF.Max( 0, actionDelay - dt );
 		for ( int i = 0; i < signatureTimers.Length; i++ )
+		{
 			signatureTimers[i] = FastCooldowns ? 0 : MathF.Max( 0, signatureTimers[i] - dt );
+			if ( FastCooldowns )
+			{
+				signatureCharges[i] = Data?.Signatures is { Count: 4 } all && all[i] is { } slot ? slot.Charges : 1;
+				continue;
+			}
+			if ( Data?.Signatures is not { Count: 4 } signatures || signatures[i] is not { Charges: > 1 } charged || signatureCharges[i] >= charged.Charges )
+				continue;
+			signatureRecharges[i] -= dt;
+			if ( signatureRecharges[i] > 0 ) continue;
+			signatureCharges[i]++;
+			signatureRecharges[i] = charged.ChargeInterval;
+		}
 		var primary = Data.Primary;
 		var capacity = LoadedCapacity;
 		Remaining = Math.Min( Remaining, capacity );
@@ -84,12 +108,11 @@ public sealed partial class DeadlockHero
 		if ( input.Signature is >= 1 and <= 4 )
 		{
 			var index = input.Signature - 1;
-			if ( ActivateSignature is null || signatureTimers[index] > 0 || Data.Signatures[index] is not { } skill ) return;
+			if ( ActivateSignature is null || Data.Signatures[index] is not { } skill || !AbilityReady( index, skill ) ) return;
 			var owner = Data;
 			if ( !ActivateSignature( skill, Aim( skill.Range > 0 ? skill.Range : primary?.Range ?? 4000 ) ) || Data != owner ) return;
 			DeadlockVents.Reveal( GameObject );
-			signatureTimers[index] = MathF.Max( 0, skill.Cooldown *
-				(1 - (GearCooldownReduction + BridgeStat( "MODIFIER_VALUE_COOLDOWN_REDUCTION_PERCENTAGE" )) * .01f) );
+			AbilitySpent( index, skill );
 			combatTime = OutOfCombatDelay;
 			return;
 		}
@@ -129,5 +152,22 @@ public sealed partial class DeadlockHero
 			Attacker = GameObject, Position = hit.EndPosition, Damage = damage
 		} );
 		if ( GearLifesteal > 0 ) Heal( damage * GearLifesteal * .01f );
+	}
+
+	/// <summary>A slot is ready while its cooldown has run out, or while a charged one still holds a charge.</summary>
+	private bool AbilityReady( int index, DeadlockHeroData.Slot skill )
+		=> skill.Charges > 1 ? signatureCharges[index] > 0 : signatureTimers[index] <= 0;
+
+	private void AbilitySpent( int index, DeadlockHeroData.Slot skill )
+	{
+		if ( skill.Charges > 1 )
+		{
+			signatureCharges[index]--;
+			if ( signatureRecharges[index] <= 0 )
+				signatureRecharges[index] = skill.ChargeInterval;
+			return;
+		}
+		signatureTimers[index] = MathF.Max( 0, skill.Cooldown *
+			(1 - (GearCooldownReduction + BridgeStat( "MODIFIER_VALUE_COOLDOWN_REDUCTION_PERCENTAGE" )) * .01f) );
 	}
 }

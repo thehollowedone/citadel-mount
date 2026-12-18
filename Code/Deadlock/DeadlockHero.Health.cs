@@ -84,6 +84,7 @@ public sealed partial class DeadlockHero : Component.IDamageable
 
 	private void ClearTransientMovement()
 	{
+		abilities?.Clear();
 		mantlePushTime = 0;
 		StopEffect( ref meleeChargeEffect );
 		StopEffect( ref slideEffect );

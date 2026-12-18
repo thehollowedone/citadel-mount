@@ -18,7 +18,19 @@ public sealed class DeadlockHeroData
 
 	public string Name { get; private init; }
 	public int HeroId { get; private init; }
-	public sealed record Slot( string Key, string Kind, float Cooldown, float Range, float Duration );
+
+	/// <summary>
+	/// A signature ability slot (the game's four castable abilities): the ability key and its class in
+	/// scripts/abilities.vdata, the numbers every cast shares, the names of the cast's particles, sound events and
+	/// AnimGraph action, and the ability's whole entry in <see cref="Data"/> for the numbers only its own cast reads.
+	/// </summary>
+	public sealed record Slot( string Key, string Kind, float Cooldown, float Range, float Duration,
+		float Damage, int Charges, float ChargeInterval, string CastAction, string CastParticle,
+		string ImpactParticle, string CastSound, string ImpactSound )
+	{
+		public KVObject Data { get; init; }
+	}
+
 	public sealed record PrimaryAction( string Key, float Interval, int Capacity, float Range, float Damage,
 		int Count, float FalloffStart, float FalloffEnd, float EndScale, string Flash );
 	public PrimaryAction Primary { get; private init; }
@@ -251,7 +263,20 @@ public sealed class DeadlockHeroData
 			if ( string.IsNullOrEmpty( key ) || abilitiesFile?.Get( key ) is not { } ability ) continue;
 			signatures[i] = new Slot( key, ability.GetStringProperty( "_class" ),
 				AbilityProperty( ability, "AbilityCooldown", 0 ), AbilityProperty( ability, "AbilityCastRange", 0 ),
-				AbilityProperty( ability, "AbilityDuration", 0 ) );
+				AbilityProperty( ability, "AbilityDuration", 0 ), AbilityProperty( ability, "Damage", 0 ),
+				Math.Max( 1, (int)AbilityProperty( ability, "AbilityCharges", 1 ) ),
+				AbilityProperty( ability, "AbilityCooldownBetweenCharge", 0 ),
+
+				// The graph plays the cast's own action while it runs (a charge's lunge, a throw); some abilities
+				// only name the one that follows the cast instead.
+				ability.GetStringProperty( "m_strAG2CastingAction" ) ?? ability.GetStringProperty( "m_strAG2CastCompletedAction" ),
+				ability.GetStringProperty( "m_CastParticle" ) ?? ability.GetStringProperty( "m_TakeOffParticle" ),
+				ability.GetStringProperty( "m_ImpactParticle" ) ?? ability.GetStringProperty( "m_ExplodeParticle" ) ?? ability.GetStringProperty( "m_WallImpactParticle" ),
+				ability.GetStringProperty( "m_strCastSound" ),
+				ability.GetStringProperty( "m_strImpactSound" ) ?? ability.GetStringProperty( "m_strExplodeSound" ) ?? ability.GetStringProperty( "m_strHitEnemySound" ) )
+			{
+				Data = ability
+			};
 		}
 		PrimaryAction primary = null;
 		var primaryKey = abilities.GetStringProperty( "ESlot_Weapon_Primary" );
@@ -388,9 +413,10 @@ public sealed class DeadlockHeroData
 
 	/// <summary>
 	/// An ability property (<c>m_mapAbilityProperties</c>), which VData keeps as text, sometimes with a unit: "1.3m"
-	/// is in meters (per second), converted to game units.
+	/// is in meters (per second), converted to game units. Shared with the ability casts in
+	/// <see cref="Deadlock.Abilities"/>.
 	/// </summary>
-	private static float AbilityProperty( KVObject ability, string name, float fallback )
+	internal static float AbilityProperty( KVObject ability, string name, float fallback )
 	{
 		if ( ability.GetSubCollection( "m_mapAbilityProperties" )?.GetSubCollection( name ) is not { } property || property["m_strValue"] is not { } value )
 			return fallback;

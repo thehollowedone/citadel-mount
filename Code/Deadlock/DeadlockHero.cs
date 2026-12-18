@@ -164,6 +164,7 @@ public sealed partial class DeadlockHero : Component
 	private DeadlockAnimator animator;
 	private HeroInput input;
 	private string loadedHero;
+	private DeadlockAbilities abilities;
 
 	private float bodyYaw;
 	private float bodyYawRate;
@@ -306,6 +307,10 @@ public sealed partial class DeadlockHero : Component
 			MeleePressed = Input.Pressed( melee ),
 			MeleeHeld = Input.Down( melee ),
 			Use = Input.Pressed( "Use" ),
+
+			// The hero's four signature abilities, on the game's own ability slots (nothing else binds these).
+			Signature = Input.Pressed( "Slot1" ) ? 1 : Input.Pressed( "Slot2" ) ? 2
+				: Input.Pressed( "Slot3" ) ? 3 : Input.Pressed( "Slot4" ) ? 4 : 0,
 		};
 	}
 
@@ -314,6 +319,8 @@ public sealed partial class DeadlockHero : Component
 	protected override void OnStart()
 	{
 		meleeAction = HeroInput.MeleeAction;
+		// The hero casts its own abilities unless a hosting mode replaces the cast.
+		ActivateSignature ??= CastSignature;
 		Spawn();
 	}
 
@@ -347,6 +354,8 @@ public sealed partial class DeadlockHero : Component
 	private void LoadHero()
 	{
 		loadedHero = Hero;
+		abilities ??= new DeadlockAbilities( this );
+		abilities.Clear();
 
 		if ( body.IsValid() )
 			body.GameObject.Destroy();
@@ -431,6 +440,7 @@ public sealed partial class DeadlockHero : Component
 		HandleActions( wishDirection );
 		UpdateMelee( dt );
 		UpdateActions( dt );
+		abilities?.Tick( dt );
 		UpdateCrouch();
 		Move( wishDirection, dt );
 		UpdateFacing( wishDirection, dt );
@@ -548,8 +558,10 @@ public sealed partial class DeadlockHero : Component
 
 	private float GroundSpeed()
 	{
-		var speed = MathF.Max( 0, IsCrouching ? Data.CrouchSpeed : Data.MaxMoveSpeed + GearMoveSpeed +
-			(IsOutOfCombat ? Data.SprintSpeed + GearSprint + BridgeStat( "MODIFIER_VALUE_SPRINT_SPEED_BONUS" ) : 0f) );
+		// An ice path underfoot speeds the run and the sprint up by the game's own bonus.
+		var bonus = abilities?.MoveSpeedBonus ?? 0f;
+		var speed = MathF.Max( 0, IsCrouching ? Data.CrouchSpeed + bonus : Data.MaxMoveSpeed + GearMoveSpeed +
+			(IsOutOfCombat ? Data.SprintSpeed + GearSprint + (abilities?.SprintSpeedBonus ?? 0f) + BridgeStat( "MODIFIER_VALUE_SPRINT_SPEED_BONUS" ) : 0f) + bonus );
 		return meleePhase == MeleePhase.Charging ? MathF.Min( speed, Data.MeleeChargeMoveSpeed ) : speed;
 	}
 
@@ -609,6 +621,10 @@ public sealed partial class DeadlockHero : Component
 			combatTime = OutOfCombatDelay;
 
 		if ( MoveState == HeroMoveState.Mantle || meleePhase == MeleePhase.Charging || MeleeLunging )
+			return;
+
+		// A cast that owns the movement (Abrams' charge) owns it alone: no dash, jump or slide into it.
+		if ( AbilitiesMoving )
 			return;
 
 		if ( input.Dash )
@@ -879,6 +895,8 @@ public sealed partial class DeadlockHero : Component
 		return angle > 0f ? "left" : "right";
 	}
 
+	internal static float YawOf( Vector3 direction ) => MathF.Atan2( direction.y, direction.x ) * (180f / MathF.PI);
+
 	/// <summary>
 	/// The bias curve Source uses: 0 and 1 stay put, and the bias is what 0.5 becomes.
 	/// </summary>
@@ -886,9 +904,9 @@ public sealed partial class DeadlockHero : Component
 		=> bias is <= 0f or >= 1f ? x : MathF.Pow( x, MathF.Log( bias ) / MathF.Log( 0.5f ) );
 
 	/// <summary>
-	/// Leaves the ground with this horizontal velocity and upward speed.
+	/// Leaves the ground with this horizontal velocity and upward speed. Ability casts leap through it too.
 	/// </summary>
-	private void Launch( Vector3 horizontal, float upSpeed )
+	internal void Launch( Vector3 horizontal, float upSpeed )
 	{
 		jumpedSinceGrounded = true;
 		controller.Velocity = horizontal.WithZ( 0f );
@@ -965,7 +983,7 @@ public sealed partial class DeadlockHero : Component
 
 	private void UpdateCrouch()
 	{
-		var wantsCrouch = MoveState == HeroMoveState.Slide || (input.DuckHeld && MoveState == HeroMoveState.Normal);
+		var wantsCrouch = !AbilitiesMoving && (MoveState == HeroMoveState.Slide || (input.DuckHeld && MoveState == HeroMoveState.Normal));
 
 		if ( wantsCrouch && !IsCrouching )
 		{
@@ -991,8 +1009,20 @@ public sealed partial class DeadlockHero : Component
 		return !trace.Hit;
 	}
 
+	/// <summary>
+	/// Whether a cast owns the hero's movement this update (its charge), which takes it from dashes, jumps, slides
+	/// and melee lunges.
+	/// </summary>
+	private bool AbilitiesMoving => abilities is { ClaimsMovement: true };
+
 	private void Move( Vector3 wishDirection, float dt )
 	{
+		if ( AbilitiesMoving )
+		{
+			abilities.Move( dt );
+			return;
+		}
+
 		if ( MeleeLunging )
 		{
 			MoveMeleeLunge( dt );
@@ -1518,8 +1548,9 @@ public sealed partial class DeadlockHero : Component
 	/// <summary>
 	/// Sets the graph's <c>base_action</c> for its next update. The game's graphs take actions (jumps, dashes,
 	/// turns) for a single update and start them again while they stay set; states like sliding stay set.
+	/// The abilities play their cast animations through it too.
 	/// </summary>
-	private void Trigger( string action ) => pendingAction = action;
+	internal void Trigger( string action ) => pendingAction = action;
 
 	/// <summary>
 	/// Melee, as the game's hold melee does it: a press released quickly swings a light attack (alternating the two
@@ -1532,7 +1563,7 @@ public sealed partial class DeadlockHero : Component
 		switch ( meleePhase )
 		{
 			case MeleePhase.None:
-				if ( input.MeleePressed && meleeCooldown <= 0f && MoveState is HeroMoveState.Normal or HeroMoveState.Slide )
+				if ( input.MeleePressed && meleeCooldown <= 0f && !AbilitiesMoving && MoveState is HeroMoveState.Normal or HeroMoveState.Slide )
 				{
 					meleePhase = MeleePhase.Holding;
 					meleeTime = 0f;
@@ -1777,9 +1808,9 @@ public sealed partial class DeadlockHero : Component
 	/// Plays one of the movement abilities' particle systems the way the game binds them: control point 0 at
 	/// <paramref name="origin"/> (the feet), 1 at the body (or <paramref name="body"/>), 2 at the origin facing
 	/// <paramref name="facing"/>, and 3 holding <paramref name="values"/>. With <paramref name="follow"/> they move
-	/// with the hero; otherwise the effect stays where it started.
+	/// with the hero; otherwise the effect stays where it started, or with <paramref name="parent"/> on it.
 	/// </summary>
-	private DeadlockParticleEffect PlayEffect( string path, Vector3 origin, Rotation facing, bool follow, Transform? body = null, Vector3? values = null, string attachment = null )
+	internal DeadlockParticleEffect PlayEffect( string path, Vector3 origin, Rotation facing, bool follow, Transform? body = null, Vector3? values = null, string attachment = null, GameObject parent = null )
 	{
 		if ( DeadlockParticleSystem.Load( path ) is not { } system )
 			return null;
@@ -1787,8 +1818,8 @@ public sealed partial class DeadlockHero : Component
 		var root = new GameObject( true, "Effect" );
 		root.WorldPosition = origin;
 		root.WorldRotation = facing;
-		if ( follow )
-			root.SetParent( GameObject, true );
+		if ( follow || parent.IsValid() )
+			root.SetParent( parent.IsValid() ? parent : GameObject, true );
 
 		var bodyPoint = new GameObject( true, "Body" );
 		bodyPoint.SetParent( root, false );
@@ -1812,7 +1843,7 @@ public sealed partial class DeadlockHero : Component
 	/// <summary>
 	/// Stops a following effect emitting; what it already emitted plays out where it is.
 	/// </summary>
-	private static void StopEffect( ref DeadlockParticleEffect effect )
+	internal static void StopEffect( ref DeadlockParticleEffect effect )
 	{
 		if ( effect.IsValid() )
 		{
@@ -1923,8 +1954,6 @@ public sealed partial class DeadlockHero : Component
 		camera.WorldRotation = rotation;
 		camera.FieldOfView = CameraFieldOfView;
 	}
-
-	private static float YawOf( Vector3 direction ) => MathF.Atan2( direction.y, direction.x ) * (180f / MathF.PI);
 
 	private static float NormalizeAngle( float angle )
 	{
