@@ -101,7 +101,7 @@ with log.open("w", encoding="utf-8") as stderr:
             raise RuntimeError("The editor did not offer its C# test tool.")
         if any(name != "empty-session" for name in selected):
             expected = ET.parse(root.parent / "MountPackage/deadlock.csproj").findtext(".//AssemblyVersion")
-            probe = 'var mount = await Sandbox.Mounting.Directory.Mount("deadlock"); return new { version = mount?.IsMounted == true ? mount.GetType().Assembly.GetName().Version?.ToString() : null };'
+            probe = 'var mount = await Sandbox.Mounting.Directory.Mount("citadel"); return new { version = mount?.IsMounted == true ? mount.GetType().Assembly.GetName().Version?.ToString() : null };'
             loaded = json.loads(engine_tool("run_csharp", {"code": probe}, 1003))
             actual = loaded.get("version") if isinstance(loaded, dict) else None
             if not expected or actual != expected:

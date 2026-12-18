@@ -34,7 +34,7 @@ The script runs the shader compiler that ships with s&box, then builds the mount
 
 ### 2. Copy the mount into s&box
 
-Open `Build\mount` in the repository. Copy the entire `deadlock` folder into the `mounts` folder next to `sbox.exe`, renaming the copy to `citadel`. Create `mounts` if it's missing. When updating, move the old folder outside `mounts` first.
+Open `Build\mount` in the repository. Copy the entire `citadel` folder into the `mounts` folder next to `sbox.exe`. Create `mounts` if it's missing. When updating, move the old folder outside `mounts` first.
 
 Check that the DLL and shaders are in these locations relative to `sbox.exe`.
 

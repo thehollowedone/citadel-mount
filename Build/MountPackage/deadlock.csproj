@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Builds the Deadlock mount for s&box's own mount folder (sbox/mounts/deadlock), to use it outside this project, e.g. in
+    Builds the Deadlock mount for s&box's own mount folder (installs as sbox/mounts/citadel), to use it outside this project, e.g. in
     the Sandbox game: the mount (Editor/DeadlockMount, without its editor UI) and the game code its scenes and models
     use (Code) in one package.local.deadlockmount.dll, next to the shaders it creates materials with (Assets/shaders). Build with
-    Build/build-mount.cmd; the result is Build/mount/deadlock.
+    Build/build-mount.cmd; the result is Build/mount/citadel, which installs as sbox/mounts/citadel.
   -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
@@ -23,7 +23,7 @@
     <NoWarn>1701;1702;1591;CS8632;CS0618</NoWarn>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
-    <OutputPath>..\mount\deadlock\</OutputPath>
+    <OutputPath>..\mount\citadel\</OutputPath>
   </PropertyGroup>
 
   <!-- s&box's assemblies: from FACEPUNCH_ENGINE (which s&box sets), else Steam's default library; or pass -p:SboxPath=... -->

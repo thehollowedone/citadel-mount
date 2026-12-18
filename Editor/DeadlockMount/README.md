@@ -1,6 +1,6 @@
 # Deadlock mount
 
-Mounts Deadlock (Steam app 1422450) into s&box as `mount://deadlock/...`. Deadlock ships compiled
+Mounts Deadlock (Steam app 1422450) into s&box as `mount://citadel/...` under the ident `citadel` (s&box's official Source 2 mount claims `deadlock`, and it keeps only the first mount per ident). Deadlock ships compiled
 Source 2 resources (`*_c`) in VPKs, which this reads directly. Nothing is extracted to disk.
 
 The format code under `Formats/` uses no s&box types, so it can be compiled and tested outside the
@@ -18,7 +18,7 @@ editor. `DeadlockMount.cs` and `Resource/` turn it into s&box resources. Shaders
 | `DeadlockMount.Surfaces.cs` | Maps Deadlock surface properties (`surfaceproperties.vsurf_c`) to the closest s&box surface. |
 | `Resource/ModelLoader.cs`, `ModelImporter*.cs` | Builds the s&box `Model`: meshes per draw call, LODs, skeleton, morphs and the flex rig, physics bodies and joints, attachments and hitboxes. |
 | `Resource/MaterialImporter.cs` | Builds materials on the Deadlock shaders from `vmat_c` parameters. |
-| `Resource/MapLoader*.cs` | Builds a map as a scene (`mount://deadlock/maps/<name>.scene`): world geometry, collision, entities, lighting (`MapLoader.Lighting.cs`), fog and post processing. |
+| `Resource/MapLoader*.cs` | Builds a map as a scene (`mount://citadel/maps/<name>.scene`): world geometry, collision, entities, lighting (`MapLoader.Lighting.cs`), fog and post processing. |
 | `Resource/TextureLoader.cs` | Uploads `vtex_c` mip chains (BCn as is), cubes, arrays, volumes and embedded PNG/JPEG. |
 | `Formats/Vpk` | VPK directory and archive reader. |
 | `Formats/Resource` | Compiled resource header and block table. |

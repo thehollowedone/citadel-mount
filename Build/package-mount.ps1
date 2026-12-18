@@ -1,7 +1,7 @@
 # Package a tested build. Players only need the ZIP.
 [CmdletBinding()]
 param(
-    [string] $MountPath = (Join-Path $PSScriptRoot 'mount/deadlock'),
+    [string] $MountPath = (Join-Path $PSScriptRoot 'mount/citadel'),
     [string] $OutputDirectory = (Join-Path $PSScriptRoot 'mount')
 )
 

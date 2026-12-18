@@ -4,8 +4,8 @@ Deadlock Overhaul for s&box
 Install Deadlock and s&box through Steam. Close s&box before installing or updating.
 
 1. In Steam, right-click s&box and choose Manage > Browse local files.
-2. Copy the deadlock folder from Build/mount into the mounts folder next to
-   sbox.exe, renaming the copy to citadel. Create mounts if needed.
+2. Copy the citadel folder from Build/mount into the mounts folder next to
+   sbox.exe. Create mounts if needed.
 3. Check that mounts/citadel/package.local.deadlockmount.dll sits under the
    s&box folder. Avoid nesting one mounts folder inside another.
 4. Launch s&box and enable Deadlock Overhaul under Mounted Games. Search for

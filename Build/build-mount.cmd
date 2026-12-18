@@ -28,8 +28,8 @@ if not "%SHADER_RESULT%"=="0" exit /b %SHADER_RESULT%
 
 dotnet build "%~dp0MountPackage\deadlock.csproj" -c Release -nologo "-p:SboxPath=%SBOX_PATH%" "-p:CompiledShaderDirectory=%SHADER_ROOT%\shaders"
 if errorlevel 1 exit /b 1
-if exist "%~dp0mount\deadlock\deadlock.dll" del /q "%~dp0mount\deadlock\deadlock.dll"
-if exist "%~dp0mount\deadlock\deadlock.dll" exit /b 1
-if exist "%~dp0mount\deadlock\deadlock.pdb" del /q "%~dp0mount\deadlock\deadlock.pdb"
-if exist "%~dp0mount\deadlock\deadlock.pdb" exit /b 1
-echo Built "%~dp0mount\deadlock" - copy it into your s^&box mounts folder.
+if exist "%~dp0mount\citadel\deadlock.dll" del /q "%~dp0mount\citadel\deadlock.dll"
+if exist "%~dp0mount\citadel\deadlock.dll" exit /b 1
+if exist "%~dp0mount\citadel\deadlock.pdb" del /q "%~dp0mount\citadel\deadlock.pdb"
+if exist "%~dp0mount\citadel\deadlock.pdb" exit /b 1
+echo Built "%~dp0mount\citadel" - copy it into your s^&box mounts folder.
