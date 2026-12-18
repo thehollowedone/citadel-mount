@@ -109,11 +109,13 @@ public sealed partial class DeadlockStore
 		DrawMenu( pawn, mounted, dealer.IsValid(), item, new Vector2( Screen.Width, Screen.Height ) );
 	}
 
-	private static Color Accent( Item item ) => item.Key switch
+	// The game's class colours: spirit bright for the dealer's offer, courage for weapon mods,
+	// fortitude for everything else (citadel_base_styles @defines).
+	private Color Accent( Item item ) => item.Key switch
 	{
-		DealerKey => new Color( .91f, .56f, .98f ),
-		_ when item.WeaponMod => new Color( 1f, .66f, .28f ),
-		_ => new Color( .56f, .92f, .52f )
+		DealerKey => Pal( "spiritBrightColor", new Color( .91f, .56f, .98f ) ),
+		_ when item.WeaponMod => Pal( "courageBrightColor", new Color( 1f, .66f, .28f ) ),
+		_ => Pal( "fortitudeBrightColor", new Color( .56f, .92f, .52f ) )
 	};
 
 	private Texture ShopIcon( Item item )
@@ -134,11 +136,12 @@ public sealed partial class DeadlockStore
 		float scale = Math.Min( viewport.x / 1000f, viewport.y / 690f );
 		if ( scale <= 0 ) return;
 		var corner = viewport * .5f - new Vector2( 430, 255 ) * scale;
-		var ink = new Color( .06f, .085f, .09f, .99f );
-		var paper = new Color( .98f, .93f, .81f );
-		var dim = new Color( .68f, .72f, .67f );
-		var mint = new Color( .44f, .99f, .79f );
-		var slate = new Color( .12f, .16f, .16f );
+		// The same authored palette the catalog draws (citadel_base_styles @defines).
+		var ink = Pal( "offBlack", new Color( .06f, .085f, .09f, .99f ) );
+		var paper = Pal( "offWhite", new Color( .98f, .93f, .81f ) );
+		var dim = Pal( "silvered", new Color( .68f, .72f, .67f ) );
+		var mint = Pal( "shardColor", new Color( .44f, .99f, .79f ) );
+		var slate = Pal( "colorCommonDarkestGray", new Color( .12f, .16f, .16f ) );
 		Vector2 P( float x, float y ) => corner + new Vector2( x, y ) * scale;
 		void Box( float x, float y, float w, float h, Color c ) =>
 			camera.Hud.DrawRect( new Rect( P( x, y ), new Vector2( w, h ) * scale ), c, new Vector4( 4 * scale ) );
