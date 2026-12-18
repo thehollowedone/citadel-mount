@@ -7,7 +7,7 @@ namespace Deadlock;
 
 /// <summary>Idle patrols follow the map lane. Sandbox still owns sensing, combat and faction decisions.</summary>
 [Hide]
-public sealed partial class MountedLaneTrooper : BaseCombatNpc
+public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNumbers.IChannel
 {
 	[Property] public float CloseDistance { get; set; }
 	[Property] public float ChargeRange { get; set; }
@@ -48,9 +48,69 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc
 
 	internal void PatrolBlocked() => retryPatrol = Time.Now + .6f;
 
+	// Floating damage number feed, consumed by DeadlockDamageNumbers on every machine.
+	[Sync( SyncFlags.FromHost )] public int NumberDamageSeq { get; private set; }
+	[Sync( SyncFlags.FromHost )] public int NumberHealSeq { get; private set; }
+	[Sync( SyncFlags.FromHost )] public int NumberLethalSeq { get; private set; }
+	[Sync( SyncFlags.FromHost )] public float NumberDamageAmount { get; private set; }
+	[Sync( SyncFlags.FromHost )] public float NumberHealAmount { get; private set; }
+	[Sync( SyncFlags.FromHost )] public DeadlockDamageNumbers.DamageKind NumberKind { get; private set; }
+	[Sync( SyncFlags.FromHost )] public GameObject NumberKiller { get; private set; }
+
+	GameObject DeadlockDamageNumbers.IChannel.Anchor => GameObject;
+	int DeadlockDamageNumbers.IChannel.DamageSeq => NumberDamageSeq;
+	int DeadlockDamageNumbers.IChannel.HealSeq => NumberHealSeq;
+	int DeadlockDamageNumbers.IChannel.LethalSeq => NumberLethalSeq;
+	float DeadlockDamageNumbers.IChannel.DamageAmount => NumberDamageAmount;
+	float DeadlockDamageNumbers.IChannel.HealAmount => NumberHealAmount;
+	DeadlockDamageNumbers.DamageKind DeadlockDamageNumbers.IChannel.Kind => NumberKind;
+	GameObject DeadlockDamageNumbers.IChannel.LethalKiller => NumberKiller;
+
+	void DeadlockDamageNumbers.IChannel.PushNumber( DeadlockDamageNumbers.DamageKind kind, float amount )
+	{
+		NumberKind = kind;
+		NumberDamageAmount = amount;
+		NumberDamageSeq++;
+	}
+
+	void DeadlockDamageNumbers.IChannel.PushHeal( float amount )
+	{
+		NumberHealAmount = amount;
+		NumberHealSeq++;
+	}
+
+	void DeadlockDamageNumbers.IChannel.PushLethal( GameObject killer )
+	{
+		NumberKiller = killer;
+		NumberLethalSeq++;
+	}
+
+	protected override void OnStart()
+	{
+		base.OnStart();
+		DeadlockDamageNumbers.Track( this );
+	}
+
+	protected override void OnDestroy()
+	{
+		DeadlockDamageNumbers.Untrack( this );
+		base.OnDestroy();
+	}
+
+	// A single hit of 30% of the trooper's health reads as the game's big red-bar number;
+	// a hero's Annotate call overrides it with the true crit flag.
+	protected override void OnDamaged( Component.IDamageable.DamageEvent damage )
+	{
+		base.OnDamaged( damage );
+		DeadlockDamageNumbers.Report( GameObject, damage.AcceptedDamage,
+			damage.AcceptedDamage >= MaxHealth * .3f ? DeadlockDamageNumbers.DamageKind.Crit : DeadlockDamageNumbers.DamageKind.Normal,
+			damage.Instigator );
+	}
+
 	protected override void OnDeath( IDamageable.DeathEvent death )
 	{
 		var attacker = death.DamageInfo.Attacker;
+		DeadlockDamageNumbers.ReportLethal( GameObject, attacker );
 		if ( Networking.IsHost && LaneTeam != 0 && routes.IsValid() && routes.RoundLive )
 			routes.DropWaveSoul( this, attacker );
 		// The free-play orb stops once a round has a winner. Postgame kills must not
@@ -215,6 +275,7 @@ public sealed partial class MountedTrooperMedic : Component
 		next = Time.Now + Math.Max( .25f, Cooldown );
 		best.Health = Math.Min( best.MaxHealth, best.Health + Amount );
 		ShowPulse( origin, best.EyePosition );
+		DeadlockDamageNumbers.Report( best.GameObject, Amount, DeadlockDamageNumbers.DamageKind.Heal );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
