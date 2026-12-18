@@ -25,6 +25,15 @@ public sealed partial class HeroPossession : Component, Component.IPressable, IC
 
 	public bool IsPossessed => Possessor.IsValid();
 
+	// The host's animation state for the proxies: the graph's base action (its own repeat semantics apply, same
+	// as the host's frame) plus the bits a proxy cannot derive from the interpolated transform.
+	[Sync] public string AnimBaseAction { get; private set; } = "";
+	[Sync] public float AnimBodyYaw { get; private set; }
+	[Sync] public byte AnimMoveState { get; private set; }
+	[Sync] public bool AnimOutOfCombat { get; private set; }
+	[Sync] public float AnimInputForward { get; private set; }
+	[Sync] public float AnimInputRight { get; private set; }
+
 	// Per possession. The host's copy comes from the possessor's own binds, sent with the possess request;
 	// the possessor's machine reads its own convars for the camera and the HUD.
 	private HeroBinds.Table _hostBinds;
@@ -52,9 +61,15 @@ public sealed partial class HeroPossession : Component, Component.IPressable, IC
 	protected override void OnUpdate()
 	{
 		if ( !IsProxy && Networking.IsHost )
+		{
 			HostTick();
+			WriteAnimState();
+		}
 
 		ApplyWatch();
+
+		if ( IsProxy && IsPossessed )
+			ProxyAnimate();
 
 		if ( IsPossessed && IsLocalPossessor( Possessor ) )
 			PossessorTick();
@@ -119,6 +134,20 @@ public sealed partial class HeroPossession : Component, Component.IPressable, IC
 		Possessor = null;
 	}
 
+	/// <summary>The host publishes the animation state its simulation just produced, for the proxies to pose with.</summary>
+	private void WriteAnimState()
+	{
+		if ( !IsPossessed || _hero is not { IsValid: true } hero )
+			return;
+
+		AnimBaseAction = hero.LastBaseAction ?? "";
+		AnimBodyYaw = hero.BodyYaw;
+		AnimMoveState = (byte)hero.MoveState;
+		AnimOutOfCombat = hero.IsOutOfCombat;
+		AnimInputForward = hero.LastMoveInput.x;
+		AnimInputRight = -hero.LastMoveInput.y;
+	}
+
 	/// <summary>The hero's input for one host update, read from the possessing connection.</summary>
 	internal DeadlockHero.HeroInput BuildHostInput( DeadlockHero hero )
 	{
@@ -139,9 +168,13 @@ public sealed partial class HeroPossession : Component, Component.IPressable, IC
 
 		return new DeadlockHero.HeroInput
 		{
+			// Keys are full-throw bits; a stick rides the user command as analog axes (SDL: +X right, +Y down),
+			// so a gamepad walks the hero at partial speed instead of snapping to full.
 			Move = new Vector2(
-				(connection.Down( "Forward" ) ? 1f : 0f) - (connection.Down( "Backward" ) ? 1f : 0f),
-				(connection.Down( "Left" ) ? 1f : 0f) - (connection.Down( "Right" ) ? 1f : 0f) ),
+				MathF.Max( connection.Down( "Forward" ) ? 1f : 0f, -Stick( connection.GetAnalog( InputAnalog.LeftStickY ) ) )
+					- MathF.Max( connection.Down( "Backward" ) ? 1f : 0f, Stick( connection.GetAnalog( InputAnalog.LeftStickY ) ) ),
+				MathF.Max( connection.Down( "Left" ) ? 1f : 0f, -Stick( connection.GetAnalog( InputAnalog.LeftStickX ) ) )
+					- MathF.Max( connection.Down( "Right" ) ? 1f : 0f, Stick( connection.GetAnalog( InputAnalog.LeftStickX ) ) ) ),
 			Look = default,
 			Jump = binds.Pressed( connection, HeroBinds.Jump ),
 			Dash = binds.Pressed( connection, HeroBinds.Dash ),
@@ -280,9 +313,18 @@ public sealed partial class HeroPossession : Component, Component.IPressable, IC
 				controller.Body.Enabled = false;
 		}
 
+		// Their own held weapons stay holstered while they play the hero.
+		ParkWeapons( pawn );
+
+		_proxyPosition = GameObject.WorldPosition;
+		_proxyVelocity = default;
+
 		// Only the possessor's own machine simulates the pawn, so only it needs the freeze.
 		if ( IsLocalPossessor( pawn ) )
+		{
 			_freeze = PawnFreeze.Apply( pawn, this );
+			ParkBody( pawn );
+		}
 	}
 
 	private void Restore( GameObject pawn )
@@ -291,6 +333,11 @@ public sealed partial class HeroPossession : Component, Component.IPressable, IC
 		_appliedPawn = null;
 		_freeze?.Release();
 		_freeze = null;
+		UnparkWeapons();
+		UnparkBody();
+
+		if ( Scene.Camera.IsValid() )
+			Scene.Camera.RenderExcludeTags.Remove( ParkedBodyTag );
 
 		if ( !pawn.IsValid() )
 			return;
@@ -349,8 +396,10 @@ public sealed partial class HeroPossession : Component, Component.IPressable, IC
 		view.Rotation = rotation;
 		view.FieldOfView = _cameraFov = _cameraFov.Approach( ZoomTarget( hero ), DeadlockHero.ZoomFovSpeed * Time.Delta );
 
+		// The parked pawn keeps itself out of this view: its pieces are either viewer-tagged by the engine's own
+		// first-person handling or tagged with ours below.
 		camera.RenderExcludeTags.Add( "firstperson" );
-		camera.RenderExcludeTags.Remove( "viewer" );
+		camera.RenderExcludeTags.Add( ParkedBodyTag );
 	}
 
 	private float ZoomTarget( DeadlockHero hero )
@@ -361,6 +410,148 @@ public sealed partial class HeroPossession : Component, Component.IPressable, IC
 			fov = zoomFov;
 
 		return fov;
+	}
+
+	// Proxy animation ---------------------------------------------------------
+
+	private Vector3 _proxyPosition;
+	private Vector3 _proxyVelocity;
+	private float _proxyBodyYaw;
+	private float _proxyTurnRate;
+	private float _proxyCrouchFraction;
+
+	/// <summary>
+	/// Poses a possessed hero on a non-host peer: the synced base action drives the graph the same way the
+	/// host's frame did, and the rest is derived from the interpolated transform and the synced bits.
+	/// </summary>
+	private void ProxyAnimate()
+	{
+		if ( _hero is not { IsValid: true } hero )
+			return;
+
+		var dt = Time.Delta;
+		if ( dt <= 0f )
+			return;
+
+		var position = hero.WorldPosition;
+		var raw = (position - _proxyPosition) / dt;
+		_proxyPosition = position;
+		// Network transforms teleport; don't turn a snap into motion.
+		var velocity = raw.Length > 4000f ? Vector3.Zero : Vector3.Lerp( _proxyVelocity, raw, MathF.Min( 1f, dt * 20f ) );
+		_proxyVelocity = velocity;
+
+		var previousYaw = _proxyBodyYaw;
+		// The host's facing arrives at tick rate; ease toward it so the body doesn't step.
+		_proxyBodyYaw += DeadlockHero.DeltaAngle( _proxyBodyYaw, AnimBodyYaw ) * MathF.Min( 1f, dt * 12f );
+		_proxyTurnRate = DeadlockHero.DeltaAngle( previousYaw, _proxyBodyYaw ) / dt;
+
+		var horizontal = velocity.WithZ( 0f );
+		var facing = Rotation.FromYaw( _proxyBodyYaw );
+		var speed = horizontal.Length;
+		// A grounded host never carries vertical speed in its transform; falls and jumps do.
+		var grounded = MathF.Abs( velocity.z ) < 1f;
+		var moving = speed > 30f;
+		var moveState = (DeadlockHero.HeroMoveState)AnimMoveState;
+		var crouched = hero.IsCrouching || moveState == DeadlockHero.HeroMoveState.Slide;
+		_proxyCrouchFraction = Approach( _proxyCrouchFraction, crouched ? 1f : 0f, dt / 0.2f );
+
+		var controller = Possessor.GetComponent<PlayerController>();
+		var look = controller.IsValid() ? controller.EyeAngles : default;
+
+		hero.ApplyAnimation( new DeadlockHero.AnimFrame
+		{
+			BodyYaw = _proxyBodyYaw,
+			Forward = horizontal.Dot( facing.Forward ),
+			Strafe = horizontal.Dot( facing.Left ),
+			MoveSpeed = speed,
+			Vertical = velocity.z,
+			CrouchFraction = _proxyCrouchFraction,
+			LookHeading = Math.Clamp( DeadlockHero.DeltaAngle( _proxyBodyYaw, look.yaw ), -90f, 90f ),
+			LookPitch = Math.Clamp( -look.pitch, -90f, 90f ),
+			TurnSpeed = _proxyTurnRate,
+			InputForward = AnimInputForward,
+			InputRight = AnimInputRight,
+			MovementType = !grounded ? "in_air" : moving ? "running" : speed > 5f ? "run_to_stop" : "",
+			AimSet = !grounded ? "in_air"
+				: moveState == DeadlockHero.HeroMoveState.Slide ? "slide"
+				: hero.IsCrouching ? (moving ? "crouch_run" : "crouch")
+				: moving ? "run" : "idle",
+			BaseState = AnimOutOfCombat ? "out_of_combat" : "",
+			HeroActionSource = moveState == DeadlockHero.HeroMoveState.Mantle ? "mantle" : "",
+			BaseAction = AnimBaseAction,
+		}, dt );
+	}
+
+	private static float Approach( float from, float to, float step )
+		=> from < to ? MathF.Min( from + step, to ) : MathF.Max( from - step, to );
+
+	// Parked pawn --------------------------------------------------------------
+
+	/// <summary>A deadzone with rescale, for the stick axes riding the user command.</summary>
+	private static float Stick( float value )
+	{
+		var magnitude = MathF.Abs( value );
+		return magnitude < 0.2f ? 0f : MathF.Sign( value ) * MathF.Min( 1f, (magnitude - 0.2f) / 0.8f );
+	}
+
+	/// <summary>The tag the possessor's camera excludes to keep the parked pawn out of its view.</summary>
+	private const string ParkedBodyTag = "citadel_possessed_body";
+	private readonly List<ModelRenderer> _parkedBodies = [];
+	private readonly List<BaseCombatWeapon> _parkedWeapons = [];
+
+	/// <summary>
+	/// Hides the parked pawn from the possessor only: SceneObject render tags are local to this machine, the
+	/// same mechanism the engine uses to hide a first-person body from its owner.
+	/// </summary>
+	private void ParkBody( GameObject pawn )
+	{
+		_parkedBodies.Clear();
+		foreach ( var renderer in pawn.GetComponentsInChildren<ModelRenderer>( true ) )
+		{
+			if ( !renderer.IsValid() || !renderer.SceneObject.IsValid() )
+				continue;
+
+			renderer.SceneObject.Tags.Add( ParkedBodyTag );
+			_parkedBodies.Add( renderer );
+		}
+	}
+
+	private void UnparkBody()
+	{
+		foreach ( var renderer in _parkedBodies )
+			if ( renderer.IsValid() && renderer.SceneObject.IsValid() )
+				renderer.SceneObject.Tags.Remove( ParkedBodyTag );
+
+		_parkedBodies.Clear();
+	}
+
+	/// <summary>Disables the pawn's held weapons for the possession, so their control ticks can't fire them.</summary>
+	private void ParkWeapons( GameObject pawn )
+	{
+		_parkedWeapons.Clear();
+		var controller = pawn.GetComponent<PlayerController>();
+		foreach ( var weapon in Scene.GetAllComponents<BaseCombatWeapon>() )
+		{
+			if ( !weapon.IsValid() || !weapon.Enabled )
+				continue;
+
+			// Owner is the holding controller, derived from the hierarchy; the hierarchy check also catches
+			// anything riding in the pawn that hasn't been marked as held yet.
+			if ( weapon.Owner != controller && !weapon.GameObject.IsDescendant( pawn ) )
+				continue;
+
+			weapon.Enabled = false;
+			_parkedWeapons.Add( weapon );
+		}
+	}
+
+	private void UnparkWeapons()
+	{
+		foreach ( var weapon in _parkedWeapons )
+			if ( weapon.IsValid() )
+				weapon.Enabled = true;
+
+		_parkedWeapons.Clear();
 	}
 }
 

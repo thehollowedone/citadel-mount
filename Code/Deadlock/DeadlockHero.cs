@@ -1564,12 +1564,19 @@ public sealed partial class DeadlockHero : Component
 		bodyYawRate = DeltaAngle( previous, bodyYaw ) / dt;
 	}
 
+	/// <summary>The body's facing, for the possession layer's replicated animation state.</summary>
+	internal float BodyYaw => bodyYaw;
+
+	/// <summary>The move input the last simulated frame used, for the replicated animation state.</summary>
+	internal Vector2 LastMoveInput => input.Move;
+
+	/// <summary>The base action the graph played last update, replicated to drive a possessed hero's proxies.</summary>
+	internal string LastBaseAction { get; private set; }
+
 	private void Animate( Vector3 wishDirection, float dt )
 	{
 		if ( !animator.IsValid() || !body.IsValid() )
 			return;
-
-		body.WorldRotation = Rotation.FromYaw( bodyYaw );
 
 		var velocity = controller.Velocity;
 		var horizontal = velocity.WithZ( 0f );
@@ -1581,26 +1588,68 @@ public sealed partial class DeadlockHero : Component
 
 		crouchFraction = Approach( crouchFraction, crouched ? 1f : 0f, dt / 0.2f );
 
-		animator.SetFloat( "forward_speed", horizontal.Dot( facing.Forward ) );
-		animator.SetFloat( "strafe_speed", horizontal.Dot( facing.Left ) );
-		animator.SetFloat( "move_speed", speed );
-		animator.SetFloat( "vertical_speed", velocity.z );
-		animator.SetFloat( "crouch_fraction", crouchFraction );
-		animator.SetFloat( "look_heading", Math.Clamp( DeltaAngle( bodyYaw, EyeAngles.yaw ), -90f, 90f ) );
-		animator.SetFloat( "look_pitch", Math.Clamp( -EyeAngles.pitch, -90f, 90f ) );
-		animator.SetFloat( "turn_speed", bodyYawRate );
-		animator.SetFloat( "input_forward", input.Move.x );
-		animator.SetFloat( "input_right", -input.Move.y );
-
-		animator.SetId( "movement_type", !grounded ? "in_air" : moving ? "running" : speed > 5f ? "run_to_stop" : "" );
-		animator.SetId( "aim_set", !grounded ? "in_air"
-			: MoveState == HeroMoveState.Slide ? "slide"
-			: IsCrouching ? (moving ? "crouch_run" : "crouch")
-			: moving ? "run" : "idle" );
-		animator.SetId( "base_state", wallAttach.Length > 0 ? wallAttach : IsOutOfCombat ? "out_of_combat" : "" );
-		animator.SetId( "hero_action_source", MoveState == HeroMoveState.Mantle ? "mantle" : "" );
-		animator.SetId( "base_action", pendingAction ?? HeldAction() );
+		var baseAction = pendingAction ?? HeldAction();
 		pendingAction = null;
+		LastBaseAction = baseAction;
+
+		ApplyAnimation( new AnimFrame
+		{
+			BodyYaw = bodyYaw,
+			Forward = horizontal.Dot( facing.Forward ),
+			Strafe = horizontal.Dot( facing.Left ),
+			MoveSpeed = speed,
+			Vertical = velocity.z,
+			CrouchFraction = crouchFraction,
+			LookHeading = Math.Clamp( DeltaAngle( bodyYaw, EyeAngles.yaw ), -90f, 90f ),
+			LookPitch = Math.Clamp( -EyeAngles.pitch, -90f, 90f ),
+			TurnSpeed = bodyYawRate,
+			InputForward = input.Move.x,
+			InputRight = -input.Move.y,
+			MovementType = !grounded ? "in_air" : moving ? "running" : speed > 5f ? "run_to_stop" : "",
+			AimSet = !grounded ? "in_air"
+				: MoveState == HeroMoveState.Slide ? "slide"
+				: IsCrouching ? (moving ? "crouch_run" : "crouch")
+				: moving ? "run" : "idle",
+			BaseState = wallAttach.Length > 0 ? wallAttach : IsOutOfCombat ? "out_of_combat" : "",
+			HeroActionSource = MoveState == HeroMoveState.Mantle ? "mantle" : "",
+			BaseAction = baseAction,
+		}, dt );
+	}
+
+	/// <summary>One frame of animation state, computed by whoever is driving the hero.</summary>
+	internal struct AnimFrame
+	{
+		public float BodyYaw, Forward, Strafe, MoveSpeed, Vertical, CrouchFraction, LookHeading, LookPitch, TurnSpeed, InputForward, InputRight;
+		public string MovementType, AimSet, BaseState, HeroActionSource, BaseAction;
+	}
+
+	/// <summary>
+	/// Poses the body for one frame of animation state. The host drives it from its own simulation; a possessed
+	/// hero's proxies drive it from the possession layer's replicated state (see HeroPossession).
+	/// </summary>
+	internal void ApplyAnimation( in AnimFrame frame, float dt )
+	{
+		if ( !animator.IsValid() || !body.IsValid() )
+			return;
+
+		body.WorldRotation = Rotation.FromYaw( frame.BodyYaw );
+
+		animator.SetFloat( "forward_speed", frame.Forward );
+		animator.SetFloat( "strafe_speed", frame.Strafe );
+		animator.SetFloat( "move_speed", frame.MoveSpeed );
+		animator.SetFloat( "vertical_speed", frame.Vertical );
+		animator.SetFloat( "crouch_fraction", frame.CrouchFraction );
+		animator.SetFloat( "look_heading", frame.LookHeading );
+		animator.SetFloat( "look_pitch", frame.LookPitch );
+		animator.SetFloat( "turn_speed", frame.TurnSpeed );
+		animator.SetFloat( "input_forward", frame.InputForward );
+		animator.SetFloat( "input_right", frame.InputRight );
+
+		animator.SetId( "movement_type", frame.MovementType );
+		animator.SetId( "aim_set", frame.AimSet );
+		animator.SetId( "base_state", frame.BaseState );
+		animator.SetId( "hero_action_source", frame.HeroActionSource );
+		animator.SetId( "base_action", frame.BaseAction );
 
 		animator.Step( dt );
 	}
@@ -2080,7 +2129,7 @@ public sealed partial class DeadlockHero : Component
 	/// <summary>
 	/// The signed shortest turn from one angle to another, positive to the left.
 	/// </summary>
-	private static float DeltaAngle( float from, float to ) => NormalizeAngle( to - from );
+	internal static float DeltaAngle( float from, float to ) => NormalizeAngle( to - from );
 
 	private static float ApproachAngle( float from, float to, float step )
 	{
