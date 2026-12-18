@@ -33,6 +33,21 @@ FEATURES
 	FeatureRule( Requires1( F_WRITE_DEPTH_BEFORE_ALPHA_BLENDING, F_TRANSLUCENT ), "Writing depth is for translucent materials" );
 	FeatureRule( Allow1( F_BLOOM_LAYER, F_TRANSLUCENT ), "Bloom amounts are for opaque materials" );
 	FeatureRule( Allow1( F_BLOOM_LAYER, F_NPR_OUTLINE ), "The outline doesn't bloom" );
+
+	// The mount only produces feature sets that obey these rules (Editor/DeadlockMount/Resource/MaterialImporter.cs,
+	// validated against every material the two maps use, plus the NPR outline and bloom layer runtime copies), so
+	// the compiler can skip the combinations between them: they cut the enumerated space from 8,640 to 2,940 and the
+	// distinct pixel programs from 144 to 49. A material that broke one of these assumptions (for example a future
+	// import of an alpha-tested unlit material, or an outline copy without render backfaces) would find no compiled
+	// combination and fall back, so the rule that no longer holds would need lifting and a full pbr recompile.
+	FeatureRule( Allow1( F_ALPHA_TEST, F_TRANSLUCENT ), "Cut out and see-through are separate (the rule standard uses)" );
+	FeatureRule( Allow1( F_ALPHA_TEST, F_UNLIT ), "Alpha-tested materials are lit" );
+	FeatureRule( Allow1( F_UNLIT, F_USE_NPR_LIGHTING ), "Unlit materials take no NPR path" );
+	// The outline pass draws its own opaque copy with both faces drawn (DeadlockNprOutline sets render backfaces on
+	// every outline copy, including its all-discarding nothing material).
+	FeatureRule( Requires1( F_NPR_OUTLINE, F_RENDER_BACKFACES ), "The outline copy draws both faces" );
+	FeatureRule( Allow1( F_NPR_OUTLINE, F_WRITE_DEPTH_BEFORE_ALPHA_BLENDING ), "The outline copy is opaque" );
+	FeatureRule( Allow1( F_NPR_OUTLINE, F_ADDITIVE_BLEND ), "The outline copy is not additive" );
 }
 
 MODES
