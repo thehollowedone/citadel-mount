@@ -35,6 +35,8 @@ public sealed partial class DeadlockMount
 		 file.StartsWith( "sounds/npc/trooper/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/abilities/abrams/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/abilities/kelvin/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/abilities/gigawatt/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/abilities/warden/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/world/vault/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/mods/weapon/lucky/lucky_proc_", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "sounds/mods/weapon/active_reload/item_active_reload_window_entered.vsnd_c", StringComparison.OrdinalIgnoreCase ) ||
@@ -81,6 +83,8 @@ public sealed partial class DeadlockMount
 		 file.Equals( "soundevents/hero/dynamo.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/hero/abrams.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/hero/kelvin.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/hero/gigawatt.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/hero/warden.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/npc/troopers.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/npc/neut_vaults.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/npc/neut_bugs.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||

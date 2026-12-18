@@ -44,6 +44,7 @@ public sealed class DeadlockHudLayer : GameObjectSystem<DeadlockHudLayer>
 	{
 		vitals = new DeadlockHeroVitals();
 		soulGlyph = PaintSoulGlyph();
+		DeadlockHudFeed.Reset();
 		Listen( Stage.FinishUpdate, 0, Draw, "DeadlockHudChrome" );
 	}
 
@@ -63,6 +64,127 @@ public sealed class DeadlockHudLayer : GameObjectSystem<DeadlockHudLayer>
 		DrawAbilityRow( hud, hero, viewport, scale );
 		vitals.Draw( hud, hero, viewport, scale, Time.Now );
 		DrawSouls( hud, hero, viewport, scale );
+		DrawStatusPills( hud, hero, viewport, scale );
+		DrawKillFeed( hud, viewport, scale );
+		DrawScoreboard( hud, viewport, scale );
+	}
+
+	// The game's buff bar rides above the ability row: one pill per live status on the local hero,
+	// the effect named the way the status specs name them, with the seconds left.
+	void DrawStatusPills( HudPainter hud, DeadlockHero hero, Vector2 viewport, float scale )
+	{
+		var host = hero.GameObject.GetComponentInParent<DeadlockStatusHost>();
+		if ( !host.IsValid() ) return;
+
+		float x = (RowLeft - 30) * scale;
+		float y = viewport.y - (RowBottom + Plate + 34) * scale;
+		foreach ( var (spec, timeLeft) in host.Snapshot() )
+		{
+			string label = StatusLabel( spec );
+			if ( label is null ) continue;
+
+			var scope = new TextRendering.Scope( $"{label} {timeLeft:0.#}", DeadlockHudStyle.OffWhite, 13 * scale, "Inter", 600 );
+			float width = scope.Measure().x + 14 * scale;
+			var rect = new Rect( x - width, y, width, 22 * scale );
+			hud.DrawRect( rect, DeadlockHudStyle.ClockBackground, new Vector4( 3 * scale ) );
+			hud.DrawText( scope, rect, TextFlag.Center );
+			x -= width + 6 * scale;
+		}
+	}
+
+	static string StatusLabel( DeadlockStatusSpec spec )
+	{
+		if ( spec.Stunned ) return "Stunned";
+		if ( spec.Root ) return "Rooted";
+		if ( spec.SlowPercent > 0f ) return $"Slowed {spec.SlowPercent:0}%";
+		if ( spec.HealPerSecond > 0f ) return "Healing";
+		if ( spec.DamagePerSecond > 0f ) return "Burning";
+		if ( spec.DamageTakenPercent != 0f ) return spec.DamageTakenPercent > 0f
+			? $"Vulnerable +{spec.DamageTakenPercent:0}%"
+			: $"Resist {-spec.DamageTakenPercent:0}%";
+		return null;
+	}
+
+	// The kill feed: the last few hero-involved kills, top right, each fading over its last second
+	// and a half, names tinted by the team the round knows (neutral gray in free play).
+	void DrawKillFeed( HudPainter hud, Vector2 viewport, float scale )
+	{
+		float y = 24 * scale;
+		foreach ( var entry in DeadlockHudFeed.Recent.Reverse() )
+		{
+			float age = Time.Now - entry.At;
+			if ( age > 6f ) continue;
+			float alpha = age > 4.5f ? 1f - (age - 4.5f) / 1.5f : 1f;
+
+			var killerScope = new TextRendering.Scope( entry.Killer, TeamTint( entry.KillerTeam, alpha ), 15 * scale, "Inter", 600 );
+			var victimScope = new TextRendering.Scope( entry.Victim, TeamTint( entry.VictimTeam, alpha ), 15 * scale, "Inter", 600 );
+			var markScope = new TextRendering.Scope( "\u25B8", DeadlockHudStyle.OffWhite.WithAlpha( alpha ), 15 * scale, "Inter", 700 );
+			float width = killerScope.Measure().x + victimScope.Measure().x + markScope.Measure().x + 26 * scale;
+			var rect = new Rect( viewport.x - (24 + width) * scale, y, width, 24 * scale );
+			hud.DrawRect( rect, DeadlockHudStyle.ClockBackground.WithAlpha( ClockBackgroundAlpha * alpha ), new Vector4( 3 * scale ) );
+
+			float x = rect.Left + 10 * scale;
+			hud.DrawText( killerScope, new Rect( x, y, killerScope.Measure().x, rect.Height ), TextFlag.LeftCenter );
+			x += killerScope.Measure().x + 8 * scale;
+			hud.DrawText( markScope, new Rect( x, y, markScope.Measure().x, rect.Height ), TextFlag.LeftCenter );
+			x += markScope.Measure().x + 8 * scale;
+			hud.DrawText( victimScope, new Rect( x, y, victimScope.Measure().x, rect.Height ), TextFlag.LeftCenter );
+			y += 28 * scale;
+		}
+	}
+
+	// citadel_hud_top_bar's panels sit on #00000090.
+	const float ClockBackgroundAlpha = 144f / 255f;
+
+	static Color TeamTint( int team, float alpha ) => team switch
+	{
+		2 => DeadlockHudStyle.Team1.WithAlpha( alpha ),
+		1 => DeadlockHudStyle.Team2.WithAlpha( alpha ),
+		_ => DeadlockHudStyle.OffWhite.WithAlpha( alpha * .8f ),
+	};
+
+	// The scoreboard: hold Tab. One row per hero pawn, both teams, kill/death counts from the
+	// feed's ledger and the soul balance the ledger exposes on this machine.
+	void DrawScoreboard( HudPainter hud, Vector2 viewport, float scale )
+	{
+		if ( !Input.Keyboard.Down( "Tab" ) ) return;
+
+		var heroes = Scene.GetAllComponents<DeadlockHero>().Where( h => h.Active && h.Data is not null ).ToList();
+		if ( heroes.Count == 0 ) return;
+
+		float width = 460 * scale;
+		float rowHeight = 30 * scale;
+		float height = (66 + heroes.Count * (rowHeight + 4)) * scale;
+		var panel = new Rect( (viewport.x - width) * .5f, (viewport.y - height) * .5f, width, height );
+		hud.DrawRect( panel, DeadlockHudStyle.OffBlack.WithAlpha( .88f ), new Vector4( 6 * scale ) );
+
+		var ledger = Scene.GetSystem<DeadlockSoulLedger>();
+		var title = new TextRendering.Scope( "SCOREBOARD", DeadlockHudStyle.OffWhite, 17 * scale, "Inter", 700 );
+		hud.DrawText( title, new Rect( panel.Left + 18 * scale, panel.Top + 12 * scale, width - 36 * scale, 24 * scale ), TextFlag.LeftCenter );
+
+		hud.DrawText( new TextRendering.Scope( "K / D", DeadlockHudStyle.OffWhite.WithAlpha( .35f ), 11 * scale, "Inter", 500 ),
+			new Rect( panel.Left + width * .55f, panel.Top + 34 * scale, width * .2f, 14 * scale ), TextFlag.LeftCenter );
+		hud.DrawText( new TextRendering.Scope( "SOULS", DeadlockHudStyle.OffWhite.WithAlpha( .35f ), 11 * scale, "Inter", 500 ),
+			new Rect( panel.Left + width - 130 * scale, panel.Top + 34 * scale, 100 * scale, 14 * scale ), TextFlag.RightCenter );
+
+		float y = panel.Top + 52 * scale;
+		foreach ( var group in heroes.OrderBy( h => DeadlockLaneRoutes.TeamFor( h.GameObject ) ).ThenBy( h => h.GameObject.Id ) )
+		{
+			int team = DeadlockLaneRoutes.TeamFor( group.GameObject );
+			var tint = TeamTint( team, 1f );
+			var (kills, deaths) = DeadlockHudFeed.Score( group );
+			string name = group.Data.Name.StartsWith( "hero_", StringComparison.OrdinalIgnoreCase ) ? group.Data.Name[5..] : group.Data.Name;
+			int souls = ledger.IsValid() ? ledger.Balance( group.GameObject ) : 0;
+
+			var nameScope = new TextRendering.Scope( name, tint, 15 * scale, "Inter", 600 );
+			var scoreScope = new TextRendering.Scope( $"{kills} / {deaths}", DeadlockHudStyle.OffWhite, 15 * scale, "Inter", 500 );
+			var soulScope = new TextRendering.Scope( souls > 0 ? $"{souls:N0}" : "-", DeadlockHudStyle.Shard, 15 * scale, "Inter", 500 );
+			hud.DrawRect( new Rect( panel.Left + 12 * scale, y, width - 24 * scale, rowHeight ), DeadlockHudStyle.ClockBackground.WithAlpha( ClockBackgroundAlpha * .6f ), new Vector4( 3 * scale ) );
+			hud.DrawText( nameScope, new Rect( panel.Left + 26 * scale, y, width * .5f, rowHeight ), TextFlag.LeftCenter );
+			hud.DrawText( scoreScope, new Rect( panel.Left + width * .55f, y, width * .2f, rowHeight ), TextFlag.LeftCenter );
+			hud.DrawText( soulScope, new Rect( panel.Left + width - 130 * scale, y, 100 * scale, rowHeight ), TextFlag.RightCenter );
+			y += rowHeight + 4 * scale;
+		}
 	}
 
 	void DrawAbilityRow( HudPainter hud, DeadlockHero hero, Vector2 viewport, float scale )

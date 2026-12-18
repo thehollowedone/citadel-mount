@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Sandbox.Npcs;
 using Sandbox.Npcs.Layers;
 
@@ -45,6 +46,10 @@ public sealed class DeadlockStatusHost : Component, Component.IDamageable.IEvent
 
 	/// <summary>How much of its speed the target keeps while slowed (the strongest slow wins, as slows don't stack).</summary>
 	public float MovementScale => slow > 0f ? Math.Clamp( 1f - slow / 100f, 0f, 1f ) : 1f;
+
+	/// <summary>What is live on this target right now, for the HUD's buff pills: each status with its seconds left.</summary>
+	public IEnumerable<(DeadlockStatusSpec Spec, float TimeLeft)> Snapshot()
+		=> entries.Select( e => (e.Spec, e.TimeLeft) );
 
 	/// <summary>How much damage the target takes while amplified; amplifications add up.</summary>
 	public float DamageTakenScale => 1f + amp / 100f;

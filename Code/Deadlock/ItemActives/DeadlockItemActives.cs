@@ -197,8 +197,9 @@ public sealed class DeadlockItemActives : Component
 	}
 
 	/// <summary>
-	/// A hero died: whatever the victim stacked is gone, and a hero killer banks a stack of their own. Called
-	/// from the hero's death path before the orb routing, so free play and postgame kills stack alike.
+	/// A hero died: whatever the victim stacked is gone, a hero killer banks a stack of their own, and the
+	/// kill feed and scoreboard hear about it. Called from the hero's death path before the orb routing, so
+	/// free play and postgame kills count alike.
 	/// </summary>
 	public static void OnHeroKilled( GameObject victim, GameObject killer )
 	{
@@ -207,6 +208,7 @@ public sealed class DeadlockItemActives : Component
 			fallen.LoseKillStacks();
 		if ( killer.IsValid() && killer.GetComponentInParent<DeadlockItemActives>() is { } killer_actives && killer_actives.IsValid() )
 			killer_actives.GainKillStack();
+		DeadlockHudFeed.HeroDeath( victim, killer, Time.Now );
 	}
 
 	private void ApplyProcs( GameObject victim, float damage, bool melee )

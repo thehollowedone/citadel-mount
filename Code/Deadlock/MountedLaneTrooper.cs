@@ -170,6 +170,7 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 		{
 			DeathBarkKiller = attacker;
 			DeathBarkSeq++;
+			DeadlockHudFeed.TrooperDeath( GameObject, attacker, Time.Now );
 		}
 		if ( Networking.IsHost && LaneTeam != 0 && routes.IsValid() && routes.RoundLive )
 			routes.DropWaveSoul( this, attacker );
