@@ -31,6 +31,8 @@ public sealed partial class DeadlockCapturePoint
 	public bool Holding { get; private set; }
 	private float scanTime, started;
 	private DeadlockPracticeTarget[] objectives;
+	private bool delivered;
+	private float nextDelivery;
 
 	private void Retire()
 	{
@@ -74,6 +76,7 @@ public sealed partial class DeadlockCapturePoint
 			Retire();
 			Escort = unit;
 			EscortTeam = unit.MapTeam;
+			delivered = true;
 			foreach ( var hero in Scene.GetAllComponents<DeadlockHero>() )
 				if ( hero.Active ) ResolveTeam( hero.GameObject );
 			foreach ( var pc in Scene.GetAllComponents<PlayerController>() )
@@ -89,6 +92,16 @@ public sealed partial class DeadlockCapturePoint
 				.ToArray();
 			return;
 		}
+	}
+
+	// One delivery per capture. A blocked landing or failed spawn must not hollow
+	// the reward for the whole cycle, so retry until the point opens again.
+	private void TryDeliver()
+	{
+		if ( delivered || Escort.IsValid() || Team is not (2 or 3) || !Volume.IsValid() ||
+			Profile is not { Valid: true } || Time.Now < nextDelivery ) return;
+		nextDelivery = Time.Now + 1f;
+		Deploy();
 	}
 
 	private int ResolveTeam( GameObject pawn )

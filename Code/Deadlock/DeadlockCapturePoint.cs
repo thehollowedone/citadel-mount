@@ -102,6 +102,7 @@ public sealed partial class DeadlockCapturePoint : Component
 			? MathX.Lerp( Initial.x, Initial.y, Random.Shared.NextSingle() ) : 0;
 		Team = 0;
 		Progress = elapsed = 0;
+		delivered = false;
 		Capturing = Contested = false;
 		Phase = State.Waiting;
 		if ( !string.IsNullOrEmpty( EnabledTarget ) ) SetDisabled?.Invoke( EnabledTarget, false );
@@ -123,6 +124,7 @@ public sealed partial class DeadlockCapturePoint : Component
 			if ( Escort.IsValid() ) TickEscort();
 			else Retire();
 		}
+		if ( Networking.IsHost && Phase == State.Captured ) TryDeliver();
 		if ( !Volume.IsValid() || !Volume.Active || !Volume.IsTrigger )
 		{
 			if ( shown != State.Waiting ) ClearEffects();
@@ -204,6 +206,7 @@ public sealed partial class DeadlockCapturePoint : Component
 		wait = MathX.Lerp( Respawn.x, Respawn.y, Random.Shared.NextSingle() );
 		// Ownership changes even if the new escort has nowhere to spawn.
 		if ( EscortTeam != 0 && EscortTeam != Team ) Retire();
+		delivered = false;
 		Deploy();
 		if ( !string.IsNullOrEmpty( CapturedTarget ) ) SetDisabled?.Invoke( CapturedTarget, false );
 	}

@@ -48,6 +48,14 @@ public sealed partial class DeadlockLaneRoutes
 	[Property] public float SiegeBonus { get; set; }
 	internal float SiegeMultiplier => SiegeEnd > SiegeStart && SiegeBonus is > 0 and <= 100
 		? 1 + Math.Clamp( (RoundSeconds - SiegeStart) / (SiegeEnd - SiegeStart), 0, 1 ) * SiegeBonus * .01f : 1;
+	// Deadlock upgrades troopers as a round runs. The mounted map carries no upgrade
+	// fields the loader can read, so growth per minute is an approximation to tune here.
+	[Property] public float TrooperHealthGrowth { get; set; } = 2.5f;
+	[Property] public float TrooperDamageGrowth { get; set; } = 2f;
+	internal float WaveHealth => TrooperHealthGrowth is > 0 and <= 100
+		? 1 + MathF.Min( 100, RoundSeconds / 60f * TrooperHealthGrowth ) * .01f : 1;
+	internal float WaveDamage => TrooperDamageGrowth is > 0 and <= 100
+		? 1 + MathF.Min( 100, RoundSeconds / 60f * TrooperDamageGrowth ) * .01f : 1;
 
 	public bool StartMatch()
 	{
@@ -171,6 +179,8 @@ public sealed partial class DeadlockLaneRoutes
 		RoundLive = false;
 		foreach ( var bridge in GetComponentsInChildren<DeadlockBridge>() ) bridge.RestartClock( finished: true );
 		GetComponent<DeadlockEncounters>()?.RefreshCampRewards( this, reset: true );
+		// The round is over. Return the cables to free practice instead of the round's owned stretches.
+		GetComponent<DeadlockZiplines>()?.ResetControl( false );
 		RoundStatus = Winner == 2 ? "Amber wins" : "Sapphire wins";
 	}
 

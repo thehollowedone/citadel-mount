@@ -103,8 +103,15 @@ public sealed partial class DeadlockLaneRoutes
 		if ( actor.GetComponent<MountedLaneTrooper>( true ) is not { } npc ) { actor.Destroy(); return false; }
 		trip.Unit = npc;
 		npc.AssignLane( this, index, team );
-		if ( RoundLive ) GetComponent<DeadlockRift>()?.Empower( npc, team );
-		if ( RoundLive && pit.IsValid() ) npc.Health = npc.MaxHealth *= pit.WaveScale( team );
+		if ( RoundLive )
+		{
+			GetComponent<DeadlockRift>()?.Empower( npc, team );
+			// Later waves field tougher troopers. The pit and rift buffs multiply on top.
+			npc.Health = npc.MaxHealth *= WaveHealth;
+			npc.LaneDps *= WaveDamage;
+			npc.ContactDamage *= WaveDamage;
+			if ( pit.IsValid() ) npc.Health = npc.MaxHealth *= pit.WaveScale( team );
+		}
 		if ( trip.Cable != null )
 		{
 			// The prefab's visual child can ride while the ground controller,

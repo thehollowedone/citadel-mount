@@ -53,7 +53,9 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc
 		var attacker = death.DamageInfo.Attacker;
 		if ( Networking.IsHost && LaneTeam != 0 && routes.IsValid() && routes.RoundLive )
 			routes.DropWaveSoul( this, attacker );
-		else if ( Networking.IsHost && Faction == Factions.Enemy && attacker.IsValid() &&
+		// The free-play orb stops once a round has a winner. Postgame kills must not
+		// credit individual balances while the round wallet is still open.
+		else if ( Networking.IsHost && Faction == Factions.Enemy && !(routes.IsValid() && routes.Winner > 0) && attacker.IsValid() &&
 			(attacker.GetComponentInParent<PlayerController>().IsValid() || attacker.GetComponentInParent<DeadlockHero>().IsValid()) &&
 			Scene.GetAllComponents<DeadlockOrbStation>().FirstOrDefault( s => s.Active ) is { } profile )
 			DeadlockSouls.Launch( profile, WorldPosition, WorldRotation.Right );
