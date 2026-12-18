@@ -1,14 +1,14 @@
-Deadlock Overhaul for s&box
-===========================
+Citadel Mount for s&box
+=======================
 
-This is the citadel-mount overhaul: it reads Deadlock's files from your Steam install and adds
-the game on top - heroes, souls, an item shop, trooper lanes, camps and rounds. s&box also ships
-a simpler official Deadlock mount; the two can stay enabled side by side.
+Citadel Mount reads Deadlock's files from your Steam install and adds the game on
+top: heroes, souls, an item shop, trooper lanes, camps and rounds. s&box also ships
+a separate official Deadlock mount; the two can stay enabled side by side.
 
 Install: copy this "citadel" folder into s&box's mounts folder, so it reads
     sbox/mounts/citadel/package.local.deadlockmount.dll
     sbox/mounts/citadel/Assets/shaders/...
-then start s&box (or the Sandbox game) and enable "Deadlock Overhaul" under Mounted Games.
+then start s&box (or the Sandbox game) and enable "Citadel Mount" under Mounted Games.
 Deadlock must be installed through Steam.
 
 What's in it: the mount (models, materials, textures, maps, particle systems, animation graphs from Deadlock's

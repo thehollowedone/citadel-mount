@@ -27,7 +27,7 @@ public sealed partial class DeadlockMount : BaseGameMount
 	internal System.Collections.Concurrent.ConcurrentDictionary<string, ModelImporter.UvScaleByModel> UvScales { get; private set; } = new( StringComparer.OrdinalIgnoreCase );
 
 	public override string Ident => global::Deadlock.DeadlockMounts.Ident;
-	public override string Title => "Deadlock Overhaul";
+	public override string Title => "Citadel Mount";
 	public override long? SteamAppId => AppId;
 
 	protected override void Initialize( InitializeContext context )

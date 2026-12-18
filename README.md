@@ -1,14 +1,12 @@
 # Citadel Mount
 
-**Deadlock Overhaul** for s&box. Play Deadlock's Hideout and Midtown in s&box as a game, not a museum: controllable heroes, souls, an item shop, trooper lanes, camps, midboss and practice rounds, with your Sandbox tools, props and vehicles alongside. The mount reads maps, models, animations, materials, sounds and effects from your local copy of Deadlock and rebuilds them in s&box through its own pipeline.
+Play Deadlock's Hideout and Midtown in s&box. The mount reads Deadlock's maps, models, animations, materials, sounds and effects from your Steam installation and rebuilds them as s&box resources when it loads. On top of that content it runs a game: heroes you control, souls, an item shop with stat effects, trooper waves on the lanes, neutral camps, a midboss, and practice rounds. Your Sandbox tools, props and vehicles work alongside all of it.
 
-## With the official mount
+## The official Deadlock mount
 
-s&box ships its own Deadlock mount (in [Facepunch's sbox-mounts](https://github.com/Facepunch/sbox-mounts), ident `deadlock`). It converts Deadlock's maps, models, animations, sounds and materials so you can browse and place them in Sandbox. It has no game in it: no NPCs, no weapons, no heroes, no rounds.
+s&box also ships its own Deadlock mount ([Facepunch's sbox-mounts](https://github.com/Facepunch/sbox-mounts), ident `deadlock`). It converts Deadlock's maps, models, animations, sounds and materials for browsing and placing in Sandbox. It has no heroes, NPCs, weapons or rounds.
 
-This project is the overhaul. It registers as **Deadlock Overhaul** (ident `citadel`), reads the same Steam installation itself with its own deeper pipeline, and adds everything game-shaped on top of the content.
-
-The two can stay enabled side by side. s&box tells mounts apart by ident, they claim different ones, and both appear in Mounted Games. The overhaul doesn't need the official mount; it reads your Deadlock installation directly.
+Citadel Mount registers separately as **Citadel Mount** (ident `citadel`) and reads your Deadlock installation itself. Both mounts can be enabled at the same time; s&box keeps them apart by ident.
 
 ## Install on Windows
 
@@ -30,7 +28,7 @@ The script looks for s&box in `FACEPUNCH_ENGINE` or the default Steam library. I
 .\Build\build-mount.cmd "D:\SteamLibrary\steamapps\common\sbox"
 ```
 
-The script runs the shader compiler that ships with s&box, then builds the mount with .NET. Wait for the `Built` message before copying any files.
+The script runs the shader compiler that ships with s&box, then builds the mount with .NET. Wait for the `Built` message before copying any files. The pbr shader is large and can take half an hour on its own; that is normal, and the script is done only when it prints `Built`.
 
 ### 2. Copy the mount into s&box
 
@@ -43,13 +41,9 @@ mounts\citadel\package.local.deadlockmount.dll
 mounts\citadel\Assets\shaders\
 ```
 
-### 3. Enable Deadlock Overhaul
+### 3. Enable Citadel Mount
 
-Launch s&box and open [Mounted Games](https://sbox.game/news/update-26-06-17) on the main menu. Enable **Deadlock Overhaul**, then open the Sandbox map picker and search for `dl_hideout` or `dl_midtown`. The mount finds your Deadlock installation through Steam.
-
-## Upgrading from the old release
-
-Releases before December 2026 installed as `mounts\deadlock` and registered a mount titled **Deadlock**. That ident now belongs to s&box's official Deadlock mount, so an old copy left in `mounts` collides with it and s&box drops one of the two. Delete the old `mounts\deadlock` folder while s&box is closed, install the current build as `mounts\citadel`, and enable **Deadlock Overhaul**. The old **Deadlock** entry in the mount settings is orphaned: whatever you had set there now applies to the official mount.
+Launch s&box and open [Mounted Games](https://sbox.game/news/update-26-06-17) on the main menu. Enable **Citadel Mount**, then open the Sandbox map picker and search for `dl_hideout` or `dl_midtown`. Citadel Mount finds your Deadlock installation through Steam.
 
 ## Hideout
 
@@ -63,9 +57,9 @@ Items marked **Stat bonuses** apply only the listed bonuses the mount supports. 
 
 Start with 800 souls in free play or at the beginning of each practice round. The host can hold **Use + Reload** for two seconds to start or end a round.
 
-Push lanes with the troopers, clear camps and fight the midboss. Reinforcements arrive every 30 seconds. Each spawn point supports up to three living troopers at a time.
+Starting a round plays a short introduction: each side's patron, then the opening troopers mustering at the bases before they split onto the lanes. Push lanes with the troopers, clear camps and fight the midboss. Reinforcements arrive every 30 seconds, and troopers get tougher as a round runs. Each spawn point supports up to three living troopers at a time.
 
-You can buy items with effects your character supports. If you own a component, the shop deducts its price from the upgrade and reuses its slot.
+You can buy items with effects your character supports. Upgrades deduct a component you own from their price and reuse its slot.
 
 Sell before leaving the shop to get back the souls you just spent. After you leave, items sell for half price. If you upgrade an older item and sell it immediately, you get back the upgrade cost plus the older item's resale value.
 
@@ -81,13 +75,15 @@ Sell before leaving the shop to get back the souls you just spent. After you lea
 | Click a filled slot or press Enter on an equipped card | Sell an item |
 | Esc | Close the shop |
 
-## Movement
+## Movement and abilities
 
-Sandbox players keep their usual controls and can ride ropes and transit lines. With **Deadlock Hero** in the editor, you can also slide, mantle ledges and jump off walls. Use **WASD** to move, **Space** to jump, **Shift** to dash, **Ctrl** to crouch and **Q** for melee.
+Sandbox players keep their usual controls and can ride ropes and transit lines. With **Deadlock Hero** in the editor you also get Deadlock movement: **WASD** to move, **Space** to jump, **Shift** to dash, **Ctrl** to crouch, **Q** for melee, plus wall jumps, mantles and stamina.
+
+Keys **1–4** cast signature abilities where implemented: Abrams' Sinner's Sacrifice, Charge and Seismic Impact, and Kelvin's Ice Grenade and Ice Path use the game's own numbers, particles and stuns or slows. Heroes without implemented abilities do nothing on those keys yet.
 
 ## Known issues
 
-Hero abilities and most item effects are not implemented: the shop applies only the stat bonuses the mount supports. AI and map rules are incomplete. Animations, particles, sound and lighting can differ from Deadlock. Large maps can use a lot of memory while loading. Deadlock updates sometimes change file formats. Multiplayer is untested between separate machines.
+Five ability casts exist, three of Abrams' and two of Kelvin's, and the rest of the roster's abilities do nothing. The shop applies 24 stat keys and no actives, procs or spirit scaling; ability sounds are not wired. AI and map rules are incomplete. Animations, particles and lighting can differ from Deadlock. Large maps use a lot of memory while loading. Deadlock updates sometimes change file formats. Multiplayer is untested between separate machines.
 
 ## Development
 

@@ -1,5 +1,5 @@
-Deadlock Overhaul for s&box
-===========================
+Citadel Mount for s&box
+=======================
 
 Install Deadlock and s&box through Steam. Close s&box before installing or updating.
 
@@ -8,7 +8,7 @@ Install Deadlock and s&box through Steam. Close s&box before installing or updat
    sbox.exe. Create mounts if needed.
 3. Check that mounts/citadel/package.local.deadlockmount.dll sits under the
    s&box folder. Avoid nesting one mounts folder inside another.
-4. Launch s&box and enable Deadlock Overhaul under Mounted Games. Search for
+4. Launch s&box and enable Citadel Mount under Mounted Games. Search for
    dl_hideout or dl_midtown in the map browser.
 
 Upgrading from a release older than December 2026: delete the old mounts/deadlock
