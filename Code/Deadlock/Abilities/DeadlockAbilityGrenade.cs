@@ -25,8 +25,8 @@ public sealed class DeadlockAbilityGrenade : DeadlockAbility
 
 		// The throw is the game's own projectile: its speed, radius and gravity, from the ability's weapon infos.
 		var info = Slot.Data?.GetSubCollection( "m_mapWeaponInfos" )?.GetSubCollection( "primary" );
-		var speed = MathF.Max( info?.GetFloatProperty( "m_flBulletSpeed", 1600f ), 100f );
-		radius = MathF.Max( info?.GetFloatProperty( "m_flBulletRadius", 1.5f ), 1f );
+		var speed = MathF.Max( info?.GetFloatProperty( "m_flBulletSpeed", 1600f ) ?? 1600f, 100f );
+		radius = MathF.Max( info?.GetFloatProperty( "m_flBulletRadius", 1.5f ) ?? 1.5f, 1f );
 
 		var from = Hero.WorldPosition + Vector3.Up * (Hero.StandingHeight * 0.7f);
 		var across = aim.EndPosition - from;

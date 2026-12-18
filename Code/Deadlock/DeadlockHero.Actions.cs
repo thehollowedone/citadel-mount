@@ -145,7 +145,7 @@ public sealed partial class DeadlockHero
 		var damage = primary.Damage * primary.Count * (1 + GearDamage * .01f);
 		if ( GearCloseRangeDistance > 0 && hit.Distance <= GearCloseRangeDistance ) damage *= 1 + GearCloseRange * .01f;
 		if ( GearLongRangeDistance > 0 && hit.Distance >= GearLongRangeDistance ) damage *= 1 + GearLongRange * .01f;
-		if ( receiver is BaseCombatNpc or DeadlockMidboss ) damage *= 1 + GearNonPlayerDamage * .01f;
+		if ( receiver is BaseCombatNpc or DeadlockMidbossDrop ) damage *= 1 + GearNonPlayerDamage * .01f;
 		damage *= MathX.Lerp( 1, primary.EndScale, t );
 		receiver.OnDamage( new DamageInfo
 		{
