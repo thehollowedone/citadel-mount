@@ -371,9 +371,13 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 		var end = DeadlockMidboss.Aim( target );
 		GetComponent<MountedTrooperAnimator>()?.ShowContact( EyePosition, end, LaneTeam );
 		receiver.OnDamage( new DamageInfo { Attacker = GameObject, Position = end,
-			Damage = spec.Dps * spec.Cycle * (1 - Math.Clamp( spec.Resist, -100, 100 ) * .01f) } );
+			Damage = spec.Dps * VsDamageScale * spec.Cycle * (1 - Math.Clamp( spec.Resist, -100, 100 ) * .01f) } );
 		return true;
 	}
+
+	// The round's wave scaling, applied to the lane pulse at deployment; the vs-player
+	// volley rides the same factor.
+	public float VsDamageScale { get; set; } = 1f;
 
 	private float nextPlayerShot;
 }

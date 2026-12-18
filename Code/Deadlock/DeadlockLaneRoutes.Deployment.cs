@@ -118,6 +118,7 @@ public sealed partial class DeadlockLaneRoutes
 			npc.Health = npc.MaxHealth *= WaveHealth;
 			npc.LaneDps *= WaveDamage;
 			npc.ContactDamage *= WaveDamage;
+			npc.VsDamageScale *= WaveDamage;
 			if ( pit.IsValid() ) npc.Health = npc.MaxHealth *= pit.WaveScale( team );
 		}
 		if ( trip.Cable != null || delay > 0 )
