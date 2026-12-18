@@ -137,7 +137,9 @@ public sealed partial class DeadlockHero : Component
 	public DeadlockHeroData Data { get; private set; }
 	public HeroMoveState MoveState { get; private set; }
 	public float Stamina { get; private set; }
-	public bool IsCrouching { get; private set; }
+
+	/// <summary>Synced so a possessor's own camera can sit at the right height while the host simulates.</summary>
+	[Sync] public bool IsCrouching { get; private set; }
 	public bool IsOutOfCombat => combatTime <= 0f;
 	public CharacterController Controller => controller;
 	public float EffectiveGravity => Gravity * DeadlockVents.Movement( GameObject ).Gravity;
@@ -335,6 +337,7 @@ public sealed partial class DeadlockHero : Component
 	}
 
 	private string meleeAction;
+	private HeroPossession possession;
 
 	protected override void OnStart()
 	{
@@ -425,7 +428,10 @@ public sealed partial class DeadlockHero : Component
 		if ( Hero != loadedHero )
 			LoadHero();
 
-		var controls = HeroInput.FromActions( meleeAction );
+		// A possessing player's connection drives the hero instead of this machine's own keys.
+		possession ??= Components.Get<HeroPossession>();
+		var possessed = possession?.IsPossessed == true;
+		var controls = possessed ? possession.BuildHostInput( this ) : HeroInput.FromActions( meleeAction );
 		if ( shopping )
 		{
 			controls.Look = default;
@@ -434,8 +440,13 @@ public sealed partial class DeadlockHero : Component
 			controls.Signature = 0;
 		}
 		Simulate( controls, Time.Delta );
-		UpdateCamera();
-		if ( !shopping )
+
+		// While possessed the possessor's machine owns the camera and the HUD; drawing here would put them
+		// on the host's screen.
+		if ( !possessed )
+			UpdateCamera();
+
+		if ( !shopping && !possessed )
 		{
 			DrawHud();
 			DrawPracticeHint();
@@ -1815,6 +1826,11 @@ public sealed partial class DeadlockHero : Component
 			DeadlockHud.Prompt( practiceFocus, label, Input.GetButtonOrigin( "Use" ) ?? "Use", .64f );
 	}
 
+	// While a player possesses the hero, these draw on their machine instead of the host's.
+	internal void DrawPossessedHud() => DrawHud();
+
+	internal void DrawPossessedHint() => DrawPracticeHint();
+
 	private void TryPracticeButton( bool use = false )
 	{
 		if ( toggleDelay > 0f || Scene.IsEditor || IsProxy ) return;
@@ -2053,7 +2069,7 @@ public sealed partial class DeadlockHero : Component
 	}
 
 	/// <summary>How fast the camera's field of view falls in and out of the weapon's zoom, degrees a second.</summary>
-	private const float ZoomFovSpeed = 480f;
+	internal const float ZoomFovSpeed = 480f;
 
 	private static float NormalizeAngle( float angle )
 	{
