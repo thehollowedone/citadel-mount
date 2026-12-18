@@ -83,6 +83,7 @@ public abstract class DeadlockAbility
 	protected void DamageArea( Vector3 center, float radius, float damage, float height = 0f, DeadlockStatusSpec status = null )
 	{
 		if ( damage <= 0f || radius <= 0f ) return;
+		DeadlockMapAudio.PlayEvent( Slot.ImpactSound, center );
 
 		foreach ( var target in Hero.Scene.FindInPhysics( new Sphere( center, radius ) ) )
 		{

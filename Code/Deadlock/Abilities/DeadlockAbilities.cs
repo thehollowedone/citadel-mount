@@ -34,6 +34,7 @@ public sealed class DeadlockAbilities
 		if ( hero.Data is null || slot is null || movement is not null || hero.KnockedOut ) return false;
 		var ability = Create( slot );
 		if ( ability is null || !ability.Cast( aim ) ) return false;
+		DeadlockMapAudio.PlayEvent( slot.CastSound, hero.WorldPosition + Vector3.Up * 48 );
 
 		if ( ability.ClaimsMovement )
 			movement = ability;
