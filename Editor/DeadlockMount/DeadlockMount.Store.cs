@@ -146,6 +146,8 @@ public sealed partial class DeadlockMount
 		("LongRangeBonusWeaponPowerMinRange", "MODIFIER_VALUE_BONUS_BULLET_DAMAGE_LONG_RANGE_MIN_RANGE"),
 		("NonPlayerBonusWeaponPower", "MODIFIER_VALUE_WEAPON_DAMAGE_TO_NPC_INCREASE"),
 		("NonPlayerBulletResist", "MODIFIER_VALUE_BULLET_RESIST_NON_HERO"),
+		("MeleeDamagePercent", "MODIFIER_VALUE_MELEE_DAMAGE_INCREASE"),
+		("MaxHealthLossPercent", "MODIFIER_VALUE_HEALTH_MAX_PERCENT"),
 		// Spirit. The game names the stat three ways (a flat TechPower, a SpiritPower alias, and the innate half of
 		// Counterspell), all typed MODIFIER_VALUE_TECH_POWER; the casts read the sum as the hero's spirit.
 		("TechPower", "MODIFIER_VALUE_TECH_POWER"),

@@ -15,6 +15,11 @@ public sealed partial class DeadlockHero : Component.IDamageable
 	internal float GearBulletResist, GearTechResist, GearMoveSpeed, GearRegenAmp;
 	internal float GearFireRate, GearReloadSpeed, GearCooldownReduction, GearLifesteal, GearAttackRangePercent;
 	internal float GearCloseRange, GearCloseRangeDistance, GearLongRange, GearLongRangeDistance, GearNonPlayerDamage, GearNonPlayerResist;
+	internal float GearMeleeDamage, GearHealthPercent;
+
+	// Every max-health write composes the raw total, then the gear's percent loss rides on the whole
+	// (Glass Cannon's -13%), deltas included, so the number never drifts between recalcs.
+	private float HealthFactor => 1f + GearHealthPercent * .01f;
 
 	/// <summary>What a hero kill drops in a live round (the game shares the pot by m_flHeroKillGoldShareFrac; this mount pays it as one orb).</summary>
 	[Property, Group( "Combat" )] public int KillSouls { get; set; } = 250;
@@ -25,7 +30,7 @@ public sealed partial class DeadlockHero : Component.IDamageable
 	{
 		if ( MaxHealth > 0 )
 		{
-			var change = amount - GearHealth;
+			var change = (amount - GearHealth) * HealthFactor;
 			MaxHealth += change;
 			if ( Health > 0 ) Health = Math.Clamp( Health + (purchased ? change : 0), 1f, MaxHealth );
 		}
@@ -47,14 +52,14 @@ public sealed partial class DeadlockHero : Component.IDamageable
 		if ( !Networking.IsHost ) return;
 		// Switching profiles preserves the fraction of health remaining, including a knockout.
 		float fraction = MaxHealth > 0 ? Health / MaxHealth : 1;
-		MaxHealth = (Data.MaxHealth is > 0 and <= 100000 ? Data.MaxHealth : 740) + healthBonus + GearHealth;
+		MaxHealth = ((Data.MaxHealth is > 0 and <= 100000 ? Data.MaxHealth : 740) + healthBonus + GearHealth) * HealthFactor;
 		Health = Math.Clamp( fraction, 0, 1 ) * MaxHealth;
 	}
 
 	internal void SetHealthBonus( float bonus )
 	{
 		if ( !Networking.IsHost || MaxHealth <= 0 || !float.IsFinite( bonus ) || bonus < 0 ) return;
-		var change = bonus - healthBonus;
+		var change = (bonus - healthBonus) * HealthFactor;
 		healthBonus = bonus;
 		MaxHealth += change;
 		if ( Health > 0 ) Health = Math.Min( MaxHealth, Health + Math.Max( 0, change ) );
@@ -84,6 +89,7 @@ public sealed partial class DeadlockHero : Component.IDamageable
 		combatTime = OutOfCombatDelay;
 		if ( Health > 0 ) return;
 		DropKillOrb();
+		DeadlockItemActives.OnHeroKilled( GameObject, lastAttacker );
 		recovery = 4;
 		foreach ( var pit in Scene.GetAllComponents<DeadlockMidboss>() )
 			recovery = Math.Min( recovery, 4 * pit.RecoveryScale( SpawnTeam ) );

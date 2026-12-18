@@ -231,6 +231,7 @@ public sealed partial class DeadlockHero
 			DeadlockStatus.ScaleIncoming( (receiver as Component)?.GameObject, hit );
 			receiver.OnDamage( hit );
 			if ( GearLifesteal > 0 ) Heal( damage * GearLifesteal * .01f );
+			DeadlockItemActives.NotifyHit( GameObject, (receiver as Component)?.GameObject, damage, melee: false );
 		}
 	}
 

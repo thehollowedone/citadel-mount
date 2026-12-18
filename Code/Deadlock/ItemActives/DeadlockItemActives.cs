@@ -22,12 +22,13 @@ public sealed class DeadlockItemActives : Component
 		Sprint,
 		Spirit,
 		Cooldown,
+		Clip,
 	}
 
 	/// <summary>The totals one recalculation pass adds on top of the items' own stats.</summary>
 	public struct Contribution
 	{
-		public float Damage, FireRate, MoveSpeed, Sprint, Spirit, Cooldown;
+		public float Damage, FireRate, MoveSpeed, Sprint, Spirit, Cooldown, Clip;
 	}
 
 	/// <summary>What a conditional passive waits for. On-hit procs are not here: the hero's fire and strike paths
@@ -85,10 +86,34 @@ public sealed class DeadlockItemActives : Component
 		public HashSet<GameObject> Hit = [];
 	}
 
+	/// <summary>
+	/// An on-hit proc an item carries: the game's own slow on every weapon hit of its kind, and the boxing
+	/// glove's heal-on-melee (its flat and percent lifesteal, spirit-scaled the cast way, reduced against
+	/// non-heroes by the item's own NonHeroHealPct). The VData's BuildUp fields carry a stacking rate the
+	/// game applies in code this mount doesn't reach, so each hit applies the item's full slow instead.
+	/// </summary>
+	private sealed class Proc
+	{
+		public string Key;
+		public KVObject Data;
+		public bool Melee;
+		public float SlowPercent, SlowDuration;
+		public float HealFlat, HealFlatScale, HealPct, HealPctScale, NonHeroHealPct;
+	}
+
+	/// <summary>Glass Cannon's per-kill stacks: clip and fire rate per stack, lost on the holder's own death.</summary>
+	private sealed class KillStacks
+	{
+		public string Key;
+		public int ClipPer, RatePer, Max, Count;
+	}
+
 	// Timers survive a resync: buying a fifth item must not reset the fourth's cooldown.
 	private readonly Dictionary<string, ActiveEntry> activeEntries = new( StringComparer.OrdinalIgnoreCase );
 	private readonly Dictionary<string, Conditional> conditionals = new( StringComparer.OrdinalIgnoreCase );
+	private readonly Dictionary<string, KillStacks> killStacks = new( StringComparer.OrdinalIgnoreCase );
 	private readonly List<ActiveEntry> activeOrder = [];
+	private readonly List<Proc> procs = [];
 	private readonly List<Buff> buffs = [];
 	private readonly List<Blast> blasts = [];
 
@@ -110,7 +135,7 @@ public sealed class DeadlockItemActives : Component
 		return rate;
 	}
 
-	/// <summary>The live conditional and buff totals for this gear recalculation.</summary>
+	/// <summary>The live conditional, buff and kill-stack totals for this gear recalculation.</summary>
 	internal void Contribute( ref Contribution sums )
 	{
 		foreach ( var conditional in conditionals.Values )
@@ -124,6 +149,12 @@ public sealed class DeadlockItemActives : Component
 			if ( Time.Now >= buff.Until ) continue;
 			Add( ref sums, buff.Kind, buff.Value );
 		}
+		foreach ( var stacks in killStacks.Values )
+			if ( stacks.Count > 0 )
+			{
+				sums.Clip += stacks.ClipPer * stacks.Count;
+				sums.FireRate += stacks.RatePer * stacks.Count;
+			}
 	}
 
 	private void Add( ref Contribution sums, StatKind kind, float value )
@@ -136,6 +167,94 @@ public sealed class DeadlockItemActives : Component
 			case StatKind.Sprint: sums.Sprint += value; break;
 			case StatKind.Spirit: sums.Spirit += value; break;
 			case StatKind.Cooldown: sums.Cooldown += value; break;
+			case StatKind.Clip: sums.Clip += value; break;
+		}
+	}
+
+	/// <summary>
+	/// A weapon hit by the pawn's own hand: the bullet volley and the melee strike report here, and the items'
+	/// on-hit procs answer. Ability and area damage stay out of it - the game's proc items are weapon mods.
+	/// </summary>
+	public static void NotifyHit( GameObject attacker, GameObject victim, float damage, bool melee )
+	{
+		if ( !Networking.IsHost || !attacker.IsValid() || !victim.IsValid() || damage <= 0f ) return;
+		if ( attacker.GetComponentInParent<DeadlockItemActives>() is not { } actives || !actives.IsValid() ) return;
+		actives.ApplyProcs( victim, damage, melee );
+	}
+
+	/// <summary>The light-melee cooldown multiplier the pawn's melee items carry (the boxing glove's drawback).</summary>
+	public static float LightMeleeCooldownMult( GameObject pawn )
+		=> pawn.IsValid() && pawn.GetComponentInParent<DeadlockItemActives>() is { } actives && actives.IsValid()
+			? actives.LightMeleeMult() : 1f;
+
+	private float LightMeleeMult()
+	{
+		float mult = 1f;
+		foreach ( var proc in procs )
+			if ( proc.Melee )
+				mult = MathF.Max( mult, DeadlockHeroData.AbilityProperty( proc.Data, "LightMeleeCooldownMult", 1f ) );
+		return mult;
+	}
+
+	/// <summary>
+	/// A hero died: whatever the victim stacked is gone, and a hero killer banks a stack of their own. Called
+	/// from the hero's death path before the orb routing, so free play and postgame kills stack alike.
+	/// </summary>
+	public static void OnHeroKilled( GameObject victim, GameObject killer )
+	{
+		if ( !Networking.IsHost || !victim.IsValid() ) return;
+		if ( victim.GetComponentInParent<DeadlockItemActives>() is { } fallen && fallen.IsValid() )
+			fallen.LoseKillStacks();
+		if ( killer.IsValid() && killer.GetComponentInParent<DeadlockItemActives>() is { } killer_actives && killer_actives.IsValid() )
+			killer_actives.GainKillStack();
+	}
+
+	private void ApplyProcs( GameObject victim, float damage, bool melee )
+	{
+		foreach ( var proc in procs )
+		{
+			if ( proc.Melee != melee ) continue;
+			if ( proc.SlowPercent > 0f && proc.SlowDuration > 0f )
+				DeadlockStatus.Apply( victim, new DeadlockStatusSpec
+				{
+					Attacker = GameObject,
+					Name = proc.Key,
+					Duration = proc.SlowDuration,
+					SlowPercent = proc.SlowPercent,
+				} );
+			if ( !hero.IsValid() ) continue;
+
+			// The game heals lifesteal as a flat amount plus a share of the hit, both spirit-scaled, and
+			// pays only its NonHeroHealPct fraction of the whole against non-heroes.
+			float healed = 0f;
+			if ( proc.HealFlat > 0f )
+				healed += proc.HealFlat + store.TechPower( GameObject ) * proc.HealFlatScale;
+			if ( proc.HealPct > 0f )
+				healed += damage * (proc.HealPct + store.TechPower( GameObject ) * proc.HealPctScale) * .01f;
+			if ( healed <= 0f ) continue;
+			if ( victim.GetComponentInParent<DeadlockHero>() is not { Active: true } )
+				healed *= proc.NonHeroHealPct * .01f;
+			hero.Heal( healed );
+		}
+	}
+
+	private void GainKillStack()
+	{
+		foreach ( var stacks in killStacks.Values )
+		{
+			if ( stacks.Count >= stacks.Max ) continue;
+			stacks.Count++;
+			dirty = true;
+		}
+	}
+
+	private void LoseKillStacks()
+	{
+		foreach ( var stacks in killStacks.Values )
+		{
+			if ( stacks.Count == 0 ) continue;
+			stacks.Count = 0;
+			dirty = true;
 		}
 	}
 
@@ -404,6 +523,19 @@ public sealed class DeadlockItemActives : Component
 					seen.Add( id );
 					conditionals.TryAdd( id, conditional );
 				}
+
+				if ( ReadProc( key, data ) is { } proc )
+				{
+					seen.Add( key + "#proc" );
+					procs.RemoveAll( p => p.Key == key );
+					procs.Add( proc );
+				}
+
+				if ( ReadKillStacks( key, data ) is { } stacks )
+				{
+					seen.Add( key + "#stacks" );
+					killStacks.TryAdd( key + "#stacks", stacks );
+				}
 			}
 		}
 
@@ -419,8 +551,66 @@ public sealed class DeadlockItemActives : Component
 				dropped.Add( id );
 		foreach ( var id in dropped )
 			conditionals.Remove( id );
-		if ( activeEntries.Count == 0 && conditionals.Count == 0 && buffs.Count == 0 && blasts.Count == 0 )
+		dropped.Clear();
+		procs.RemoveAll( p => !seen.Contains( p.Key + "#proc" ) );
+		foreach ( var id in killStacks.Keys )
+			if ( !seen.Contains( id ) )
+				dropped.Add( id );
+		foreach ( var id in dropped )
+			killStacks.Remove( id );
+		dropped.Clear();
+		if ( activeEntries.Count == 0 && conditionals.Count == 0 && buffs.Count == 0 && blasts.Count == 0 && procs.Count == 0 && killStacks.Count == 0 )
 			Destroy();
+	}
+
+	// An on-hit item slows what its owner's weapon hits. The melee items name themselves: the boxing glove is
+	// the one entry carrying melee stats of its own, and everything else that slows is a bullet mod.
+	private Proc ReadProc( string key, KVObject data )
+	{
+		var properties = data.GetSubCollection( "m_mapAbilityProperties" );
+		if ( properties is null ) return null;
+		var slowPercent = DeadlockHeroData.AbilityProperty( data, "SlowPercent", 0f );
+		var slowDuration = DeadlockHeroData.AbilityProperty( data, "SlowDuration", 0f );
+		if ( slowPercent <= 0f || slowDuration <= 0f ) return null;
+
+		bool melee = properties.GetSubCollection( "BonusMeleeDamagePercent" ) is { } ||
+			properties.GetSubCollection( "LightMeleeCooldownMult" ) is { };
+		var proc = new Proc
+		{
+			Key = key,
+			Data = data,
+			Melee = melee,
+			SlowPercent = slowPercent,
+			SlowDuration = slowDuration,
+		};
+
+		// The boxing glove's heal: its flat and percent lifesteal, each with the spirit scale its own
+		// scale function carries, and NonHeroHealPct reducing the whole against non-heroes.
+		if ( melee )
+		{
+			proc.HealFlat = DeadlockHeroData.AbilityProperty( data, "LifestealHeal", 0f );
+			proc.HealFlatScale = StatScale( data, "LifestealHeal" );
+			proc.HealPct = DeadlockHeroData.AbilityProperty( data, "LifestealHealPercent", 0f );
+			proc.HealPctScale = StatScale( data, "LifestealHealPercent" );
+			proc.NonHeroHealPct = DeadlockHeroData.AbilityProperty( data, "NonHeroHealPct", 100f );
+			if ( proc.NonHeroHealPct <= 0f ) proc.NonHeroHealPct = 100f;
+		}
+		return proc;
+	}
+
+	// Glass Cannon's stacks: clip and fire rate per kill, up to its own cap, lost on the holder's death.
+	private KillStacks ReadKillStacks( string key, KVObject data )
+	{
+		var clipPer = (int)DeadlockHeroData.AbilityProperty( data, "BonusClipPerKill", 0f );
+		var ratePer = (int)DeadlockHeroData.AbilityProperty( data, "FireRatePerKill", 0f );
+		if ( clipPer <= 0 && ratePer <= 0 ) return null;
+		return new KillStacks
+		{
+			Key = key,
+			ClipPer = clipPer,
+			RatePer = ratePer,
+			Max = Math.Max( 1, (int)DeadlockHeroData.AbilityProperty( data, "MaxStacks", 8f ) ),
+		};
 	}
 
 	// An item can carry two gates at once (Chonky: the no-damage regen and an above-health move speed), so read

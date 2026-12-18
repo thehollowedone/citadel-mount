@@ -434,6 +434,7 @@ public sealed partial class DeadlockStore : Component
 		{
 			float hp = 0, sprint = 0, stamina = 0, recovery = 0, clipPercent = 0, clipBonus = 0, damage = 0;
 			float bulletResist = 0, techResist = 0, fireRate = 0, moveSpeed = 0, cooldown = 0, lifesteal = 0, reload = 0;
+			float meleeDamage = 0, healthPercent = 0;
 			float regenAmp = 0, attackRange = 0, closeRange = 0, closeDistance = 0, longRange = 0, longDistance = 0, npcDamage = 0, npcResist = 0;
 			regen = rest = 0;
 			techPower = 0;
@@ -465,6 +466,8 @@ public sealed partial class DeadlockStore : Component
 					longDistance += stats.GetValueOrDefault( "LongRangeBonusWeaponPowerMinRange" );
 					npcDamage += stats.GetValueOrDefault( "NonPlayerBonusWeaponPower" );
 					npcResist += stats.GetValueOrDefault( "NonPlayerBulletResist" );
+					meleeDamage += stats.GetValueOrDefault( "MeleeDamagePercent" );
+					healthPercent += stats.GetValueOrDefault( "MaxHealthLossPercent" );
 					// The game's spirit stat: the store whitelists it under the three names items use for it.
 					techPower += stats.GetValueOrDefault( "TechPower" ) + stats.GetValueOrDefault( "SpiritPower" ) +
 						stats.GetValueOrDefault( "SpiritPowerInnate" );
@@ -489,6 +492,7 @@ public sealed partial class DeadlockStore : Component
 				actives.Contribute( ref sums );
 				damage += sums.Damage;
 				fireRate += sums.FireRate;
+				clipBonus += sums.Clip;
 				moveSpeed += sums.MoveSpeed;
 				sprint += sums.Sprint;
 				cooldown += sums.Cooldown;
@@ -516,6 +520,8 @@ public sealed partial class DeadlockStore : Component
 				hero.GearLongRangeDistance = Math.Max( 0, longDistance );
 				hero.GearNonPlayerDamage = Math.Max( -100, npcDamage );
 				hero.GearNonPlayerResist = Math.Clamp( npcResist, -100, 90 );
+				hero.GearMeleeDamage = Math.Max( -100, meleeDamage );
+				hero.GearHealthPercent = Math.Clamp( healthPercent, -90, 100 );
 			}
 			else
 			{

@@ -1754,7 +1754,8 @@ public sealed partial class DeadlockHero : Component
 		meleeTime = 0f;
 		meleeHit = false;
 		meleeDirection = MeleeAim( heavy && meleeAir );
-		meleeCooldown = meleeAttack?.Cooldown ?? 0.75f;
+		// A light swing pays the item drawback whole: the boxing glove's 1.5x light cooldown.
+		meleeCooldown = (meleeAttack?.Cooldown ?? 0.75f) * (meleeHeavy ? 1f : DeadlockItemActives.LightMeleeCooldownMult( GameObject ));
 		combatTime = OutOfCombatDelay;
 
 		StopEffect( ref meleeChargeEffect );
@@ -1815,7 +1816,7 @@ public sealed partial class DeadlockHero : Component
 		// Practice targets between offerings stay props, and a miss still works the buttons.
 		if ( receiver is not null && receiver is not (DeadlockCourtBall or DeadlockPracticeBall or DeadlockPracticeTarget) )
 		{
-			var damage = meleeHeavy ? Data.HeavyMeleeDamage : Data.LightMeleeDamage;
+			var damage = (meleeHeavy ? Data.HeavyMeleeDamage : Data.LightMeleeDamage) * (1 + GearMeleeDamage * .01f);
 			var hit = new DamageInfo { Attacker = GameObject, Position = trace.EndPosition, Damage = damage };
 			hit.Tags.Add( "melee" );
 			if ( meleeHeavy ) hit.Tags.Add( "heavy" );
@@ -1823,6 +1824,7 @@ public sealed partial class DeadlockHero : Component
 			{
 				DeadlockStatus.ScaleIncoming( trace.GameObject, hit );
 				receiver.OnDamage( hit );
+				DeadlockItemActives.NotifyHit( GameObject, trace.GameObject, damage, melee: true );
 				return;
 			}
 		}

@@ -128,6 +128,8 @@ public sealed class DeadlockAbilities
 		"ability_lash_flog" => new DeadlockAbilityFlog( hero, slot ),
 		"citadel_ability_fissure_wall" => new DeadlockAbilityFissureWall( hero, slot ),
 		"citadel_ability_mobile_resupply" => new DeadlockAbilityResupply( hero, slot ),
+		"citadel_ability_static_charge" => new DeadlockAbilityStaticCharge( hero, slot ),
+		"ability_warden_riot_protocol" => new DeadlockAbilityRiotProtocol( hero, slot ),
 		_ => null,
 	};
 }
