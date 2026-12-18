@@ -25,6 +25,12 @@ public sealed partial class DeadlockLaneRoutes
 		public DeadlockZiplines.Track Cable;
 		public Vector3 Landing;
 		public float Start, End, Travel, Elapsed;
+		// The intro's muster holds ground troopers at their base anchor until this
+		// time; a cable rider's hold is a negative Elapsed instead.
+		public float HoldUntil;
+		// Kept animating through a muster hold so the massed troopers idle in
+		// place; a cable rider drops it once the ride takes over.
+		public Component HoldAnim;
 	}
 
 	private readonly List<Deployment> deployed = [];
@@ -41,7 +47,8 @@ public sealed partial class DeadlockLaneRoutes
 	public bool TryDeployTrooper( int team, int lane, int slot, bool medic = false ) =>
 		Deploy( team, lane, slot, medic, false );
 
-	private bool Deploy( int team, int lane, int slot, bool medic, bool reinforce )
+	// A positive delay holds the trooper at its base anchor for the match intro's muster.
+	private bool Deploy( int team, int lane, int slot, bool medic, bool reinforce, float delay = 0 )
 	{
 		if ( !Active || !Networking.IsHost || Scene.IsEditor || team is not (2 or 3) ) return false;
 		if ( !reinforce ) RetireDefeated();
@@ -85,6 +92,7 @@ public sealed partial class DeadlockLaneRoutes
 			}
 			trip.Travel = (trip.End - trip.Start) * step / 1050f;
 			if ( nearest > 512 * 512 || !(trip.Travel > 0) || !TryLanding( trip, out trip.Landing ) ) return false;
+			if ( delay > 0 ) trip.Elapsed = -delay;
 			// Queue behind the most recent departure even when the host
 			// requests the slots out of order or between simulation ticks.
 			foreach ( var other in deployed )
@@ -112,13 +120,20 @@ public sealed partial class DeadlockLaneRoutes
 			npc.ContactDamage *= WaveDamage;
 			if ( pit.IsValid() ) npc.Health = npc.MaxHealth *= pit.WaveScale( team );
 		}
-		if ( trip.Cable != null )
+		if ( trip.Cable != null || delay > 0 )
 		{
-			// The prefab's visual child can ride while the ground controller,
-			// collision, senses and abilities wait for a clear landing.
+			// The prefab's visual child can ride (or idle out the intro muster)
+			// while the ground controller, collision, senses and abilities wait
+			// for a clear landing or a released lane. A held trooper keeps its
+			// animator so the muster idles in place; the ride freezes it as before.
 			trip.Suspended = actor.Components.GetAll<Component>( FindMode.InSelf | FindMode.Enabled | FindMode.Disabled )
-				.Where( c => c.Enabled ).ToArray();
+				.Where( c => c.Enabled && (delay <= 0 || c is not MountedTrooperAnimator) ).ToArray();
 			foreach ( var c in trip.Suspended ) c.Enabled = false;
+			if ( delay > 0 )
+			{
+				trip.HoldAnim = actor.GetComponent<MountedTrooperAnimator>( true );
+				if ( trip.Cable == null ) trip.HoldUntil = Time.Now + delay;
+			}
 		}
 		if ( !actor.NetworkSpawn( true, null ) ) { actor.Destroy(); return false; }
 		deployed.Add( trip );
@@ -177,6 +192,16 @@ public sealed partial class DeadlockLaneRoutes
 		{
 			var d = deployed[i];
 			if ( d.Suspended == null ) continue;
+			if ( d.Cable == null )
+			{
+				// A muster hold waits at its base anchor until the intro releases
+				// the lane; a disabled anchor has nothing to hold for.
+				if ( !d.Source.Anchor.IsValid() || !d.Source.Anchor.Active ) { d.Actor.Destroy(); deployed.RemoveAt( i ); continue; }
+				if ( Time.Now < d.HoldUntil ) continue;
+				foreach ( var c in d.Suspended ) if ( c.IsValid() ) c.Enabled = true;
+				d.Suspended = null;
+				continue;
+			}
 			if ( d.Source.Anchor.IsValid() && d.Source.Anchor.Active && d.Rails.IsValid() && d.Rails.Active && d.Cable.Length > 0 && Advance( d ) ) continue;
 			d.Actor.Destroy();
 			deployed.RemoveAt( i );
@@ -187,6 +212,12 @@ public sealed partial class DeadlockLaneRoutes
 	{
 		float elapsed = d.Elapsed += Time.Delta;
 		if ( elapsed <= 0 ) return true;
+		if ( d.HoldAnim.IsValid() )
+		{
+			// The muster's idle ends where the ride's frozen glide begins.
+			d.HoldAnim.Enabled = false;
+			d.HoldAnim = null;
+		}
 		float t = Math.Clamp( elapsed / d.Travel, 0, 1 );
 		var point = WorldTransform.PointToWorld( d.Cable.Sample( d.Start + (d.End - d.Start) * t ) ) - Vector3.Up * 72;
 		var next = Vector3.Lerp( d.Source.Anchor.WorldPosition, point, Math.Clamp( elapsed * 5, 0, 1 ) );
@@ -211,6 +242,7 @@ public sealed partial class DeadlockLaneRoutes
 
 	protected override void OnDisabled()
 	{
+		DropIntroAudio();
 		EndMatch();
 		ClearUnits();
 	}

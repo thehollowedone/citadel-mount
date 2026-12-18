@@ -112,6 +112,7 @@ public sealed partial class DeadlockLaneRoutes
 		elapsedRound = 0;
 		ResetTimers( true );
 		refresh = 0;
+		BeginIntro();
 		return true;
 	}
 
@@ -325,6 +326,25 @@ public sealed partial class DeadlockLaneRoutes
 				top += height + padding;
 			}
 		}
+		if ( IntroActive )
+		{
+			if ( introTeam is not (2 or 3) ) ResolveIntroTeam();
+			if ( introTeam is 2 or 3 )
+			{
+				// The reveal card focuses the opening on the listener's own patron,
+				// tinted like the lane contact markers for that side.
+				var tint = introTeam == 2 ? new Color( 1f, .65f, .25f ) : new Color( .3f, .8f, 1f );
+				var heading = new TextRendering.Scope( introTeam == 2 ? "Amber Patron" : "Sapphire Patron", tint, font * 1.6f, "Inter", 600 );
+				var sub = Fit( IntroPhase == 2 ? "Dividing into the lanes" : "Muster at your base", font );
+				float width = Math.Max( heading.Measure().x, sub.Measure().x ) + 6 * padding;
+				float height = heading.Measure().y + sub.Measure().y + 3 * padding;
+				var canvas = camera.Hud;
+				canvas.DrawRect( new Rect( new Vector2( mid - width * .5f, top ), new Vector2( width, height ) ), background, corners );
+				canvas.DrawText( heading, new Vector2( mid, top + padding + heading.Measure().y * .5f ), TextFlag.Center );
+				canvas.DrawText( sub, new Vector2( mid, top + 2 * padding + heading.Measure().y + sub.Measure().y * .5f ), TextFlag.Center );
+				top += height + padding;
+			}
+		}
 		if ( string.IsNullOrEmpty( details ) ) return top;
 		var info = Fit( details, font );
 		var box = info.Measure() + new Vector2( 4, 2 ) * padding;
@@ -335,6 +355,7 @@ public sealed partial class DeadlockLaneRoutes
 	private void UpdateMatch()
 	{
 		if ( Scene.IsEditor || Departures.Count != 24 ) return;
+		UpdateIntroAudio();
 		if ( !Application.IsDedicatedServer && Scene.Camera.IsValid() && GetComponent<DeadlockStore>()?.CoversHud != true )
 		{
 			bool pressed = Networking.IsHost && Input.Down( "Use" ) && Input.Down( "Reload" );
@@ -342,7 +363,10 @@ public sealed partial class DeadlockLaneRoutes
 			else if ( !latched && (hold += Time.Delta) >= 2 )
 			{
 				latched = true;
-				if ( RoundLive ) EndMatch();
+				// A held muster turns the stop shortcut into a skip; the next
+				// hold still stops the round it just revealed.
+				if ( IntroActive ) SkipIntro();
+				else if ( RoundLive ) EndMatch();
 				else StartMatch();
 			}
 			// Only the host resets timers. Late joiners also need the replicated pit state.
@@ -366,7 +390,7 @@ public sealed partial class DeadlockLaneRoutes
 			{
 				var keys = $"{Input.GetButtonOrigin( "Use" ) ?? "Use"} + {Input.GetButtonOrigin( "Reload" ) ?? "Reload"}";
 				float y = Math.Max( RoundLive ? .26f : .12f, bottom / Math.Max( 1, Screen.Height ) + .04f );
-				DeadlockHud.Prompt( this, RoundLive ? "Hold to stop match" : "Hold to start match", keys, y );
+				DeadlockHud.Prompt( this, IntroActive ? "Hold to skip intro" : RoundLive ? "Hold to stop match" : "Hold to start match", keys, y );
 			}
 		}
 		else
@@ -378,9 +402,11 @@ public sealed partial class DeadlockLaneRoutes
 		if ( !Networking.IsHost ) return;
 		if ( !RoundLive )
 		{
+			if ( IntroActive ) StopIntro();
 			if ( Winner != 0 && (deployed.Count > 0 || fallen.Count > 0) ) ClearUnits();
 			return;
 		}
+		TickIntro();
 		int previousMinute = RoundSeconds / 60;
 		// StartMatch may run between scene ticks. Count only time simulated by this round.
 		elapsedRound += Time.Delta;
