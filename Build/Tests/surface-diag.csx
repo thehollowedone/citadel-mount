@@ -1,4 +1,4 @@
-var mount = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount = await Sandbox.Mounting.Directory.Mount("citadel");
 if (mount?.IsMounted != true) return new { Ready=false, stage="mount" };
 var cookie = Texture.Load("textures/lightcookies/lightcookies_01.vtex", false);
 var zap = ResourceLibrary.Get<DecalDefinition>("decals/graffiti/graffiti_zap.decal");
@@ -52,7 +52,7 @@ foreach (var moved in new[]{false,true})
         if (surface=="mountedBrick")
         {
             var lighting = new GameObject(true,"Map path").Components.Create<Deadlock.DeadlockMapLighting>();
-            lighting.Textures.Add("mount://deadlock/textures/dev/brdf_lut.vtex");
+            lighting.Textures.Add("mount://citadel/textures/dev/brdf_lut.vtex");
             lighting.BrdfLookup=0;
             lighting.AmbientRed=lighting.AmbientGreen=lighting.AmbientBlue=new Vector4(0,0,0,.20f);
         }

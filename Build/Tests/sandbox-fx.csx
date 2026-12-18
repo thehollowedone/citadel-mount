@@ -1,5 +1,5 @@
 // Compare actual Sandbox effect prefabs under the same post-process component as the maps.
-var mount = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount = await Sandbox.Mounting.Directory.Mount("citadel");
 if (mount?.IsMounted != true) return new { Ready=false };
 var rows = new List<object>();
 bool passed = true;

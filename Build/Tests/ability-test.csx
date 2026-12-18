@@ -1,8 +1,8 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 if (mount?.IsMounted != true) return new {Ready=false};
 var actors=new[]{"bellkeeper","bellkeeper_rival","stormweaver","stormweaver_rival"};
 var listed=global::MountedPrefabs.WithTag("npc","deadlock").Select(x=>x.Path).ToHashSet();
-string PathFor(string name)=>"mount://deadlock/entities/npcs/"+name+".prefab";
+string PathFor(string name)=>"mount://citadel/entities/npcs/"+name+".prefab";
 var missing=actors.Where(name=>!listed.Contains(PathFor(name))).ToArray();
 if (missing.Length>0) return new {Ready=false,missing};
 var rows=new List<object>();

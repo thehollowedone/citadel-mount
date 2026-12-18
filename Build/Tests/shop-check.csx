@@ -17,10 +17,10 @@ try
     var paths = lines.SelectMany( x => x.Tracks ).Distinct().ToArray();
     bool Bank(string category,string bank)=>audio.Purchases.TryGetValue(category,out var choices) &&
         choices.Length==15 && choices.All(s=>s.Tracks.Length==1 &&
-            s.Tracks[0].StartsWith("mount://deadlock/sounds/vo/shopkeeper/shopkeeper_hotdog_seasonal_buy_"+bank+"_"));
+            s.Tracks[0].StartsWith("mount://citadel/sounds/vo/shopkeeper/shopkeeper_hotdog_seasonal_buy_"+bank+"_"));
     bool context=Bank("Weapon","gun") && Bank("Spirit","tech") && Bank("Vitality","armor");
     var metadata = audio.Calls.Length == 11 && audio.Departures.Length == 6 && paths.Length == 17 &&
-        paths.All( p => p.StartsWith( "mount://deadlock/sounds/vo/shopkeeper/" ) && SoundFile.Load( p ) is { IsValid: true } ) &&
+        paths.All( p => p.StartsWith( "mount://citadel/sounds/vo/shopkeeper/" ) && SoundFile.Load( p ) is { IsValid: true } ) &&
         lines.All( s => !s.Spatial && MathF.Abs( s.Volume - 0.316228f ) < 0.001f ) &&
         audio.Source == null &&
         audio.AudioOffset.Distance( new Vector3( -0.25f, 22, 50 ) ) < 0.01f;

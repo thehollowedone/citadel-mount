@@ -1,4 +1,4 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 if(mount?.IsMounted!=true)return new{Ready=false};
 var scene=new Scene();
 try
@@ -11,7 +11,7 @@ try
     var trigger=scene.GetAllComponents<Deadlock.DeadlockMapTrigger>().SingleOrDefault(t=>t.Talker.IsValid());
     if(trigger==null)return new{Ready=true,Passed=false,reason="missing station"};
     bool metadata=trigger.Wait==1 && trigger.Headlines.Length>1 &&
-        trigger.Headlines.All(s=>s.Tracks.Length>0 && s.Tracks.All(p=>p.StartsWith("mount://deadlock/sounds/vo/newscaster/newscaster_headline_") && SoundFile.Load(p) is {IsValid:true}));
+        trigger.Headlines.All(s=>s.Tracks.Length>0 && s.Tracks.All(p=>p.StartsWith("mount://citadel/sounds/vo/newscaster/newscaster_headline_") && SoundFile.Load(p) is {IsValid:true}));
     void Tick(){for(int i=0;i<6;i++)scene.GameTick(1f/60);}
     Tick();
     bool quiet=!trigger.Speaking && !trigger.Inside;

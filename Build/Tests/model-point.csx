@@ -1,4 +1,4 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 if(mount?.IsMounted!=true)return new{Ready=false};
 var scene=new Scene();
 try
@@ -12,7 +12,7 @@ try
     anchor.WorldPosition=new Vector3(320,100,40);
     var fx=source.Components.Create<Deadlock.DeadlockParticleEffect>();
     fx.ControlPoints=new List<GameObject>{source,null,anchor};
-    fx.Particle=Deadlock.DeadlockParticleSystem.Load("mount://deadlock/particles/abilities/ratking/ratking_nibble_debuff_model.vpcf");
+    fx.Particle=Deadlock.DeadlockParticleSystem.Load("mount://citadel/particles/abilities/ratking/ratking_nibble_debuff_model.vpcf");
     for(int i=0;i<5;i++)scene.GameTick(1f/60);
     var sim=(Deadlock.Particles.ParticleSystemSimulation)Field(fx,"simulation");
     var glow=sim.Children.Single(c=>c.Name.Contains("debuff_model_glow"));

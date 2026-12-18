@@ -1,4 +1,4 @@
-var mount = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount = await Sandbox.Mounting.Directory.Mount("citadel");
 if (mount?.IsMounted != true) return new { Ready = false };
 var rows = new List<object>();
 var passed = true;
@@ -18,7 +18,7 @@ foreach (var (slug, action, idle, attack) in new[]
         using var scope = scene.Push();
         GameObject Spawn(string id, Vector3 pos)
         {
-            var prefab = PrefabFile.Load($"mount://deadlock/entities/npcs/{id}.prefab");
+            var prefab = PrefabFile.Load($"mount://citadel/entities/npcs/{id}.prefab");
             var go = GameObject.Clone(prefab, new CloneConfig { Transform = new Transform(pos), StartEnabled = false });
             if (go.GetComponent<Sandbox.Npcs.BaseCombatNpc>(true) is {} bot)
                 bot.WeaponChoices = [];

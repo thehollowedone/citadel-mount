@@ -1,4 +1,4 @@
-var mount = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount = await Sandbox.Mounting.Directory.Mount("citadel");
 if (mount?.IsMounted != true) return new { Ready = false };
 var profiles = new List<float>();
 foreach (var name in new[] { "dl_hideout", "dl_midtown" })

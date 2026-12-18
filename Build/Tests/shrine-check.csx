@@ -1,4 +1,4 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 if(mount?.IsMounted!=true)return new{Ready=false};
 var scene=new Scene();
 try
@@ -34,7 +34,7 @@ try
     foreach(var team in new[]{2,3})
     {
         var slug=team==2?"trooper_ally":"medic_trooper";
-        var prefab=PrefabFile.Load("mount://deadlock/entities/npcs/"+slug+".prefab");
+        var prefab=PrefabFile.Load("mount://citadel/entities/npcs/"+slug+".prefab");
         var go=GameObject.Clone(prefab,new CloneConfig{StartEnabled=false,Transform=new Transform(Vector3.Up)});
         var npc=go.GetComponent<Deadlock.MountedLaneTrooper>(true);
         go.NetworkSpawn(true,null);
@@ -70,7 +70,7 @@ try
         var floor=scene.Trace.Ray(at+Vector3.Up*40,at-Vector3.Up*128).WithoutTags("trigger").Run();
         if(!floor.Hit || floor.StartedSolid)errors.Add("floor");
         at=floor.EndPosition+Vector3.Up;
-        var prefab=PrefabFile.Load("mount://deadlock/entities/npcs/"+(team==2?"trooper_ally":"medic_trooper")+".prefab");
+        var prefab=PrefabFile.Load("mount://citadel/entities/npcs/"+(team==2?"trooper_ally":"medic_trooper")+".prefab");
         var go=GameObject.Clone(prefab,new CloneConfig{StartEnabled=false,Transform=new Transform(at)});
         var npc=go.GetComponent<Deadlock.MountedLaneTrooper>(true);
         assign.Invoke(npc,new object[]{routes,index,team});

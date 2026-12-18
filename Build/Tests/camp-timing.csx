@@ -15,7 +15,7 @@ foreach ( var fps in new[] { 8, 30, 120 } )
         floor.Center = Vector3.Down * 16;
         GameObject Place( string slug, float x )
         {
-            var prefab = PrefabFile.Load( "mount://deadlock/entities/npcs/" + slug + ".prefab" );
+            var prefab = PrefabFile.Load( "mount://citadel/entities/npcs/" + slug + ".prefab" );
             var obj = GameObject.Clone( prefab, new CloneConfig { Transform = new Transform( new Vector3( x, 0, 1 ) ), StartEnabled = false } );
             if ( obj.GetComponent<Sandbox.Npcs.BaseCombatNpc>( true ) is {} bot )
             {

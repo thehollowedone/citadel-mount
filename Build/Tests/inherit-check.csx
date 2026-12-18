@@ -3,7 +3,7 @@ object Check(Scene scene)
     using var scope=scene.Push();
     var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic;
     var effect=new GameObject(true,"Death gradient").Components.Create<Deadlock.DeadlockParticleEffect>();
-    effect.Particle=Deadlock.DeadlockParticleSystem.Load("mount://deadlock/particles/npc/neutral_trooper_death.vpcf");
+    effect.Particle=Deadlock.DeadlockParticleSystem.Load("mount://citadel/particles/npc/neutral_trooper_death.vpcf");
     var type=typeof(Deadlock.DeadlockParticleEffect);
     type.GetMethod("Create",flags).Invoke(effect,null);
     var sim=(Deadlock.Particles.ParticleSystemSimulation)type.GetField("simulation",flags).GetValue(effect);
@@ -57,7 +57,7 @@ object Check(Scene scene)
     effect.Stop();
     return new{Ready=true,Passed=compact && detached && colors.Count>4 && samples.All(n=>n>0) && errors.All(x=>x<.0001f),compact,detached,tags,samples,errors,colors=colors.Count};
 }
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 if(mount?.IsMounted!=true)return new{Ready=false};
 var scene=new Scene();
 try{return Check(scene);}

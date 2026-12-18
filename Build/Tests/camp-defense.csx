@@ -1,4 +1,4 @@
-var mount = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount = await Sandbox.Mounting.Directory.Mount("citadel");
 if (mount?.IsMounted != true) return new {Ready=false};
 var results = new List<object>();
 foreach(var file in global::MountedPrefabs.WithTag("npc","deadlock"))
@@ -26,7 +26,7 @@ foreach(var file in global::MountedPrefabs.WithTag("npc","deadlock"))
         creature.Profile.Chance=0; // Special attacks have their own test with guaranteed selection.
         // A scratch Scene ticks normally under run_csharp, but the editor host is outside Play mode.
         if (!Game.IsPlaying) creature.Animator.PlayInEditor=true;
-        var foe=Spawn("mount://deadlock/entities/npcs/trooper.prefab",new Vector3(74,0,2)).GetComponent<Sandbox.Npcs.BaseCombatNpc>();
+        var foe=Spawn("mount://citadel/entities/npcs/trooper.prefab",new Vector3(74,0,2)).GetComponent<Sandbox.Npcs.BaseCombatNpc>();
         for(int i=0;i<210;i++) scene.GameTick(1f/60);
         var close=foe.Health;
         foe.WorldPosition=new Vector3(2500,0,2);

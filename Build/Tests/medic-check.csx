@@ -20,7 +20,7 @@ foreach ( var friendly in new[] { true, false } )
         string side = friendly ? "_ally" : "";
         Deadlock.MountedLaneTrooper Spawn( string name, float x, float y )
         {
-            var prefab = PrefabFile.Load( "mount://deadlock/entities/npcs/" + name + ".prefab" );
+            var prefab = PrefabFile.Load( "mount://citadel/entities/npcs/" + name + ".prefab" );
             var go = GameObject.Clone( prefab, new CloneConfig
             {
                 Transform = new Transform( new Vector3( x, y, 1 ), Rotation.Identity ),

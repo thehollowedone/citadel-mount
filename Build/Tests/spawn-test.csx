@@ -1,4 +1,4 @@
-var mount = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount = await Sandbox.Mounting.Directory.Mount("citadel");
 if (mount?.IsMounted != true) return new { Ready = false };
 var files = mount.GetAll(Sandbox.Mounting.ResourceType.PrefabFile).ToArray();
 var scene = new Scene();
@@ -39,6 +39,6 @@ try
     }
     return new {Ready=true, Version=mount.GetType().Assembly.GetName().Version?.ToString(),
         Resources=files.Select(x=>x.Path).ToArray(), Entries=results,
-        Picker=global::NpcWeapons.LoadPickableWeapons().Where(x=>x.PrefabPath.StartsWith("mount://deadlock/")).Select(x=>x.Title).ToArray()};
+        Picker=global::NpcWeapons.LoadPickableWeapons().Where(x=>x.PrefabPath.StartsWith("mount://citadel/")).Select(x=>x.Title).ToArray()};
 }
 finally { scene.Destroy(); }

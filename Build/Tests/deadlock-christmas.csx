@@ -35,7 +35,7 @@ object CheckEffect(Scene scene, string path)
 }
 
 async Task<object> CheckMap(string name) {
-var mount = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount = await Sandbox.Mounting.Directory.Mount("citadel");
 var scene = Editor.SceneEditorSession.Active?.Scene;
 if (mount?.IsMounted != true || scene is null) return new { Ready = false };
 using var scope = scene.Push();
@@ -54,7 +54,7 @@ var props=scene.GetAllComponents<Prop>().Where(p=>p.IsStatic && p.Health==1).ToA
 var respawns=scene.GetAllComponents<Deadlock.DeadlockBreakableRespawn>().ToArray();
 var practice=new{
     SpawnSlots=camps?.Spots.Count, Camps=camps?.Spots.Select(s=>s.Camp).Distinct().Count(),
-    ResolvedSlots=camps?.Spots.Count(s=>s.Anchor.IsValid() && s.Anchor.Active && mount.GetByPath("mount://deadlock/entities/npcs/"+s.Slug+".prefab")!=null),
+    ResolvedSlots=camps?.Spots.Count(s=>s.Anchor.IsValid() && s.Anchor.Active && mount.GetByPath("mount://citadel/entities/npcs/"+s.Slug+".prefab")!=null),
     Targets=objectives.Length, Vaults=objectives.Count(t=>t.Vault && t.GetComponent<Deadlock.DeadlockHideoutButton>()==null), Linked=objectives.Count(t=>t.BlockingBrush.IsValid()),
     Defences=objectives.Count(t=>t.DefendsArea), Buttons=scene.GetAllComponents<Deadlock.DeadlockHideoutButton>().Select(b=>new{b.GameObject.Name,b.Active,collides=b.GetComponent<Collider>()!=null,gift=b.Present.IsValid(),reset=b.Practice.IsValid()}).ToArray(),
     TargetModels=objectives.Count(t=>t.Body?.Model is {IsError:false} && t.Hull.IsValid() && t.GameObject.Enabled),
@@ -95,7 +95,7 @@ if (sceneCamera is not null && cameraCopy is not null)
 }
 var drawnFog = sceneCamera?.VolumetricFog;
 var audioFiles = mount.GetAll(Sandbox.Mounting.ResourceType.Sound).ToArray();
-const string samplePath = "mount://deadlock/sounds/ambience/beds/ambience_bed_blue.vsnd";
+const string samplePath = "mount://citadel/sounds/ambience/beds/ambience_bed_blue.vsnd";
 var audioFile = SoundFile.Load(samplePath);
 if (audioFile is { IsLoaded: false })
     await audioFile.LoadAsync();
@@ -191,13 +191,13 @@ root.DestroyImmediate();
 return new { Result = result, AudioDestroyedOnUnload = audio is not null && !audio.IsValid() };
 
 }
-var mounted = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mounted = await Sandbox.Mounting.Directory.Mount("citadel");
 if (mounted?.IsMounted != true || Editor.SceneEditorSession.Active?.Scene is not { } testScene)
     return new { Ready = false };
 object CheckProp(string path)
 {
     using var scope = testScene.Push();
-    var model = Model.Load("mount://deadlock/models/" + path + ".vmdl");
+    var model = Model.Load("mount://citadel/models/" + path + ".vmdl");
     if (model is null || model.IsError) return new { path, Ready = false };
     var prop = new GameObject(true, "seasonal audit");
     var renderer = prop.Components.Create<ModelRenderer>();

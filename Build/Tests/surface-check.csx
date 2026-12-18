@@ -1,4 +1,4 @@
-var mount = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount = await Sandbox.Mounting.Directory.Mount("citadel");
 if (mount?.IsMounted != true) return new { Ready=false, stage="mount" };
 var cookie = Texture.Load("textures/lightcookies/lightcookies_01.vtex", false);
 var zap = ResourceLibrary.Get<DecalDefinition>("decals/graffiti/graffiti_zap.decal");
@@ -48,7 +48,7 @@ try
     var lighting = new GameObject(true,"Imported light path").Components.Create<Deadlock.DeadlockMapLighting>();
     // Use the same reflectance lookup as both maps. Without it the fallback
     // returns pure reflection and cannot reveal albedo changes under ambient light.
-    lighting.Textures.Add("mount://deadlock/textures/dev/brdf_lut.vtex");
+    lighting.Textures.Add("mount://citadel/textures/dev/brdf_lut.vtex");
     lighting.BrdfLookup = 0;
     lighting.AmbientRed = lighting.AmbientGreen = lighting.AmbientBlue = new Vector4(0,0,0,.20f);
     var camera = new GameObject(true,"View").Components.Create<CameraComponent>();
@@ -168,7 +168,7 @@ try
         }
         bool ok = impactPixels>2 && retained==0 && baseLevel>2 && gain>10 && bright>100 && control<5 && reset<5 && center>30 && outside<10 &&
             unshadowed>10 && nativeGain>10 && spotGain>10 && pointGain>10;
-        var shader = Material.Load("mount://deadlock/"+path).ShaderName;
+        var shader = Material.Load("mount://citadel/"+path).ShaderName;
         samples.Add(new {name,path,shader,baseLevel,gain,bright,control,center,outside,reset,ok,unshadowed,nativeGain,cookie.Index,impactPixels,retained,
             spotGain,pointGain,baseline=ambient[8256].ToString(), directional=lit[8256].ToString(), noCookie=plain[8256].ToString()});
         passed &= ok;

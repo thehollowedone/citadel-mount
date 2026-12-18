@@ -1,4 +1,4 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 if(mount?.IsMounted!=true)return new{Ready=false};
 var scene=new Scene();
 try
@@ -15,7 +15,7 @@ try
     bool bounty=Value(100,5,0)==100 && Value(100,5,2)==110 && Value(100,5,-1)==0 &&
         Value(100,0,30)==100 && Value(10000,100,30)==10000 && Value(float.NaN,5,0)==0 &&
         hud.UnitVisibility[".team_neutral #NeutralBounty"] && hud.CampIcons.Count==3 &&
-        hud.CampIcons.Values.Distinct().Count()==3 && hud.CampIcons.Values.All(x=>x.StartsWith("mount://deadlock/panorama/images/"));
+        hud.CampIcons.Values.Distinct().Count()==3 && hud.CampIcons.Values.All(x=>x.StartsWith("mount://citadel/panorama/images/"));
     var resolve=hud.GetType().GetMethod("StyleFor",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
     object Style(string role)=>resolve.Invoke(hud,new object[]{role});
     T Field<T>(object style,string key)=>(T)style.GetType().GetProperty(key).GetValue(style);
@@ -380,7 +380,7 @@ try
     }
     var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic;
     var probe=new GameObject(true,"Arrival path").Components.Create<Deadlock.DeadlockParticleEffect>();
-    probe.Particle=Deadlock.DeadlockParticleSystem.Load("mount://deadlock/particles/npc/escort/escort_arriving_entry_model.vpcf");
+    probe.Particle=Deadlock.DeadlockParticleSystem.Load("mount://citadel/particles/npc/escort/escort_arriving_entry_model.vpcf");
     var effect=typeof(Deadlock.DeadlockParticleEffect);
     effect.GetMethod("Create",flags).Invoke(probe,null);
     var sim=(Deadlock.Particles.ParticleSystemSimulation)effect.GetField("simulation",flags).GetValue(probe);

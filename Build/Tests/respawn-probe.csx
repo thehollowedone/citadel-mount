@@ -1,4 +1,4 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 var scene=new Scene();
 try
 {
@@ -7,7 +7,7 @@ try
     var respawn=root.Components.Create<Deadlock.DeadlockBreakableRespawn>();
     respawn.Delay=4;
     var target=new GameObject(root,true,"Breakable");
-    var prop=Deadlock.DeadlockBreakableRespawn.AddStaticProp(target,Model.Load("mount://deadlock/models/items/item_crate.vmdl"),Color.White,null);
+    var prop=Deadlock.DeadlockBreakableRespawn.AddStaticProp(target,Model.Load("mount://citadel/models/items/item_crate.vmdl"),Color.White,null);
     root.Enabled=true;
     void Step(int n){for(int f=0;f<n;f++)scene.GameTick(1f/60);}
     int Count()=>root.GetComponentsInChildren<Prop>().Count();

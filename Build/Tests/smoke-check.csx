@@ -10,7 +10,7 @@ try
     camera.BackgroundColor = Color.Black;
     camera.EnablePostProcessing = false;
     var body = new GameObject( true, "Card" ).Components.Create<ModelRenderer>();
-    body.Model = Model.Load( "mount://deadlock/models/hideout/chimney_smoke_card_a.vmdl" );
+    body.Model = Model.Load( "mount://citadel/models/hideout/chimney_smoke_card_a.vmdl" );
     using var image = new Sandbox.Bitmap( 192, 192 );
     using var black = Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithData( new byte[] { 0,0,0,255 } ).Finish();
     using var white = Texture.Create( 1, 1, ImageFormat.RGBA8888 ).WithData( new byte[] { 255,255,255,255 } ).Finish();
@@ -37,7 +37,7 @@ try
         // the same model's material and shrink the vertical axis independently.
         body.WorldScale = name == "chimney" ? Vector3.One * 0.26f : new Vector3( 0.47124f, 0.47124f, 0.07855843f );
         camera.WorldPosition = name == "chimney" ? new Vector3( -235, 0, 74 ) : new Vector3( -95, 0, 22 );
-        var source = Material.Load( $"mount://deadlock/models/effects/materials/{name}_smoke_card.vmat" );
+        var source = Material.Load( $"mount://citadel/models/effects/materials/{name}_smoke_card.vmat" );
         var shader = source.ShaderName;
         var scroll = source.GetVector4( "g_vSmokeScroll" );
         var mask = source.GetTexture( "g_tAltTranslucency" );

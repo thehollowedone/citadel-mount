@@ -59,7 +59,7 @@ object CheckWax(Scene scene)
         probe.DestroyImmediate();
     }
 }
-var mounted = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mounted = await Sandbox.Mounting.Directory.Mount("citadel");
 if (mounted?.IsMounted != true || Editor.SceneEditorSession.Active?.Scene is not { } testScene)
     return new { Ready = false, Stage = "mount" };
 return CheckWax(testScene);

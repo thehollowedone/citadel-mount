@@ -1,4 +1,4 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 if(mount?.IsMounted!=true) return new {Ready=false};
 var scene=new Scene();
 try
@@ -16,7 +16,7 @@ try
     var steam=v.Steam.Count;
     bool CheckSteam()
     {
-        var material=Material.Load("mount://deadlock/materials/effects/vent_steam_01.vmat");
+        var material=Material.Load("mount://citadel/materials/effects/vent_steam_01.vmat");
         if(!material.IsValid() || material.GetFeature("F_TRANSLUCENT")!=1 ||
             material.GetFeature("F_JITTER_VERTICES")!=2 || material.GetFeature("F_WRITE_DEPTH_BEFORE_ALPHA_BLENDING")!=0 ||
             material.GetVector4("g_flOpacityScale").x is not (>0 and <.4f) || material.GetVector4("g_flAlphaAnglePower").x<=0) return false;
@@ -111,7 +111,7 @@ try
     var healed=Health();
     bool single=healed>53 && healed<54;
     bool hidden=v.Concealed(player,outside) && v.Status(player)=="Concealed in steam";
-    var prefab=PrefabFile.Load("mount://deadlock/entities/npcs/jungle_plant.prefab");
+    var prefab=PrefabFile.Load("mount://citadel/entities/npcs/jungle_plant.prefab");
     var unit=GameObject.Clone(prefab,new CloneConfig{Transform=new Transform(outside.WorldPosition+Vector3.Up),StartEnabled=false});
     unit.NetworkSpawn(true,null);
     Tick(2);

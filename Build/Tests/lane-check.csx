@@ -18,7 +18,7 @@ foreach (var reverse in new[] {false,true})
         var path=new GameObject(true,"Route").Components.Create<Deadlock.DeadlockLaneRoutes>();
         path.Tracks.Add(new Deadlock.DeadlockLaneRoutes.Track{Lane=1,Points=[new Vector3(-900,0,1),new Vector3(0,0,1),new Vector3(900,0,1)]});
         var slug=reverse?"trooper":"trooper_ally";
-        var unit=GameObject.Clone(PrefabFile.Load("mount://deadlock/entities/npcs/"+slug+".prefab"),new CloneConfig{Transform=new Transform(Vector3.Up),StartEnabled=false});
+        var unit=GameObject.Clone(PrefabFile.Load("mount://citadel/entities/npcs/"+slug+".prefab"),new CloneConfig{Transform=new Transform(Vector3.Up),StartEnabled=false});
         unit.NetworkSpawn(true,null);
         for(int n=0;n<120;n++)scratch.GameTick(1f/60);
         walks.Add(unit.WorldPosition.x);

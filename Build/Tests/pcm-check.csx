@@ -1,4 +1,4 @@
-var mount = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount = await Sandbox.Mounting.Directory.Mount("citadel");
 var type = mount?.GetType().Assembly.GetType("Sandbox.Mounting.Deadlock.MapSoundData");
 if ( type == null ) return new { Ready = false };
 var method = type.GetMethod( "ResolveLoop", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic );

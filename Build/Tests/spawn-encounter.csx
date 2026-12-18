@@ -1,4 +1,4 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 if (mount?.IsMounted!=true) return new { Ready=false };
 var scene=new Scene();
 try
@@ -10,7 +10,7 @@ try
     floor.Center=Vector3.Down*16;
     Sandbox.Npcs.BaseCombatNpc Add(string name, float x, float yaw)
     {
-        var prefab=PrefabFile.Load("mount://deadlock/entities/npcs/"+name+".prefab");
+        var prefab=PrefabFile.Load("mount://citadel/entities/npcs/"+name+".prefab");
         var go=GameObject.Clone(prefab,new CloneConfig {Transform=new Transform(new Vector3(x,0,1),Rotation.FromYaw(yaw)),StartEnabled=false});
         go.NetworkSpawn(true,null);
         return go.GetComponent<Sandbox.Npcs.BaseCombatNpc>();

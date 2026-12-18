@@ -1,4 +1,4 @@
-var mount = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount = await Sandbox.Mounting.Directory.Mount("citadel");
 if (mount?.IsMounted != true) return new { Ready=false };
 var rows = new List<object>();
 bool passed = true;
@@ -133,7 +133,7 @@ foreach (var name in new[]{"dl_hideout","dl_midtown"})
         bool clean=queued && Orb()==null && ledger.Balance(player)==opening+20;
         passed &= rise && pending && immune && delta.z>12 && traced && blocked && paid && replay && missed && clean;
         rows.Add(new{name,wired,rise,delay,duration,peak,hz,openFrames,visible,trailCount,size,frames,pending,queued,immune,delta=delta.ToString(),traced,blocked,paid,replay,missed,clean});
-        var trooper=GameObject.Clone(PrefabFile.Load("mount://deadlock/entities/npcs/trooper.prefab"),
+        var trooper=GameObject.Clone(PrefabFile.Load("mount://citadel/entities/npcs/trooper.prefab"),
             new CloneConfig{StartEnabled=false,Transform=new Transform(origin+Vector3.Forward*150+Vector3.Up)});
         trooper.NetworkSpawn(true,null);
         station.WorldPosition=origin+Vector3.Forward*1600;

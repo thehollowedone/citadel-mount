@@ -1,4 +1,4 @@
-var mount = await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount = await Sandbox.Mounting.Directory.Mount("citadel");
 if (mount?.IsMounted != true) return new { Ready = false };
 var scene = new Scene();
 try
@@ -14,7 +14,7 @@ try
     var spot = scene.GetAllComponents<SpotLight>().Single(l =>
         l.GetComponent<Deadlock.DeadlockEntity>()?.Get("lightcookie", "") == cookie);
     var lighting = scene.GetAllComponents<Deadlock.DeadlockMapLighting>().Single();
-    int slot = lighting.Textures.IndexOf("mount://deadlock/" + cookie);
+    int slot = lighting.Textures.IndexOf("mount://citadel/" + cookie);
     var face = lighting.Lights.Single(l => l.Color.w == slot+1);
     bool Reaches(Vector3 p)
     {

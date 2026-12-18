@@ -1,4 +1,4 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 var scene=new Scene();
 try
 {
@@ -21,7 +21,7 @@ try
     var barrier=new GameObject(true,"Wall").Components.Create<BoxCollider>();
     barrier.Scale=new Vector3(20,200,260);
     barrier.Center=new Vector3(85,0,110);
-    var npc=GameObject.Clone(PrefabFile.Load("mount://deadlock/entities/npcs/trooper.prefab"),new CloneConfig {Transform=new Transform(new Vector3(170,0,2)),StartEnabled=false});
+    var npc=GameObject.Clone(PrefabFile.Load("mount://citadel/entities/npcs/trooper.prefab"),new CloneConfig {Transform=new Transform(new Vector3(170,0,2)),StartEnabled=false});
     npc.NetworkSpawn(true,null);
     var foe=npc.GetComponent<Sandbox.Npcs.BaseCombatNpc>();
     void Step(int n){for(int f=0;f<n;f++)scene.GameTick(1f/60);}

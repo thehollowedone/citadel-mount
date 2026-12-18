@@ -1,4 +1,4 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 if(mount?.IsMounted!=true)return new{Ready=false};
 bool passed=true;
 var rows=new List<object>();
@@ -97,7 +97,7 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
             Deadlock.MountedLaneTrooper Spawn(int side)
             {
                 var slug=side==2?"heavy_trooper_ally":"heavy_trooper";
-                var go=GameObject.Clone(PrefabFile.Load("mount://deadlock/entities/npcs/"+slug+".prefab"),
+                var go=GameObject.Clone(PrefabFile.Load("mount://citadel/entities/npcs/"+slug+".prefab"),
                     new CloneConfig{StartEnabled=false,Transform=new Transform(point)});
                 var npc=go.GetComponent<Deadlock.MountedLaneTrooper>(true);
                 npc.WeaponChoices=[];

@@ -1,4 +1,4 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 if(mount?.IsMounted!=true) return new {Ready=false};
 var failures=new List<string>();
 // Standalone MSBuild packages need explicit scene subscriber interfaces.
@@ -25,7 +25,7 @@ foreach(var slug in new[]{"jungle_plant","library_watcher","underhand","jungle_p
         floor.Center=Vector3.Down*16;
         GameObject Spawn(string id, float x)
         {
-            var prefab=PrefabFile.Load("mount://deadlock/entities/npcs/"+id+".prefab");
+            var prefab=PrefabFile.Load("mount://citadel/entities/npcs/"+id+".prefab");
             var obj=GameObject.Clone(prefab,new CloneConfig {Transform=new Transform(new Vector3(x,0,1)),StartEnabled=false});
             if(obj.GetComponent<Sandbox.Npcs.BaseCombatNpc>(true) is {} dummy)
             {

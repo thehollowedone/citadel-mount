@@ -1,4 +1,4 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 if(mount?.IsMounted!=true)return new{Ready=false};
 var rows=new List<object>();
 var ok=true;
@@ -259,7 +259,7 @@ foreach(var name in new[]{"dl_hideout","dl_midtown"})
         }
         var labels=catalog.Select(i=>i.Title).SequenceEqual(new[]{"Extra Health","Sprint Boots","Extra Stamina","Extended Magazine"});
         var icons=catalog.Select(i=>i.IconPath).Distinct().Count()==4 && catalog.All(i=>
-            i.IconPath?.StartsWith("mount://deadlock/panorama/images/items/")==true &&
+            i.IconPath?.StartsWith("mount://citadel/panorama/images/items/")==true &&
             Texture.Load(i.IconPath,false) is {IsValid:true,IsError:false,Width:>0,Height:>0});
         var camera=new GameObject(true,"Shop HUD check").Components.Create<CameraComponent>();
         camera.IsMainCamera=true;

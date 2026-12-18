@@ -18,7 +18,7 @@ foreach ( var name in new[] { "dl_hideout", "dl_midtown" } )
         var audio = scene.GetAllComponents<Deadlock.DeadlockMapAudio>().Single();
         var stems = audio.Sources.Where( s => s.Mix != null ).SelectMany( s => s.Mix.Layers ).ToArray();
         var tracks = stems.SelectMany( layer => layer.Tracks ).ToArray();
-        var loaded = tracks.All( path => path.StartsWith( "mount://deadlock/" ) && SoundFile.Load( path ) is { IsValid: true } );
+        var loaded = tracks.All( path => path.StartsWith( "mount://citadel/" ) && SoundFile.Load( path ) is { IsValid: true } );
         var layers = hideout
             ? stems.Length == 8 && tracks.Any( path => path.EndsWith( "music_hideout_rem_fx_far_70bpm.vsnd" ) )
             : stems.Length == 6 && tracks.All( path => path.EndsWith( "ambience_bed_rooftops.vsnd" ) );

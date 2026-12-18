@@ -1,10 +1,10 @@
-var mount=await Sandbox.Mounting.Directory.Mount("deadlock");
+var mount=await Sandbox.Mounting.Directory.Mount("citadel");
 var scene=new Scene();
 try{
 using var scope=scene.Push();
 var map=new GameObject(true,"slope").Components.Create<Deadlock.DeadlockMap>();
 map.MapName="dl_midtown";map.SpawnHero="";map.LoadMap();scene.GameTick(1f/30);
-var npc=GameObject.Clone(PrefabFile.Load("mount://deadlock/entities/npcs/trooper.prefab"),new CloneConfig{StartEnabled=false});
+var npc=GameObject.Clone(PrefabFile.Load("mount://citadel/entities/npcs/trooper.prefab"),new CloneConfig{StartEnabled=false});
 var hull=npc.GetComponent<CapsuleCollider>(true);
 var center=Vector3.Up*((hull.End.z+hull.Radius)*.5f);
 var shape=new Capsule(hull.Start-center,hull.End-center,hull.Radius-1);
