@@ -16,6 +16,36 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 	[Property] public float ContactTime { get; set; }
 	private float nextContact;
 
+	// The VPK's own matchup numbers (npc_units.vdata_c m_VSPlayer): base DPS, the range it
+	// applies at, the victim's resist (-25 on players amplifies), the weapon's cycle and the
+	// sight players are acquired at. Null when the mounted VData is missing.
+	internal sealed record PlayerSpec( float Dps, float Range, float Resist, float Cycle, float Sight );
+	private static readonly Dictionary<string, PlayerSpec> playerSpecs = [];
+
+	private static PlayerSpec PlayerSpecFor( string entry )
+	{
+		if ( playerSpecs.TryGetValue( entry, out var cached ) ) return cached;
+		PlayerSpec spec = null;
+		var data = DeadlockVData.Find( "scripts/npc_units.vdata" )?.Get( entry );
+		if ( data?.GetSubCollection( "m_VSPlayer" ) is { } matchup &&
+			matchup.GetFloatProperty( "m_flBaseDPS", 0 ) is > 0 and <= 1000 &&
+			matchup.GetFloatProperty( "m_flMaxRange", 0 ) is > 0 and <= 3000 )
+		{
+			var cycle = data.GetSubCollection( "m_mapWeaponInfos" )?.GetSubCollection( "primary" )?.GetFloatProperty( "m_flCycleTime", 1 );
+			var sight = data.GetFloatProperty( "m_flSightRangePlayers", 1000 );
+			spec = new PlayerSpec( matchup.GetFloatProperty( "m_flBaseDPS", 0 ), matchup.GetFloatProperty( "m_flMaxRange", 0 ),
+				matchup.GetFloatProperty( "m_flDamageResist", 0 ),
+				cycle is >= .1f and <= 5 ? cycle.Value : 1f, sight is > 0 and <= 5000 ? sight : 1000 );
+		}
+		playerSpecs[entry] = spec;
+		return spec;
+	}
+
+	// Kinds mirror the prefab builder's reads: medics carry their support component, heavies
+	// the melee charge range only they set.
+	private PlayerSpec? VsPlayer => GetComponent<MountedTrooperMedic>( true ).IsValid() ? PlayerSpecFor( "trooper_medic" )
+		: ChargeRange > 0 ? PlayerSpecFor( "trooper_melee" ) : PlayerSpecFor( "trooper_normal" );
+
 	private DeadlockLaneRoutes routes;
 	private int lane = -1;
 	internal DeadlockCapturePoint EscortSource { get; private set; }
@@ -57,6 +87,11 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 	[Sync( SyncFlags.FromHost )] public DeadlockDamageNumbers.DamageKind NumberKind { get; private set; }
 	[Sync( SyncFlags.FromHost )] public GameObject NumberKiller { get; private set; }
 
+	// The killer's machine plays the death bark, like the lethal confirm it sits beside;
+	// AI-vs-AI deaths push no sequence at all.
+	[Sync( SyncFlags.FromHost )] public int DeathBarkSeq { get; private set; }
+	[Sync( SyncFlags.FromHost )] public GameObject DeathBarkKiller { get; private set; }
+
 	GameObject DeadlockDamageNumbers.IChannel.Anchor => GameObject;
 	int DeadlockDamageNumbers.IChannel.DamageSeq => NumberDamageSeq;
 	int DeadlockDamageNumbers.IChannel.HealSeq => NumberHealSeq;
@@ -91,6 +126,25 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 		DeadlockDamageNumbers.Track( this );
 	}
 
+	private int lastBark;
+
+	protected override void OnUpdate()
+	{
+		if ( DeathBarkSeq == lastBark || Application.IsDedicatedServer ) return;
+		lastBark = DeathBarkSeq;
+		if ( !LocalKiller( DeathBarkKiller ) ) return;
+		DeadlockMapAudio.PlayEvent( "Trooper.Death", WorldPosition );
+	}
+
+	// The lethal confirm's own test: the dead trooper's killer is this machine's pawn.
+	private static bool LocalKiller( GameObject pawn )
+	{
+		if ( !pawn.IsValid() ) return false;
+		if ( pawn.GetComponentInParent<DeadlockHero>() is { IsProxy: false } hero &&
+			hero.Camera.IsValid() && hero.Camera == hero.Scene.Camera ) return true;
+		return pawn.GetComponentInParent<PlayerController>() is { IsProxy: false, Active: true };
+	}
+
 	protected override void OnDestroy()
 	{
 		DeadlockDamageNumbers.Untrack( this );
@@ -111,6 +165,12 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 	{
 		var attacker = death.DamageInfo.Attacker;
 		DeadlockDamageNumbers.ReportLethal( GameObject, attacker );
+		if ( Networking.IsHost && attacker.IsValid() &&
+			(attacker.GetComponentInParent<PlayerController>().IsValid() || attacker.GetComponentInParent<DeadlockHero>().IsValid()) )
+		{
+			DeathBarkKiller = attacker;
+			DeathBarkSeq++;
+		}
 		if ( Networking.IsHost && LaneTeam != 0 && routes.IsValid() && routes.RoundLive )
 			routes.DropWaveSoul( this, attacker );
 		// The free-play orb stops once a round has a winner. Postgame kills must not
@@ -126,6 +186,8 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 	{
 		var selected = base.SelectSchedule();
 		if ( !Networking.IsHost || !Movement.IsValid() ) return selected;
+
+		MaintainPawnStances();
 
 		// A sighting beyond effective range must not hand movement to the
 		// navmesh-only engagement schedule on a mounted lane.
@@ -163,6 +225,19 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 				var swing = GetSchedule<TrooperContact>();
 				swing.Victim = engage.Target;
 				return swing;
+			}
+			// Vs-player fire from the VPK's own matchup: the swing stays the close
+			// answer, the volley covers the rifle range the lane fight doesn't.
+			if ( VsPlayer is { } spec )
+			{
+				var pawn = engage.Target.GetComponentInParent<DeadlockHero>().IsValid() ||
+					engage.Target.GetComponentInParent<PlayerController>().IsValid() ? engage.Target : AcquirePawn( spec.Range );
+				if ( pawn.IsValid() && ClearShot( pawn, spec.Range ) )
+				{
+					var volley = GetSchedule<PlayerVolley>();
+					volley.Target = pawn;
+					return volley;
+				}
 			}
 			if ( Time.Now < retry ) return selected;
 			if ( distance > CloseDistance && distance <= ChargeRange && MathF.Abs( to.z ) < 96 )
@@ -222,6 +297,85 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 		march.Patrol = patrol;
 		return march;
 	}
+
+	private float nextPawnStance;
+
+	// The engine factions only know players as one side, so a sapphire hero reads
+	// friendly to an amber trooper. Refresh the pawn stances by map team, within
+	// the game's own player sight, so sensing and combat schedules can use them.
+	private void MaintainPawnStances()
+	{
+		if ( Time.Now < nextPawnStance ) return;
+		nextPawnStance = Time.Now + .5f;
+		if ( LaneTeam is not (2 or 3) && !EscortSource.IsValid() ) return;
+		var sight = VsPlayer?.Sight ?? 1000;
+		float sightSquared = sight * sight;
+		void Visit( GameObject pawn )
+		{
+			if ( !pawn.IsValid() ) return;
+			int team = DeadlockLaneRoutes.TeamFor( pawn );
+			var stance = team is 2 or 3 ? (team == EffectiveTeam ? Disposition.Friendly : Disposition.Hostile) : Disposition.Neutral;
+			if ( GetDisposition( pawn ) == stance ) return;
+			if ( WorldPosition.DistanceSquared( pawn.WorldPosition ) > sightSquared ) return;
+			SetRelationship( pawn, stance, 10 );
+		}
+		foreach ( var hero in Scene.GetAllComponents<DeadlockHero>() )
+			if ( hero.Active && !hero.KnockedOut ) Visit( hero.GameObject );
+		foreach ( var pc in Scene.GetAllComponents<PlayerController>() )
+			if ( DeadlockSouls.Eligible( pc ) && pc.GetComponent<DeadlockHero>() is null ) Visit( pc.GameObject );
+	}
+
+	// The nearest hostile pawn in range. The engine's engage target may be a
+	// trooper while a hero shoots from the sidewalk; the volley answers that.
+	private GameObject AcquirePawn( float range )
+	{
+		GameObject best = null;
+		float nearest = range * range;
+		void Visit( GameObject pawn )
+		{
+			if ( !pawn.IsValid() || pawn == best ) return;
+			int team = DeadlockLaneRoutes.TeamFor( pawn );
+			if ( team is not (2 or 3) || team == EffectiveTeam ) return;
+			float distance = WorldPosition.DistanceSquared( pawn.WorldPosition );
+			if ( distance >= nearest ) return;
+			best = pawn;
+			nearest = distance;
+		}
+		foreach ( var hero in Scene.GetAllComponents<DeadlockHero>() )
+			if ( hero.Active && !hero.KnockedOut ) Visit( hero.GameObject );
+		foreach ( var pc in Scene.GetAllComponents<PlayerController>() )
+			if ( DeadlockSouls.Eligible( pc ) && pc.GetComponent<DeadlockHero>() is null ) Visit( pc.GameObject );
+		return best;
+	}
+
+	private bool ClearShot( GameObject pawn, float range )
+	{
+		if ( !pawn.IsValid() || !pawn.Active || GetDisposition( pawn ) == Disposition.Friendly ||
+			DeadlockVents.HiddenFrom( pawn, GameObject ) ) return false;
+		if ( WorldPosition.DistanceSquared( pawn.WorldPosition ) > range * range ) return false;
+		var end = DeadlockMidboss.Aim( pawn );
+		var sight = Scene.Trace.Ray( EyePosition, end ).IgnoreGameObjectHierarchy( GameObject )
+			.IgnoreGameObjectHierarchy( pawn ).WithoutTags( "trigger", "playerclip", "npcclip" ).Run();
+		return !sight.Hit && !sight.StartedSolid;
+	}
+
+	// One weapon cycle's matchup damage. The victim's own resist answers bullets;
+	// the -25 here is the player-side amp the data carries.
+	internal bool PlayerShot( GameObject target )
+	{
+		if ( VsPlayer is not { } spec ) return false;
+		if ( Time.Now < nextPlayerShot ) return true;
+		if ( !ClearShot( target, spec.Range ) || target.GetComponentInParent<Component.IDamageable>() is not { } receiver )
+			return false;
+		nextPlayerShot = Time.Now + spec.Cycle;
+		var end = DeadlockMidboss.Aim( target );
+		GetComponent<MountedTrooperAnimator>()?.ShowContact( EyePosition, end, LaneTeam );
+		receiver.OnDamage( new DamageInfo { Attacker = GameObject, Position = end,
+			Damage = spec.Dps * spec.Cycle * (1 - Math.Clamp( spec.Resist, -100, 100 ) * .01f) } );
+		return true;
+	}
+
+	private float nextPlayerShot;
 }
 
 /// <summary>One visible, injured teammate per support pulse, selected and healed by the host.</summary>
@@ -356,6 +510,32 @@ internal sealed class TrooperMarch : BaseSchedule
 			AddTask( new MoveToTask( projected, StopDistance ) { Speed = Pace } );
 		else
 			AddTask( new GroundMarchTask( Destination, StopDistance, Pace, Patrol ) );
+	}
+}
+
+/// <summary>The vs-player volley: stand and fire one cycle at the acquired pawn, then reselect.</summary>
+internal sealed class PlayerVolley : BaseSchedule
+{
+	public GameObject Target { get; set; }
+	protected override void OnStart() => AddTask( new PlayerPulse( Target ) );
+}
+
+internal sealed class PlayerPulse( GameObject target ) : BaseTask
+{
+	private float elapsed;
+
+	protected override void OnStart()
+	{
+		if ( target.IsValid() ) Npc.Animation.SetLookTarget( target );
+	}
+
+	protected override TaskResult OnUpdate()
+	{
+		if ( !Networking.IsHost || Npc is not MountedLaneTrooper unit || !target.IsValid() || !target.Active )
+			return TaskResult.Failed;
+		elapsed += Time.Delta;
+		if ( elapsed < .12f ) return TaskResult.Running;
+		return unit.PlayerShot( target ) ? TaskResult.Success : TaskResult.Failed;
 	}
 }
 

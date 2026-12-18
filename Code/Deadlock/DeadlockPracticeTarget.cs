@@ -99,8 +99,7 @@ public sealed partial class DeadlockPracticeTarget : Component, Component.IDamag
 	[Property] public float Capacity { get; set; }
 	[Property] public bool Vault { get; set; }
 	[Property] public DeadlockSacrifice Sacrifice { get; set; }
-	[Property] public bool DefendsArea { get; set; }
-	[Property] public float Sight { get; set; } = 400;
+	[Property] public bool DefendsArea { get; set; }	[Property] public float Sight { get; set; } = 400;
 	[Property] public float TrooperDps { get; set; } = 10;
 	[Property] public float PhaseTwoHealth { get; set; }
 	[Property] public float PhaseTwoSight { get; set; }
@@ -208,6 +207,7 @@ public sealed partial class DeadlockPracticeTarget : Component, Component.IDamag
 		SetShrineLights( false );
 		protectionRemaining = restRemaining = healElapsed = presenceRemaining = 0;
 		ClearProtectionEffects();
+		StopPawnAttack();
 		if ( Networking.IsHost && gift.IsValid() ) gift.Destroy();
 		if ( core.IsValid() ) core.Destroy();
 		displayed = -1;
@@ -226,7 +226,11 @@ public sealed partial class DeadlockPracticeTarget : Component, Component.IDamag
 
 	internal void Defend( List<BaseCombatNpc> visitors )
 	{
-		if ( !DefendsArea || !Active || !Networking.IsHost || DamageTaken >= TotalHealth || Time.Now < nextPulse )
+		if ( !DefendsArea || !Active || !Networking.IsHost || DamageTaken >= TotalHealth )
+			return;
+		// Player-facing attacks run on the scan cadence; the visitor pulse keeps its own 1.5s gate.
+		AttackPawns();
+		if ( Time.Now < nextPulse )
 			return;
 		var start = WorldPosition + Vector3.Up * 72;
 		var range = PhaseTwo ? PhaseTwoSight : Sight;
@@ -245,6 +249,289 @@ public sealed partial class DeadlockPracticeTarget : Component, Component.IDamag
 				Damage = TrooperDps * 1.5f * (1 - Math.Clamp( resist, 0, 100 ) * .01f) } );
 			break;
 		}
+	}
+
+	// The lane objectives' own attacks on player pawns, straight from the VPK: the
+	// guardian and watcher beams (m_flPlayerDPS with the player resist), the walker's
+	// stomp and laser channel (its tier2 abilities). The patron and the base sentries
+	// carry no extractable attack numbers, so they keep shooting nothing.
+	internal sealed class ObjectiveSpec
+	{
+		public float Dps, Resist, Range, MaxHpDps, Windup, Channel;
+		public string Beam, Charge, StompWarning, StompImpact;
+		public bool Stomps;
+		public float StompRange, StompRadius, StompDamage, StompMaxHealthPct, StompStun, StompWindup, StompCooldown;
+	}
+
+	private static readonly Dictionary<string, ObjectiveSpec> ObjectiveSpecs = [];
+	private bool attackLoaded;
+	private ObjectiveSpec attackSpec;
+	private Component pawnFocus;
+	private float phaseUntil, channelEnd, pawnTick, stompReadyAt;
+	private GameObject chargeFx, beamFx, beamEnd;
+
+	private ObjectiveSpec LoadAttackSpec()
+	{
+		if ( DefendingTeam is not (2 or 3) ) return null;
+		var key = GetComponent<DeadlockEntity>()?.Classname switch
+		{
+			"info_super_trooper_spawn" => "npc_boss_tier1",
+			"npc_boss_tier2" => "npc_boss_tier2",
+			"npc_barrack_boss" => "npc_barrack_boss",
+			_ => null
+		};
+		if ( key is null ) return null;
+		if ( ObjectiveSpecs.TryGetValue( key, out var cached ) ) return cached;
+
+		var unit = DeadlockVData.Find( "scripts/npc_units.vdata" )?.Get( key );
+		var abilities = DeadlockVData.Find( "scripts/abilities.vdata" );
+		ObjectiveSpec spec = null;
+		if ( unit?.GetFloatProperty( "m_flPlayerDPS", 0 ) is > 0 and <= 1000 )
+		{
+			var weapon = unit.GetSubCollection( "m_mapWeaponInfos" )?.GetSubCollection( "primary" );
+			var range = unit.GetFloatProperty( "m_flPlayerAutoAttackRange", 0 );
+			if ( range is not (> 0 and <= 5000) )
+				range = weapon?.GetFloatProperty( "m_flRange", 0 ) ?? 0;
+			if ( range is > 0 and <= 5000 )
+				spec = new ObjectiveSpec
+				{
+					Dps = unit.GetFloatProperty( "m_flPlayerDPS", 0 ),
+					Resist = unit.GetFloatProperty( "m_flPlayerDamageResistPct", 0 ),
+					Range = range,
+					Beam = unit.GetStringProperty( "m_BeamWeaponParticle" ),
+				};
+		}
+		if ( key == "npc_boss_tier2" && abilities?.Get( "citadel_ability_tier2boss_stomp" ) is { } stomp &&
+			abilities.Get( "citadel_ability_tier2boss_laser_beam" ) is { } laser )
+		{
+			spec ??= new ObjectiveSpec();
+			// The unit entry keeps raw-unit radii; the ability's own numbers are raw units
+			// despite their meters label, so everything reads off the unit entry where it can.
+			float windup = DeadlockHeroData.AbilityProperty( stomp, "AbilityCastDelay", 0 );
+			float cooldown = DeadlockHeroData.AbilityProperty( stomp, "AbilityCooldown", 0 );
+			spec.Stomps = true;
+			spec.StompWindup = windup is > 0 and <= 5 ? windup : 1.43f;
+			spec.StompCooldown = cooldown is >= 0 and <= 60 ? cooldown : 6;
+			spec.StompRange = Bounded( unit.GetFloatProperty( "m_flStompAttemptRadius", 0 ), 3000 );
+			spec.StompRadius = Bounded( unit.GetFloatProperty( "m_flStompImpactRadius", 0 ), 3000 );
+			spec.StompDamage = Bounded( unit.GetFloatProperty( "m_flStompDamage", 0 ), 5000 );
+			spec.StompMaxHealthPct = Bounded( unit.GetFloatProperty( "m_flStompDamageMaxHealthPercent", 0 ), 100 );
+			spec.StompStun = Bounded( unit.GetFloatProperty( "m_flStunDuration", 0 ), 10 );
+			spec.StompWarning = unit.GetStringProperty( "m_StompWarningEffect" );
+			spec.StompImpact = unit.GetStringProperty( "m_StompImpactEffect" );
+			float laserDps = DeadlockHeroData.AbilityProperty( laser, "DPS", 0 );
+			float laserMaxHpDps = DeadlockHeroData.AbilityProperty( laser, "MaxHPDPS", 0 );
+			float laserRange = DeadlockHeroData.AbilityProperty( laser, "AbilityCastRange", 0 );
+			float laserWindup = DeadlockHeroData.AbilityProperty( laser, "AbilityCastDelay", 0 );
+			float laserChannel = DeadlockHeroData.AbilityProperty( laser, "AbilityDuration", 0 );
+			if ( laserDps is > 0 and <= 1000 )
+			{
+				spec.Dps = laserDps;
+				spec.MaxHpDps = laserMaxHpDps is > 0 and <= 100 ? laserMaxHpDps : 0;
+				if ( laserRange is > 0 and <= 5000 ) spec.Range = laserRange;
+				spec.Windup = laserWindup is > 0 and <= 5 ? laserWindup : 0;
+				spec.Channel = laserChannel is > 0 and <= 30 ? laserChannel : 0;
+				spec.Charge = laser.GetSubCollection( "m_LaserCharge" )?.GetStringProperty( "m_BeamChargingEffect" );
+				// The walker's firing beam lives on the laser ability, not the unit entry.
+				spec.Beam ??= laser.GetSubCollection( "m_LaserMid" )?.GetStringProperty( "m_BeamActiveEffect" );
+			}
+			if ( spec.Range <= 0 || spec.Dps <= 0 && !spec.Stomps ) spec = null;
+		}
+		ObjectiveSpecs[key] = spec;
+		return spec;
+	}
+
+	private static float Bounded( float value, float limit ) => float.IsFinite( value ) && value is > 0 ? MathF.Min( value, limit ) : 0;
+
+	private Vector3 BeamOrigin()
+	{
+		if ( Body.IsValid() && Body.Model is { } model )
+		{
+			var center = Body.WorldTransform.PointToWorld( model.Bounds.Center );
+			return center + Vector3.Up * (model.Bounds.Size.z * Body.WorldScale.z * .5f);
+		}
+		return WorldPosition + Vector3.Up * 96;
+	}
+
+	private bool PawnFocusValid( ObjectiveSpec spec, Vector3 origin )
+	{
+		if ( pawnFocus is not { Active: true } focus || !DeadlockSouls.Eligible( focus ) ) return false;
+		int team = DeadlockLaneRoutes.TeamFor( focus.GameObject );
+		if ( team is not (2 or 3) || team == DefendingTeam ) return false;
+		if ( WorldPosition.DistanceSquared( focus.GameObject.WorldPosition ) > spec.Range * spec.Range ) return false;
+		var aim = DeadlockMidboss.Aim( focus.GameObject );
+		var sight = Scene.Trace.Ray( origin, aim ).IgnoreGameObjectHierarchy( GameObject )
+			.IgnoreGameObjectHierarchy( focus.GameObject ).WithoutTags( "trigger", "npcclip", "playerclip" ).Run();
+		return !sight.Hit && !sight.StartedSolid;
+	}
+
+	private Component NearestPawn( float range )
+	{
+		Component best = null;
+		float nearest = range * range;
+		void Consider( Component candidate )
+		{
+			if ( candidate is not { Active: true } || !DeadlockSouls.Eligible( candidate ) ) return;
+			int team = DeadlockLaneRoutes.TeamFor( candidate.GameObject );
+			if ( team is not (2 or 3) || team == DefendingTeam ) return;
+			float distance = WorldPosition.DistanceSquared( candidate.GameObject.WorldPosition );
+			if ( distance >= nearest ) return;
+			best = candidate;
+			nearest = distance;
+		}
+		foreach ( var hero in Scene.GetAllComponents<DeadlockHero>() )
+			if ( !hero.KnockedOut ) Consider( hero );
+		foreach ( var pc in Scene.GetAllComponents<PlayerController>() )
+			if ( pc.GetComponent<DeadlockHero>() is null ) Consider( pc );
+		return best;
+	}
+
+	private void AttackPawns()
+	{
+		if ( !attackLoaded ) { attackLoaded = true; attackSpec = LoadAttackSpec(); }
+		if ( attackSpec is not { } spec ) return;
+		float now = Time.Now;
+
+		if ( pawnPhase == 1 && now >= phaseUntil )
+		{
+			ClearChargeFx();
+			if ( stomping ) StompImpact( spec );
+			else if ( pawnFocus is { Active: true } && DeadlockSouls.Eligible( pawnFocus ) )
+			{
+				pawnPhase = 2;
+				// Zero channels on the guardian and watcher beams: they hold until the target breaks away.
+				channelEnd = spec.Channel > 0 ? now + spec.Channel : float.PositiveInfinity;
+				pawnTick = now;
+				ShowBeam( spec );
+			}
+			else StopPawnAttack();
+		}
+		if ( pawnPhase == 2 )
+		{
+			if ( now >= channelEnd || !PawnFocusValid( spec, BeamOrigin() ) )
+			{
+				StopPawnAttack();
+				return;
+			}
+			TickBeam( spec );
+			return;
+		}
+		// A winding stomp keeps its committed target; otherwise pick fresh each scan.
+		if ( pawnPhase == 0 )
+		{
+			pawnFocus = NearestPawn( spec.Stomps ? MathF.Max( spec.Range, spec.StompRange ) : spec.Range );
+			if ( pawnFocus is null ) return;
+			stomping = spec.Stomps && now >= stompReadyAt &&
+				WorldPosition.DistanceSquared( pawnFocus.GameObject.WorldPosition ) <= spec.StompRange * spec.StompRange;
+			pawnPhase = 1;
+			phaseUntil = now + (stomping ? spec.StompWindup : spec.Windup);
+			if ( stomping ) ShowCharge( spec.StompWarning );
+			else if ( spec.Charge is not null ) ShowCharge( spec.Charge );
+		}
+	}
+
+	private int pawnPhase;
+	private bool stomping;
+
+	private void StompImpact( ObjectiveSpec spec )
+	{
+		stompReadyAt = Time.Now + spec.StompCooldown;
+		pawnPhase = 0;
+		pawnFocus = null;
+		var at = WorldPosition;
+		if ( !Application.IsDedicatedServer && !string.IsNullOrEmpty( spec.StompImpact ) &&
+			DeadlockParticleSystem.Load( spec.StompImpact ) is { Definition: not null } particle )
+		{
+			var go = new GameObject( true, "Walker stomp" ) { NetworkMode = NetworkMode.Never, WorldPosition = at };
+			go.Components.Create<DeadlockParticleEffect>().Particle = particle;
+		}
+		float radiusSquared = spec.StompRadius * spec.StompRadius;
+		void Hit( Component candidate )
+		{
+			if ( candidate is not { Active: true } || !DeadlockSouls.Eligible( candidate ) ) return;
+			int team = DeadlockLaneRoutes.TeamFor( candidate.GameObject );
+			if ( team is not (2 or 3) || team == DefendingTeam ) return;
+			if ( candidate.GameObject.WorldPosition.DistanceSquared( at ) > radiusSquared ) return;
+			if ( candidate.GameObject.GetComponentInParent<Component.IDamageable>() is not { } receiver ) return;
+			float max = MaxHealthOf( candidate.GameObject );
+			float damage = spec.StompDamage + (max > 0 ? spec.StompMaxHealthPct * .01f * max : 0);
+			receiver.OnDamage( new DamageInfo { Attacker = GameObject, Position = candidate.GameObject.WorldPosition, Damage = damage } );
+			if ( spec.StompStun > 0 )
+				DeadlockStatus.Apply( candidate.GameObject, new DeadlockStatusSpec
+				{ Attacker = GameObject, Name = "citadel_ability_tier2boss_stomp", Duration = spec.StompStun, Stunned = true } );
+		}
+		foreach ( var hero in Scene.GetAllComponents<DeadlockHero>() )
+			if ( !hero.KnockedOut ) Hit( hero );
+		foreach ( var pc in Scene.GetAllComponents<PlayerController>() )
+			if ( pc.GetComponent<DeadlockHero>() is null ) Hit( pc );
+	}
+
+	private static float MaxHealthOf( GameObject pawn )
+	{
+		if ( pawn.GetComponentInParent<DeadlockHero>() is { } hero ) return hero.MaxHealth;
+		var type = Game.TypeLibrary.GetType<Component>( "Player" );
+		if ( type is not null && pawn.GetComponentInParent<PlayerController>() is { } pc &&
+			pc.GameObject.Components.Get( type.TargetType, FindMode.Enabled | FindMode.InSelf ) is { } player &&
+			type.GetProperty( "MaxHealth" )?.GetValue( player ) is float max )
+			return max;
+		return 0;
+	}
+
+	private void TickBeam( ObjectiveSpec spec )
+	{
+		float elapsed = Time.Now - pawnTick;
+		pawnTick = Time.Now;
+		if ( elapsed <= 0 ) return;
+		var aim = DeadlockMidboss.Aim( pawnFocus.GameObject );
+		if ( beamEnd.IsValid() ) beamEnd.WorldPosition = aim;
+		if ( pawnFocus.GameObject.GetComponentInParent<Component.IDamageable>() is not { } receiver ) return;
+		float damage = spec.Dps * elapsed * (1 - Math.Clamp( spec.Resist, -100, 100 ) * .01f);
+		float max = spec.MaxHpDps > 0 ? MaxHealthOf( pawnFocus.GameObject ) : 0;
+		if ( max > 0 ) damage += spec.MaxHpDps * .01f * max * elapsed;
+		receiver.OnDamage( new DamageInfo { Attacker = GameObject, Position = aim, Damage = damage } );
+	}
+
+	private void ShowCharge( string path )
+	{
+		ClearChargeFx();
+		if ( Application.IsDedicatedServer || string.IsNullOrEmpty( path ) ||
+			DeadlockParticleSystem.Load( path ) is not { Definition: not null } particle ) return;
+		chargeFx = new GameObject( true, "Objective windup" ) { NetworkMode = NetworkMode.Never, WorldPosition = BeamOrigin() };
+		chargeFx.Components.Create<DeadlockParticleEffect>().Particle = particle;
+	}
+
+	private void ShowBeam( ObjectiveSpec spec )
+	{
+		ClearBeam();
+		if ( Application.IsDedicatedServer || string.IsNullOrEmpty( spec.Beam ) ||
+			DeadlockParticleSystem.Load( spec.Beam ) is not { Definition: not null } particle ) return;
+		beamEnd = new GameObject( true, "Objective aim" ) { NetworkMode = NetworkMode.Never, WorldPosition = DeadlockMidboss.Aim( pawnFocus.GameObject ) };
+		beamFx = new GameObject( false, "Objective beam" ) { NetworkMode = NetworkMode.Never, WorldPosition = BeamOrigin() };
+		var fx = beamFx.Components.Create<DeadlockParticleEffect>();
+		fx.Particle = particle;
+		fx.ControlPoints = [beamFx, beamEnd];
+		beamFx.Enabled = true;
+	}
+
+	private void ClearChargeFx()
+	{
+		if ( chargeFx.IsValid() ) chargeFx.Destroy();
+		chargeFx = null;
+	}
+
+	private void ClearBeam()
+	{
+		if ( beamFx.IsValid() ) beamFx.Destroy();
+		if ( beamEnd.IsValid() ) beamEnd.Destroy();
+		beamFx = beamEnd = null;
+	}
+
+	private void StopPawnAttack()
+	{
+		ClearChargeFx();
+		ClearBeam();
+		pawnPhase = 0;
+		pawnFocus = null;
 	}
 
 	protected override void OnUpdate()

@@ -119,6 +119,43 @@ public sealed partial class DeadlockZiplines : Component
 	private bool started;
 	public bool Riding => current != null;
 
+	// citadel_ability_zipline_boost's own numbers: +80% ride speed ramping over one second,
+	// a 32 second window and a 360 second cooldown, no resource cost. Null when the
+	// mounted VData is missing.
+	internal sealed record BoostSpec( float Percent, float Ramp, float Duration, float Cooldown, string Sound );
+	private static BoostSpec boostSpec;
+	private static bool boostResolved;
+	private static BoostSpec Boost
+	{
+		get
+		{
+			if ( boostResolved ) return boostSpec;
+			boostResolved = true;
+			var ability = DeadlockVData.Find( "scripts/abilities.vdata" )?.Get( "citadel_ability_zipline_boost" );
+			if ( ability is null ) return null;
+			var modifier = ability.GetSubCollection( "m_ZipboostModifier" );
+			float percent = modifier?.GetFloatProperty( "m_flPercentageSpeedIncreaseRampTo", 0 ) ?? 0;
+			float ramp = modifier?.GetFloatProperty( "m_flRampUpTime", 1 ) ?? 1;
+			float duration = DeadlockHeroData.AbilityProperty( ability, "AbilityDuration", 0 );
+			float cooldown = DeadlockHeroData.AbilityProperty( ability, "AbilityCooldown", 360 );
+			if ( percent is not (> 0 and <= 100) || duration is not (> 0 and <= 600) ) return null;
+			boostSpec = new BoostSpec( percent, ramp is > 0 and <= 10 ? ramp : 1f,
+				duration, cooldown is >= 0 and <= 3600 ? cooldown : 360, modifier?.GetStringProperty( "m_sStartSound" ) );
+			return boostSpec;
+		}
+	}
+	private float boostReadyAt, boostUntil, boostRampAt;
+
+	private void TryBoost()
+	{
+		if ( Time.Now < boostReadyAt || Boost is not { } boost ) return;
+		boostReadyAt = Time.Now + boost.Cooldown;
+		boostUntil = Time.Now + boost.Duration;
+		boostRampAt = Time.Now;
+		// Resolves only once the mount's audio allowlist carries the event file; until then this is a silent no-op.
+		if ( !string.IsNullOrEmpty( boost.Sound ) ) DeadlockMapAudio.PlayEvent( boost.Sound, rider.WorldPosition );
+	}
+
 	protected override void OnStart()
 	{
 		started = true;
@@ -159,7 +196,15 @@ public sealed partial class DeadlockZiplines : Component
 		UpdateCableColors();
 		if ( Riding )
 		{
-			if ( Input.Pressed( "Use" ) || Input.Pressed( "Jump" ) ) Release();
+			if ( Input.Pressed( "Use" ) )
+			{
+				Release();
+				return;
+			}
+			// The game boosts with the parry action while riding and jump rides along
+			// with it; Use stays the way to let go.
+			if ( Input.Pressed( "Jump" ) || Input.Pressed( DeadlockHero.HeroInput.MeleeAction ) )
+				TryBoost();
 			return;
 		}
 		if ( Time.Now < readyAt || !Input.Pressed( "Use" ) ) return;
@@ -231,6 +276,8 @@ public sealed partial class DeadlockZiplines : Component
 		// Steer the existing rigidbody, keeping collisions, gravity and player ownership intact.
 		var dt = Math.Clamp( Time.Delta, 0.001f, 0.05f );
 		var multiplier = approaching ? 1 : 1 + DeadlockBridgeBonus.For( rider.GameObject, "MODIFIER_VALUE_ZIP_LINE_SPEED_PERCENTAGE" ) * .01f;
+		if ( !approaching && Boost is { } boost && Time.Now < boostUntil )
+			multiplier *= 1 + boost.Percent * .01f * Math.Clamp( (Time.Now - boostRampAt) / boost.Ramp, 0, 1 );
 		int team = DeadlockLaneRoutes.TeamFor( rider.GameObject );
 		if ( !approaching ) multiplier *= current.SpeedScale( along, direction, team );
 		if ( !approaching ) along += direction * 1050 * multiplier * dt;
