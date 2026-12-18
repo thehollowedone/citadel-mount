@@ -48,6 +48,7 @@ public sealed partial class DeadlockEncounters : Component
 	private float retryDrop;
 	internal event Action RemovingMap;
 	private DeadlockSoulLedger midtownLedger;
+	UnitBarPlates unitBars;
 
 	protected override void OnEnabled()
 	{
@@ -59,6 +60,7 @@ public sealed partial class DeadlockEncounters : Component
 	protected override void OnDestroy()
 	{
 		if ( ReferenceEquals( midtownLedger?.Midtown, this ) ) midtownLedger.Midtown = null;
+		unitBars?.Destroy();
 		RemovingMap?.Invoke();
 		RemovingMap = null;
 	}
@@ -383,6 +385,7 @@ public sealed partial class DeadlockEncounters : Component
 		RestorePlayers();
 		switched.Clear();
 		Clear();
+		unitBars?.Destroy();
 	}
 
 	private void Clear()
