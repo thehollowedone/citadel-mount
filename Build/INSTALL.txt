@@ -1,22 +1,26 @@
-Citadel Mount for s&box
-=======================
+Deadlock Overhaul for s&box
+===========================
 
 Install Deadlock and s&box through Steam. Close s&box before installing or updating.
 
 1. In Steam, right-click s&box and choose Manage > Browse local files.
 2. Copy the deadlock folder from Build/mount into the mounts folder next to
-   sbox.exe. Create mounts if needed.
-3. Check that mounts/deadlock/package.local.deadlockmount.dll sits under the
+   sbox.exe, renaming the copy to citadel. Create mounts if needed.
+3. Check that mounts/citadel/package.local.deadlockmount.dll sits under the
    s&box folder. Avoid nesting one mounts folder inside another.
-4. Launch s&box and enable Deadlock under Mounted Games. Search for dl_hideout or
-   dl_midtown in the map browser.
+4. Launch s&box and enable Deadlock Overhaul under Mounted Games. Search for
+   dl_hideout or dl_midtown in the map browser.
+
+Upgrading from a release older than December 2026: delete the old mounts/deadlock
+folder first. It claims the ident s&box's official Deadlock mount uses, so
+leaving it in place means s&box keeps one of the two and drops the other.
 
 Run Build\build-mount.cmd from the repository root to compile the shaders and mount.
 s&box locates Deadlock through Steam and reads its files locally. If the mount
 is missing, verify Deadlock's installation in Steam and restart s&box.
 
-To update, move the old mounts/deadlock folder outside mounts first. Keep it
-until the new version works. To uninstall, remove only mounts/deadlock while
+To update, move the old mounts/citadel folder outside mounts first. Keep it
+until the new version works. To uninstall, remove only mounts/citadel while
 s&box is closed. Keep the installed copy outside mounts when opening the source
 project in the editor so the two copies do not compete.
 

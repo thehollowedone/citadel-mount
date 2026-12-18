@@ -1,6 +1,14 @@
 # Citadel Mount
 
-Play Deadlock's Hideout and Midtown in s&box with your Sandbox tools, props and vehicles. The mount reads maps, models, animations, materials, sounds and effects from your local copy of Deadlock.
+**Deadlock Overhaul** for s&box. Play Deadlock's Hideout and Midtown in s&box as a game, not a museum: controllable heroes, souls, an item shop, trooper lanes, camps, midboss and practice rounds, with your Sandbox tools, props and vehicles alongside. The mount reads maps, models, animations, materials, sounds and effects from your local copy of Deadlock and rebuilds them in s&box through its own pipeline.
+
+## With the official mount
+
+s&box ships its own Deadlock mount (in [Facepunch's sbox-mounts](https://github.com/Facepunch/sbox-mounts), ident `deadlock`). It converts Deadlock's maps, models, animations, sounds and materials so you can browse and place them in Sandbox. It has no game in it: no NPCs, no weapons, no heroes, no rounds.
+
+This project is the overhaul. It registers as **Deadlock Overhaul** (ident `citadel`), reads the same Steam installation itself with its own deeper pipeline, and adds everything game-shaped on top of the content.
+
+The two can stay enabled side by side. s&box tells mounts apart by ident, they claim different ones, and both appear in Mounted Games. The overhaul doesn't need the official mount; it reads your Deadlock installation directly.
 
 ## Install on Windows
 
@@ -26,18 +34,22 @@ The script runs the shader compiler that ships with s&box, then builds the mount
 
 ### 2. Copy the mount into s&box
 
-Open `Build\mount` in the repository. Copy the entire `deadlock` folder into the `mounts` folder next to `sbox.exe`. Create `mounts` if it's missing. When updating, move the old `deadlock` folder outside `mounts` first.
+Open `Build\mount` in the repository. Copy the entire `deadlock` folder into the `mounts` folder next to `sbox.exe`, renaming the copy to `citadel`. Create `mounts` if it's missing. When updating, move the old folder outside `mounts` first.
 
 Check that the DLL and shaders are in these locations relative to `sbox.exe`.
 
 ```text
-mounts\deadlock\package.local.deadlockmount.dll
-mounts\deadlock\Assets\shaders\
+mounts\citadel\package.local.deadlockmount.dll
+mounts\citadel\Assets\shaders\
 ```
 
-### 3. Enable Deadlock
+### 3. Enable Deadlock Overhaul
 
-Launch s&box and open [Mounted Games](https://sbox.game/news/update-26-06-17) on the main menu. Enable **Deadlock**, then open the Sandbox map picker and search for `dl_hideout` or `dl_midtown`. The mount finds your Deadlock installation through Steam.
+Launch s&box and open [Mounted Games](https://sbox.game/news/update-26-06-17) on the main menu. Enable **Deadlock Overhaul**, then open the Sandbox map picker and search for `dl_hideout` or `dl_midtown`. The mount finds your Deadlock installation through Steam.
+
+## Upgrading from the old release
+
+Releases before December 2026 installed as `mounts\deadlock` and registered a mount titled **Deadlock**. That ident now belongs to s&box's official Deadlock mount, so an old copy left in `mounts` collides with it and s&box drops one of the two. Delete the old `mounts\deadlock` folder while s&box is closed, install the current build as `mounts\citadel`, and enable **Deadlock Overhaul**. The old **Deadlock** entry in the mount settings is orphaned: whatever you had set there now applies to the official mount.
 
 ## Hideout
 
@@ -75,13 +87,13 @@ Sandbox players keep their usual controls and can ride ropes and transit lines. 
 
 ## Known issues
 
-Hero abilities, item effects, AI and map rules are incomplete. Animations, particles, sound and lighting can differ from Deadlock. Large maps can use a lot of memory while loading. Deadlock updates sometimes change file formats. Multiplayer and saved games are unverified.
+Hero abilities and most item effects are not implemented: the shop applies only the stat bonuses the mount supports. AI and map rules are incomplete. Animations, particles, sound and lighting can differ from Deadlock. Large maps can use a lot of memory while loading. Deadlock updates sometimes change file formats. Multiplayer is untested between separate machines.
 
 ## Development
 
 ### Editor
 
-Move the installed copy outside `mounts` before opening `deadlockmount.sbproj`. Both copies register the same name. Add a **Deadlock Map** component to your scene and choose a map.
+Move the installed copy outside `mounts` before opening `deadlockmount.sbproj`. Both copies register the same mount (ident `citadel`), the installed one loads first and the project's copy, with your latest changes, is refused. Add a **Deadlock Map** component to your scene and choose a map.
 
 ### Tests
 

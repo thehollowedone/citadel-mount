@@ -19,7 +19,7 @@ function Add-MountFile([string] $Name, [string] $Source, [string] $Reference) {
     if ($Reference -and (Get-FileHash -LiteralPath $Source).Hash -ne (Get-FileHash -LiteralPath $Reference).Hash) {
         throw "The staged $Name differs from this checkout. Rebuild before packaging."
     }
-    $files["mounts/deadlock/$Name"] = $file.FullName
+    $files["mounts/citadel/$Name"] = $file.FullName
 }
 
 # Never archive an entire installation, the build tree or the Steam library.
