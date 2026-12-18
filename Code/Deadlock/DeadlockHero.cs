@@ -225,6 +225,19 @@ public sealed partial class DeadlockHero : Component
 	private MeleePhase meleePhase;
 	private float meleeTime;
 	private float meleeCooldown;
+
+	// A burst weapon's shots still owed to the current pull, and the timer to the next.
+	private int burstShots;
+	private float burstTimer;
+
+	// The primary fire's bloom (degrees, added per shot and always decaying) and the camera kick still owed to
+	// recovery, up and sideways.
+	private float spreadPenalty;
+	private float recoilPitch, recoilYaw;
+
+	// The parry: window left on the current melee press, cooldown since the press that armed it, and how long the
+	// catch's move speed still runs.
+	private float parryWindow, parryCooldown, parrySpeed;
 	private DeadlockHideoutButton practiceButton;
 	private float toggleDelay;
 	public bool FastCooldowns => practiceButton.IsValid() && practiceButton.CanTrain;
@@ -285,6 +298,9 @@ public sealed partial class DeadlockHero : Component
 		public bool MeleeHeld;
 		public bool Use;
 
+		/// <summary>Holding the weapon's zoom (a Zoom action, or right click when it isn't the melee action).</summary>
+		public bool Zoom;
+
 		/// <summary>
 		/// This frame's input actions: move, Jump, Run (dash), Duck (crouch and slide), Attack1 and Attack2.
 		/// </summary>
@@ -307,6 +323,10 @@ public sealed partial class DeadlockHero : Component
 			MeleePressed = Input.Pressed( melee ),
 			MeleeHeld = Input.Down( melee ),
 			Use = Input.Pressed( "Use" ),
+
+			// The game aims down sights on right click; here that key is the melee action unless a project defines
+			// its own Melee, so zoom rides it only then. A Zoom action always works.
+			Zoom = Input.Down( "Zoom" ) || (melee != "Attack2" && Input.Down( "Attack2" )),
 
 			// The hero's four signature abilities, on the game's own ability slots (nothing else binds these).
 			Signature = Input.Pressed( "Slot1" ) ? 1 : Input.Pressed( "Slot2" ) ? 2
@@ -558,10 +578,20 @@ public sealed partial class DeadlockHero : Component
 
 	private float GroundSpeed()
 	{
-		// An ice path underfoot speeds the run and the sprint up by the game's own bonus.
-		var bonus = abilities?.MoveSpeedBonus ?? 0f;
+		// An ice path underfoot speeds the run and the sprint up by the game's own bonus, and a landed parry lets
+		// the hero close on its stunned victim.
+		var bonus = (abilities?.MoveSpeedBonus ?? 0f) + (parrySpeed > 0f ? Data.ParryMoveSpeed : 0f);
 		var speed = MathF.Max( 0, IsCrouching ? Data.CrouchSpeed + bonus : Data.MaxMoveSpeed + GearMoveSpeed +
 			(IsOutOfCombat ? Data.SprintSpeed + GearSprint + (abilities?.SprintSpeedBonus ?? 0f) + BridgeStat( "MODIFIER_VALUE_SPRINT_SPEED_BONUS" ) : 0f) + bonus );
+
+		// Holding fire slows the hero to the weapon's own share of its speed, a reload caps it, statuses slow it.
+		var primary = Data.Primary;
+		if ( ReloadTime > 0 )
+			speed = MathF.Min( speed, primary?.ReloadMoveSpeed ?? speed );
+		else if ( primary is { ShootMoveSpeedPercent: < 1 } && input.PrimaryHeld && (primary.Capacity == 0 || Remaining > 0) )
+			speed *= primary.ShootMoveSpeedPercent;
+
+		speed *= DeadlockStatus.MovementScale( GameObject );
 		return meleePhase == MeleePhase.Charging ? MathF.Min( speed, Data.MeleeChargeMoveSpeed ) : speed;
 	}
 
@@ -585,6 +615,20 @@ public sealed partial class DeadlockHero : Component
 		var speed = controller.Velocity.WithZ( 0f ).Length;
 		recentSpeed = MathF.Max( speed, recentSpeed * MathF.Max( 0f, 1f - 4f * dt ) );
 		meleeCooldown -= recovery;
+		parryCooldown -= recovery;
+		parrySpeed = MathF.Max( 0f, parrySpeed - dt );
+
+		// The bloom narrows again, and the camera's kick is paid back (the game's recoil recovery).
+		spreadPenalty = MathF.Max( 0f, spreadPenalty - (Data.Primary?.SpreadPenaltyDecay ?? 0f) * dt );
+		if ( recoilPitch != 0f || recoilYaw != 0f )
+		{
+			var recoilSpeed = Data.Primary?.RecoilRecoverySpeed ?? 6f;
+			var pitch = MathF.Min( MathF.Abs( recoilPitch ), recoilSpeed * dt ) * MathF.Sign( recoilPitch );
+			var yaw = MathF.Min( MathF.Abs( recoilYaw ), recoilSpeed * dt ) * MathF.Sign( recoilYaw );
+			EyeAngles = new Angles( EyeAngles.pitch - pitch, EyeAngles.yaw - yaw, 0f );
+			recoilPitch -= pitch;
+			recoilYaw -= yaw;
+		}
 
 		if ( InfiniteStamina )
 			Stamina = Data.Stamina + GearStamina + BridgeStat( "MODIFIER_VALUE_STAMINA" );
@@ -617,6 +661,10 @@ public sealed partial class DeadlockHero : Component
 
 	private void HandleActions( Vector3 wishDirection )
 	{
+		// A stunned hero starts nothing: no dash, jump or slide into it.
+		if ( DeadlockStatus.IsStunned( GameObject ) )
+			return;
+
 		if ( input.Attack )
 			combatTime = OutOfCombatDelay;
 
@@ -898,9 +946,10 @@ public sealed partial class DeadlockHero : Component
 	internal static float YawOf( Vector3 direction ) => MathF.Atan2( direction.y, direction.x ) * (180f / MathF.PI);
 
 	/// <summary>
-	/// The bias curve Source uses: 0 and 1 stay put, and the bias is what 0.5 becomes.
+	/// The bias curve Source uses: 0 and 1 stay put, and the bias is what 0.5 becomes. Shared with the primary
+	/// fire's falloff.
 	/// </summary>
-	private static float Bias( float x, float bias )
+	internal static float Bias( float x, float bias )
 		=> bias is <= 0f or >= 1f ? x : MathF.Pow( x, MathF.Log( bias ) / MathF.Log( 0.5f ) );
 
 	/// <summary>
@@ -1560,15 +1609,32 @@ public sealed partial class DeadlockHero : Component
 	/// </summary>
 	private void UpdateMelee( float dt )
 	{
+		parryWindow = MathF.Max( 0f, parryWindow - dt );
+
 		switch ( meleePhase )
 		{
 			case MeleePhase.None:
-				if ( input.MeleePressed && meleeCooldown <= 0f && !AbilitiesMoving && MoveState is HeroMoveState.Normal or HeroMoveState.Slide )
+				if ( input.MeleePressed && meleeCooldown <= 0f && !AbilitiesMoving && !DeadlockStatus.IsStunned( GameObject ) &&
+					MoveState is HeroMoveState.Normal or HeroMoveState.Slide )
 				{
+					// Every press arms the parry while its cooldown has run: the game's melee press is a parry too.
+					if ( parryCooldown <= 0f && Data.ParryWindow > 0f )
+					{
+						parryCooldown = Data.ParryCooldown;
+						parryWindow = Data.ParryWindow;
+						PlayEffect( Data.ParryActivateParticle, WorldPosition, Rotation.FromYaw( EyeAngles.yaw ), true, attachment: "palm_L" );
+					}
 					meleePhase = MeleePhase.Holding;
 					meleeTime = 0f;
 					combatTime = OutOfCombatDelay;
 				}
+				break;
+
+			case MeleePhase.Holding or MeleePhase.Charging when DeadlockStatus.IsStunned( GameObject ):
+				// A stun interrupts a swing still winding up.
+				meleePhase = MeleePhase.None;
+				meleeTime = 0f;
+				StopEffect( ref meleeChargeEffect );
 				break;
 
 			case MeleePhase.Holding:
@@ -1607,7 +1673,7 @@ public sealed partial class DeadlockHero : Component
 				if ( meleeHeavy && !meleeHit && meleeTime >= lungeEnd )
 				{
 					meleeHit = true;
-					StrikePracticeObject();
+					StrikeMelee();
 					Trigger( "melee_heavy" );
 					PlayEffect( meleeAttack?.SwingParticle, WorldPosition + Vector3.Up * (StandingHeight * 0.6f), Rotation.LookAt( meleeDirection ), false );
 				}
@@ -1644,31 +1710,59 @@ public sealed partial class DeadlockHero : Component
 		}
 		else
 		{
-			StrikePracticeObject();
+			StrikeMelee();
 			Trigger( meleeSecondSwing ? "melee_light2" : "melee_light1" );
 			meleeSecondSwing = !meleeSecondSwing;
 			PlayEffect( meleeAttack?.SwingParticle, chest, facing, false );
 		}
 	}
 
-	private void StrikePracticeObject()
+	/// <summary>
+	/// What a melee strike finds along its aim: practice objects take their contact (unchanged), anything else
+	/// damageable the hero's own light or heavy melee damage (m_mapStartingStats ELightMeleeDamage /
+	/// EHeavyMeleeDamage). No button behind a target is pressed when the strike hit something.
+	/// </summary>
+	private void StrikeMelee()
 	{
 		if ( Scene.IsEditor || IsProxy ) return;
-		if ( Networking.IsHost && float.IsFinite( Data.MeleeReach ) && Data.MeleeReach > 0 )
+		if ( !Networking.IsHost || !float.IsFinite( Data.MeleeReach ) || Data.MeleeReach <= 0 )
 		{
-			// Use full view pitch for floor props even when the lunge is horizontal.
-			var eye = WorldPosition + Vector3.Up * MathX.Lerp( CameraHeight, CameraCrouchingHeight, crouchFraction );
-			var trace = Scene.Trace.Ray( eye, eye + EyeAngles.ToRotation().Forward * Data.MeleeReach )
-				.Radius( 8 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( PassableTag, "trigger" ).Run();
-			if ( trace.Hit && !trace.StartedSolid && trace.GameObject.IsValid() &&
-				trace.GameObject.GetComponentInParent<Component.IDamageable>() is { } receiver &&
-				(receiver is DeadlockCourtBall or DeadlockPracticeBall ||
-				 receiver is DeadlockPracticeTarget cabinet && cabinet.Sacrifice.IsValid()) )
+			TryPracticeButton();
+			return;
+		}
+
+		// Use full view pitch for floor props even when the lunge is horizontal.
+		var eye = WorldPosition + Vector3.Up * MathX.Lerp( CameraHeight, CameraCrouchingHeight, crouchFraction );
+		var trace = Scene.Trace.Ray( eye, eye + EyeAngles.ToRotation().Forward * Data.MeleeReach )
+			.Radius( 8 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( PassableTag, "trigger" ).Run();
+		if ( !trace.Hit || trace.StartedSolid || !trace.GameObject.IsValid() )
+		{
+			TryPracticeButton();
+			return;
+		}
+
+		var receiver = trace.GameObject.GetComponentInParent<Component.IDamageable>();
+		if ( receiver is DeadlockCourtBall or DeadlockPracticeBall ||
+			receiver is DeadlockPracticeTarget cabinet && cabinet.Sacrifice.IsValid() )
+		{
+			var contact = new DamageInfo { Attacker = GameObject, Position = trace.EndPosition, Damage = 1 };
+			contact.Tags.Add( "melee" );
+			if ( meleeHeavy ) contact.Tags.Add( "heavy" );
+			receiver.OnDamage( contact );
+			return;
+		}
+
+		// Practice targets between offerings stay props, and a miss still works the buttons.
+		if ( receiver is not null && receiver is not (DeadlockCourtBall or DeadlockPracticeBall or DeadlockPracticeTarget) )
+		{
+			var damage = meleeHeavy ? Data.HeavyMeleeDamage : Data.LightMeleeDamage;
+			var hit = new DamageInfo { Attacker = GameObject, Position = trace.EndPosition, Damage = damage };
+			hit.Tags.Add( "melee" );
+			if ( meleeHeavy ) hit.Tags.Add( "heavy" );
+			if ( damage > 0 )
 			{
-				var contact = new DamageInfo { Attacker = GameObject, Position = trace.EndPosition, Damage = 1 };
-				contact.Tags.Add( "melee" );
-				if ( meleeHeavy ) contact.Tags.Add( "heavy" );
-				receiver.OnDamage( contact );
+				DeadlockStatus.ScaleIncoming( trace.GameObject, hit );
+				receiver.OnDamage( hit );
 				return;
 			}
 		}
@@ -1952,8 +2046,14 @@ public sealed partial class DeadlockHero : Component
 
 		camera.WorldPosition = back.EndPosition;
 		camera.WorldRotation = rotation;
-		camera.FieldOfView = CameraFieldOfView;
+
+		// The weapon's own zoom (right click while it isn't the melee action) falls the FOV in and back out.
+		var fieldOfView = input.Zoom && Data?.Primary is { CanZoom: true } zoomed ? zoomed.ZoomFov : CameraFieldOfView;
+		camera.FieldOfView = Approach( camera.FieldOfView, fieldOfView, ZoomFovSpeed * Time.Delta );
 	}
+
+	/// <summary>How fast the camera's field of view falls in and out of the weapon's zoom, degrees a second.</summary>
+	private const float ZoomFovSpeed = 480f;
 
 	private static float NormalizeAngle( float angle )
 	{

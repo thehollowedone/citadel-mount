@@ -251,7 +251,8 @@ public sealed partial class MountedTrooperMedic : Component
 			beam = null;
 		}
 		if ( Scene.IsEditor || !Networking.IsHost || Time.Now < next || !Caster.IsValid() ||
-			!Caster.Active || Caster.Health <= 0 || (Caster.Faction != Factions.Ally && Caster.Faction != Factions.Enemy) )
+			!Caster.Active || Caster.Health <= 0 || DeadlockStatus.IsStunned( Caster.GameObject ) ||
+			(Caster.Faction != Factions.Ally && Caster.Faction != Factions.Enemy) )
 			return;
 
 		next = Time.Now + .25f;
@@ -318,6 +319,8 @@ internal sealed class ContactTask( GameObject victim ) : BaseTask
 		if ( !Networking.IsHost || Npc is not MountedLaneTrooper unit || !victim.IsValid() || !victim.Active ||
 			unit.GetDisposition( victim ) != Disposition.Hostile || DeadlockVents.HiddenFrom( victim, unit.GameObject ) ) return TaskResult.Failed;
 		var elapsed = Time.Now - start;
+		// A stun while still winding up (a parried swing) eats the swing; the schedule picks a fresh one after.
+		if ( !resolved && DeadlockStatus.IsStunned( unit.GameObject ) ) return TaskResult.Failed;
 		if ( !resolved && elapsed >= unit.ContactTime )
 		{
 			resolved = true;
@@ -325,10 +328,13 @@ internal sealed class ContactTask( GameObject victim ) : BaseTask
 			if ( victim.WorldPosition.Distance( unit.WorldPosition ) <= unit.CloseDistance &&
 				!unit.Scene.Trace.Ray( unit.EyePosition, end ).IgnoreGameObjectHierarchy( unit.GameObject )
 					.IgnoreGameObjectHierarchy( victim ).WithoutTags( "trigger" ).Run().Hit )
-				victim.GetComponent<Component.IDamageable>()?.OnDamage( new DamageInfo
-				{
-					Attacker = unit.GameObject, Position = end, Damage = unit.ContactDamage
-				} );
+			{
+				var hit = new DamageInfo { Attacker = unit.GameObject, Position = end, Damage = unit.ContactDamage };
+				// The swing is melee: heroes can parry it, and the victim's damage-taken statuses answer it.
+				hit.Tags.Add( "melee" );
+				DeadlockStatus.ScaleIncoming( victim, hit );
+				victim.GetComponent<Component.IDamageable>()?.OnDamage( hit );
+			}
 		}
 		return elapsed >= unit.RecoveryTime ? TaskResult.Success : TaskResult.Running;
 	}
@@ -378,6 +384,9 @@ internal sealed class GroundMarchTask( Vector3 goal, float stop, float pace, boo
 		float dt = Math.Clamp( Time.Now - last, 0, .05f );
 		last = Time.Now;
 		if ( dt <= 0 ) return TaskResult.Running;
+		// A held unit stands and the task waits; a slowed one marches at what's left of its pace.
+		if ( DeadlockStatus.IsHeld( Npc.GameObject ) ) return TaskResult.Running;
+		pace *= DeadlockStatus.MovementScale( Npc.GameObject );
 		var direction = gap.Normal;
 		var to = from + direction * Math.Min( remaining, pace * dt );
 		if ( !TryStep( Npc, to ) )

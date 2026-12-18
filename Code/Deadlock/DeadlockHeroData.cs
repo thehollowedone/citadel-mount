@@ -32,7 +32,50 @@ public sealed class DeadlockHeroData
 	}
 
 	public sealed record PrimaryAction( string Key, float Interval, int Capacity, float Range, float Damage,
-		int Count, float FalloffStart, float FalloffEnd, float EndScale, string Flash );
+		int Count, float FalloffStart, float FalloffEnd, float EndScale, string Flash )
+	{
+		// Missing defaults keep the hero firing the way it did before these were read: the old flat reload,
+		// a straight falloff, one pellet ray, no cone, no slow, no zoom, no camera punch.
+		public float ReloadDuration { get; init; } = 1.5f;
+
+		/// <summary>How fast the hero may move while reloading (m_flReloadMoveSpeed, a speed cap; 10000 is the game's own "no cap").</summary>
+		public float ReloadMoveSpeed { get; init; } = 10000f;
+
+		/// <summary>The random cone each pellet strays inside, in degrees (m_Spread).</summary>
+		public float Spread { get; init; }
+
+		/// <summary>Each pellet's fixed offset from the aim, in degrees (m_vecScatterOffsets, one entry per pellet).</summary>
+		public IReadOnlyList<Vector2> ScatterOffsets { get; init; } = [];
+
+		/// <summary>Shots one trigger pull fires, spaced by <see cref="IntraBurst"/> (m_iBurstShotCount, m_flIntraBurstCycleTime).</summary>
+		public int BurstCount { get; init; } = 1;
+		public float IntraBurst { get; init; }
+
+		/// <summary>How much the cone widens per shot and how fast it narrows again (m_flShootSpreadPenaltyPerShot, m_flShootSpreadPenaltyDecay).</summary>
+		public float SpreadPenaltyPerShot { get; init; }
+		public float SpreadPenaltyDecay { get; init; }
+
+		/// <summary>How much of its speed a hero keeps while holding primary fire (m_flShootMoveSpeedPercent).</summary>
+		public float ShootMoveSpeedPercent { get; init; } = 1f;
+
+		/// <summary>Whether the weapon aims down sights, and to what field of view (m_bCanZoom, m_flZoomFOV).</summary>
+		public bool CanZoom { get; init; }
+		public float ZoomFov { get; init; } = 35f;
+
+		/// <summary>
+		/// The falloff's shape: the damage scale where falloff starts (m_flDamageFalloffStartScale) and how the
+		/// lerp to the end scale bends (m_flDamageFalloffBias, 0.5 straight).
+		/// </summary>
+		public float FalloffBias { get; init; } = 0.5f;
+		public float FalloffStartScale { get; init; } = 1f;
+
+		/// <summary>The camera's kick per shot, up and to a random side, in degrees (m_flVerticalPunch, m_flHorizontalPunch).</summary>
+		public float VerticalPunch { get; init; }
+		public float HorizontalPunch { get; init; }
+
+		/// <summary>How fast the camera's kick recovers, in degrees a second (m_flRecoilRecoverySpeed).</summary>
+		public float RecoilRecoverySpeed { get; init; } = 6f;
+	}
 	public PrimaryAction Primary { get; private init; }
 	public IReadOnlyList<Slot> Signatures { get; private init; } = [];
 	public string ModelName { get; private init; } = "models/heroes_wip/drifter/drifter.vmdl";
@@ -120,6 +163,25 @@ public sealed class DeadlockHeroData
 	public MeleeAttack HeavyMelee { get; private init; }
 	public MeleeAttack HeavyAirMelee { get; private init; }
 	public string MeleeHoldParticle { get; private init; } = "particles/abilities/melee/melee_heavy_activate_charge.vpcf";
+
+	// Melee damage is the hero's own (m_mapStartingStats ELightMeleeDamage / EHeavyMeleeDamage).
+	public float LightMeleeDamage { get; private init; }
+	public float HeavyMeleeDamage { get; private init; }
+
+	/// <summary>
+	/// The parry every hero binds on ESlot_Ability_Innate_3 (citadel_ability_melee_parry), riding the melee press:
+	/// for this long after a press, a melee strike from within reach is caught instead of taken — its attacker is
+	/// stunned and takes amplified damage for <see cref="ParriedStunTime"/>, and the hero gets
+	/// <see cref="ParryMoveSpeed"/> to close on it. The cooldown runs from the press, catch or not.
+	/// </summary>
+	public float ParryWindow { get; private init; } = 0.28f;
+	public float ParryCooldown { get; private init; } = 4.5f;
+	public float ParriedStunTime { get; private init; } = 2.75f;
+	public float ParryDamageTakenPercent { get; private init; } = 25f;
+	public float ParryMoveSpeed { get; private init; } = 50f;
+	public string ParryActivateParticle { get; private init; } = "particles/abilities/melee/melee_parry_attack.vpcf";
+	public string ParrySuccessParticle { get; private init; } = "particles/abilities/melee/melee_parry_success.vpcf";
+	public string ParryVictimParticle { get; private init; } = "particles/abilities/melee/melee_parry_debuff.vpcf";
 
 	/// <summary>
 	/// A melee press released within this long is a light attack; held for the required hold time (from the press),
@@ -255,6 +317,7 @@ public sealed class DeadlockHeroData
 		var dash = Ability( "ESlot_Ability_Innate_1", "citadel_ability_dash" );
 		var mantle = Ability( "ESlot_Ability_Mantle", "citadel_ability_mantle" );
 		var melee = Ability( "ESlot_Weapon_Melee", "citadel_hold_melee" );
+		var parry = Ability( "ESlot_Ability_Innate_3", "citadel_ability_melee_parry" );
 		var attacks = melee.GetSubCollection( "m_mapAttacks" );
 		var signatures = new Slot[4];
 		for ( var i = 0; i < signatures.Length; i++ )
@@ -292,7 +355,25 @@ public sealed class DeadlockHeroData
 				(int)Number( "m_iClipSize", 0, 0, 1000 ), Number( "m_flRange", 4000, 1, 50000 ),
 				Number( "m_flBulletDamage", 0, 0, 1000 ), (int)Number( "m_iBullets", 1, 1, 64 ),
 				Number( "m_flDamageFalloffStartRange", 0, 0, 50000 ), Number( "m_flDamageFalloffEndRange", 0, 0, 50000 ),
-				Number( "m_flDamageFalloffEndScale", 1, 0, 1 ), info.GetStringProperty( "m_szMuzzleFlashEffectName" ) );
+				Number( "m_flDamageFalloffEndScale", 1, 0, 1 ), info.GetStringProperty( "m_szMuzzleFlashEffectName" ) )
+			{
+				ReloadDuration = Number( "m_reloadDuration", 1.5f, 0, 60 ),
+				ReloadMoveSpeed = Number( "m_flReloadMoveSpeed", 10000, 0, 10000 ),
+				Spread = Number( "m_Spread", 0, 0, 45 ),
+				ScatterOffsets = ReadScatterOffsets( info ),
+				BurstCount = (int)Number( "m_iBurstShotCount", 1, 1, 32 ),
+				IntraBurst = Number( "m_flIntraBurstCycleTime", 0, 0, 2 ),
+				SpreadPenaltyPerShot = Number( "m_flShootSpreadPenaltyPerShot", 0, 0, 45 ),
+				SpreadPenaltyDecay = Number( "m_flShootSpreadPenaltyDecay", 0, 0, 100 ),
+				ShootMoveSpeedPercent = Number( "m_flShootMoveSpeedPercent", 1, 0, 1 ),
+				CanZoom = info.GetBooleanProperty( "m_bCanZoom" ),
+				ZoomFov = Number( "m_flZoomFOV", 35, 5, 120 ),
+				FalloffBias = Number( "m_flDamageFalloffBias", .5f, 0, 1 ),
+				FalloffStartScale = Number( "m_flDamageFalloffStartScale", 1, 0, 1 ),
+				VerticalPunch = Number( "m_flVerticalPunch", 0, 0, 30 ),
+				HorizontalPunch = Number( "m_flHorizontalPunch", 0, 0, 30 ),
+				RecoilRecoverySpeed = Number( "m_flRecoilRecoverySpeed", 6, 0, 60 ),
+			};
 		}
 
 		var defaults = new DeadlockHeroData();
@@ -361,6 +442,19 @@ public sealed class DeadlockHeroData
 			MeleeReach = AbilityProperty( melee, "MeleeAttackLength", defaults.MeleeReach ),
 			HeavyMeleeRequiredHoldTime = melee.GetFloatProperty( "m_flHeavyAttackRequiredHoldTime", defaults.HeavyMeleeRequiredHoldTime ),
 			MeleeChargeMoveSpeed = AbilityProperty( melee, "ChannelMoveSpeed", defaults.MeleeChargeMoveSpeed ),
+			LightMeleeDamage = stats.GetFloatProperty( "ELightMeleeDamage", defaults.LightMeleeDamage ),
+			HeavyMeleeDamage = stats.GetFloatProperty( "EHeavyMeleeDamage", defaults.HeavyMeleeDamage ),
+
+			// The parry's stun and damage amp are its ability properties; the window and the stance particle are the
+			// melee ability's own (m_flParryStunTime there is the trooper swing's, not the parried hero's).
+			ParryWindow = melee.GetFloatProperty( "m_flParryWindow", defaults.ParryWindow ),
+			ParryCooldown = AbilityProperty( parry, "AbilityCooldown", defaults.ParryCooldown ),
+			ParriedStunTime = AbilityProperty( parry, "ParriedStunTime", defaults.ParriedStunTime ),
+			ParryDamageTakenPercent = AbilityProperty( parry, "VictimDamageTakenScale", defaults.ParryDamageTakenPercent ),
+			ParryMoveSpeed = AbilityProperty( parry, "ParryMoveSpeed", defaults.ParryMoveSpeed ),
+			ParryActivateParticle = melee.GetStringProperty( "m_ParryActivateParticle" ) ?? defaults.ParryActivateParticle,
+			ParrySuccessParticle = parry.GetStringProperty( "m_SuccessfulParryParticle" ) ?? defaults.ParrySuccessParticle,
+			ParryVictimParticle = parry.GetSubCollection( "m_ParryVictimModifier" )?.GetStringProperty( "m_strParticleEffect" ) ?? defaults.ParryVictimParticle,
 
 			AirDashEndVelocityScale = dash.GetFloatProperty( "m_flAirDashEndVelocityScale", defaults.AirDashEndVelocityScale ),
 			AirDashAccelerationPercent = dash.GetFloatProperty( "m_flAirDashAccPct", defaults.AirDashAccelerationPercent ),
@@ -444,6 +538,15 @@ public sealed class DeadlockHeroData
 			attack.GetFloatProperty( "m_flAttackStateTime", 0.5f ),
 			attack.GetStringProperty( "m_MeleeSwingParticle" ),
 			attack.GetStringProperty( "m_MeleeAttackParticle" ) );
+	}
+
+	/// <summary>Each pellet's fixed offset from the aim, in degrees, as (pitch, yaw) pairs.</summary>
+	private static IReadOnlyList<Vector2> ReadScatterOffsets( KVObject info )
+	{
+		if ( info.GetArray( "m_vecScatterOffsets" ) is not { Count: > 0 } offsets )
+			return [];
+
+		return offsets.Select( o => new Vector2( o.Count > 0 ? (float)o[0] : 0f, o.Count > 1 ? (float)o[1] : 0f ) ).ToList();
 	}
 
 	private static IReadOnlyList<MantleType> ReadMantleTypes( KVObject mantle )

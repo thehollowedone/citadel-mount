@@ -16,6 +16,11 @@ public sealed partial class DeadlockHero : Component.IDamageable
 	internal float GearFireRate, GearReloadSpeed, GearCooldownReduction, GearLifesteal, GearAttackRangePercent;
 	internal float GearCloseRange, GearCloseRangeDistance, GearLongRange, GearLongRangeDistance, GearNonPlayerDamage, GearNonPlayerResist;
 
+	/// <summary>What a hero kill drops in a live round (the game shares the pot by m_flHeroKillGoldShareFrac; this mount pays it as one orb).</summary>
+	[Property, Group( "Combat" )] public int KillSouls { get; set; } = 250;
+
+	private GameObject lastAttacker;
+
 	internal void SetGearHealth( float amount, bool purchased = false )
 	{
 		if ( MaxHealth > 0 )
@@ -66,6 +71,8 @@ public sealed partial class DeadlockHero : Component.IDamageable
 		if ( !Networking.IsHost || !Active || Scene.IsEditor || Health <= 0 ||
 			!float.IsFinite( hit.Damage ) || hit.Damage <= 0 ||
 			(hit.Attacker.IsValid() && hit.Attacker.Scene != Scene) ) return;
+		if ( TryParry( hit ) ) return;
+		if ( hit.Attacker.IsValid() ) lastAttacker = hit.Attacker;
 		// Spirit-tagged hits answer to spirit resist; everything else the mount fires is bullets.
 		bool spirit = hit.Tags.Has( "spirit" );
 		float resist = spirit ? GearTechResist : GearBulletResist;
@@ -76,6 +83,7 @@ public sealed partial class DeadlockHero : Component.IDamageable
 		Health = Math.Max( 0, Health - hit.Damage * (1 - Math.Clamp( resist, -100, 90 ) * .01f) );
 		combatTime = OutOfCombatDelay;
 		if ( Health > 0 ) return;
+		DropKillOrb();
 		recovery = 4;
 		foreach ( var pit in Scene.GetAllComponents<DeadlockMidboss>() )
 			recovery = Math.Min( recovery, 4 * pit.RecoveryScale( SpawnTeam ) );
@@ -91,8 +99,57 @@ public sealed partial class DeadlockHero : Component.IDamageable
 		StopEffect( ref slideEffect );
 		StopEffect( ref dashEffect );
 		meleePhase = MeleePhase.None;
+		parryWindow = 0;
 		pendingAction = null;
 		MoveState = HeroMoveState.Normal;
+	}
+
+	/// <summary>
+	/// The parry: a melee strike (tagged, and from within melee reach) landing inside the window the press armed is
+	/// caught instead of taken — the game stuns its attacker for ParriedStunTime and marks it for
+	/// VictimDamageTakenScale more damage, and the hero gets ParryMoveSpeed to close on it. False keeps the hit.
+	/// </summary>
+	private bool TryParry( in DamageInfo hit )
+	{
+		if ( parryWindow <= 0f || Data is null || !hit.Tags.Has( "melee" ) || !hit.Attacker.IsValid() ||
+			hit.Attacker == GameObject || hit.Attacker.Scene != Scene ) return false;
+		var attacker = hit.Attacker;
+		if ( WorldPosition.DistanceSquared( attacker.WorldPosition ) > Data.MeleeReach * Data.MeleeReach ) return false;
+
+		parryWindow = 0f;
+		parrySpeed = Data.ParriedStunTime;
+		PlayEffect( Data.ParrySuccessParticle, WorldPosition + Vector3.Up * (StandingHeight * 0.6f), Rotation.FromYaw( EyeAngles.yaw ), true );
+		DeadlockStatus.Apply( attacker, new DeadlockStatusSpec
+		{
+			Attacker = GameObject,
+			Name = "citadel_ability_melee_parry",
+			Duration = Data.ParriedStunTime,
+			Stunned = true,
+			DamageTakenPercent = Data.ParryDamageTakenPercent,
+			Particle = Data.ParryVictimParticle
+		} );
+		return true;
+	}
+
+	/// <summary>
+	/// The hero-kill orb, by the troopers' rule: in a live round it flies for the killer's team with the killer
+	/// first in line, in free play it's the orb station's own, and once a round has a winner it drops nothing —
+	/// postgame kills must not credit individual balances while the round wallet is still open.
+	/// </summary>
+	private void DropKillOrb()
+	{
+		if ( Scene.IsEditor || !Networking.IsHost ) return;
+		var attacker = lastAttacker;
+		if ( !attacker.IsValid() || attacker.Scene != Scene ||
+			(!attacker.GetComponentInParent<PlayerController>().IsValid() && !attacker.GetComponentInParent<DeadlockHero>().IsValid()) ) return;
+		if ( Scene.GetAllComponents<DeadlockOrbStation>().FirstOrDefault( s => s.Active ) is not { } station ) return;
+
+		var routes = Scene.GetAllComponents<DeadlockLaneRoutes>().FirstOrDefault( r => r.Active );
+		if ( routes.IsValid() && routes.Winner > 0 ) return;
+		if ( routes.IsValid() && routes.RoundLive )
+			DeadlockSouls.LaunchLane( station, WorldPosition, WorldRotation.Right, DeadlockLaneRoutes.TeamFor( attacker ), KillSouls, attacker );
+		else
+			DeadlockSouls.Launch( station, WorldPosition, WorldRotation.Right );
 	}
 
 	private void UpdateVitals()

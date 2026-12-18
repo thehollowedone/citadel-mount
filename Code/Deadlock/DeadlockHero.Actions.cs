@@ -53,6 +53,9 @@ public sealed partial class DeadlockHero
 	{
 		actionDelay = ReloadTime = 0;
 		PrimaryUses = 0;
+		burstShots = 0;
+		spreadPenalty = recoilPitch = recoilYaw = 0f;
+		parryWindow = parryCooldown = parrySpeed = 0f;
 		Remaining = LoadedCapacity;
 		Array.Clear( signatureTimers );
 		Array.Clear( signatureRecharges );
@@ -105,7 +108,25 @@ public sealed partial class DeadlockHero
 			ReloadTime = MathF.Max( 0, ReloadTime - dt );
 			if ( ReloadTime == 0 ) Remaining = capacity;
 		}
-		if ( MoveState == HeroMoveState.Mantle || meleePhase != MeleePhase.None || actionDelay > 0 ) return;
+		if ( primary is not null && burstShots > 0 )
+		{
+			// The rest of a burst fires on its own clock, one volley every intra-burst time; a stun or a reload
+			// drops what's left.
+			if ( DeadlockStatus.IsStunned( GameObject ) || ReloadTime > 0 )
+				burstShots = 0;
+			else
+			{
+				burstTimer -= dt;
+				while ( burstShots > 0 && burstTimer <= 0f && (capacity == 0 || Remaining > 0) )
+				{
+					burstShots--;
+					burstTimer += primary.IntraBurst;
+					FireVolley( primary );
+				}
+				if ( capacity > 0 && Remaining <= 0 ) burstShots = 0;
+			}
+		}
+		if ( MoveState == HeroMoveState.Mantle || meleePhase != MeleePhase.None || actionDelay > 0 || DeadlockStatus.IsStunned( GameObject ) ) return;
 		if ( input.Signature is >= 1 and <= 4 )
 		{
 			var index = input.Signature - 1;
@@ -120,39 +141,97 @@ public sealed partial class DeadlockHero
 		if ( primary is null || ReloadTime > 0 ) return;
 		if ( capacity > 0 && (Remaining == 0 || (input.Reload && Remaining < capacity)) )
 		{
-			// Local practice reload until a mode supplies its inventory.
-			ReloadTime = 1.5f * Math.Clamp( 1 + GearReloadSpeed * .01f, .2f, 2f );
+			// Local practice reload until a mode supplies its inventory, as long as the weapon's own reload takes.
+			ReloadTime = primary.ReloadDuration * Math.Clamp( 1 + GearReloadSpeed * .01f, .2f, 2f );
 			if ( pendingAction is null ) Trigger( "reload" );
 			return;
 		}
 		if ( !input.PrimaryHeld || primary.Damage <= 0 ) return;
+		actionDelay = primary.Interval / (1 + MathF.Max( -99, GearFireRate + BridgeStat( "MODIFIER_VALUE_FIRE_RATE" ) ) * .01f);
+		PrimaryUses++;
+		FireVolley( primary );
+		if ( primary.BurstCount > 1 )
+		{
+			// The rest of the burst fires on its own clock below, through empty clips and all.
+			burstShots = primary.BurstCount - 1;
+			burstTimer = primary.IntraBurst;
+		}
+	}
+
+	/// <summary>A burst shot's reach: the weapon's range with the attack-range gear applied.</summary>
+	private float VolleyRange( DeadlockHeroData.PrimaryAction primary )
+	{
 		var range = primary.Range;
 		if ( GearAttackRangePercent != 0 && range > 0 ) range *= 1 + GearAttackRangePercent * .01f;
-		var hit = Aim( range );
-		var fireRate = MathF.Max( -99, GearFireRate + BridgeStat( "MODIFIER_VALUE_FIRE_RATE" ) );
-		actionDelay = primary.Interval / (1 + fireRate * .01f);
+		return range;
+	}
+
+	/// <summary>
+	/// Fires one shot of the primary: its pellets from the eye, each straying inside the weapon's cone (plus its own
+	/// fixed scatter offset and the bloom the recent shots earned), what they find damaged once per victim. The
+	/// target owns damage acceptance; the volley aggregates per receiver so it reads as one hit.
+	/// </summary>
+	private void FireVolley( DeadlockHeroData.PrimaryAction primary )
+	{
 		combatTime = OutOfCombatDelay;
-		PrimaryUses++;
 		DeadlockVents.Reveal( GameObject );
 		if ( primary.Capacity > 0 ) Remaining--;
 		if ( pendingAction is null ) Trigger( "shoot" );
 		if ( !string.IsNullOrWhiteSpace( primary.Flash ) && body.IsValid() && body.GetAttachment( "muzzle" ) is { } muzzle )
 			PlayEffect( primary.Flash, muzzle.Position, EyeAngles.ToRotation(), false );
-		if ( !hit.Hit || !hit.GameObject.IsValid() ||
-			hit.GameObject.GetComponentInParent<Component.IDamageable>() is not { } receiver ) return;
-		// A practice hit aggregates the volley at the reticle. The target owns damage acceptance.
-		var t = primary.FalloffEnd > primary.FalloffStart
-			? InverseLerp( primary.FalloffStart, primary.FalloffEnd, hit.Distance ) : 0;
-		var damage = primary.Damage * primary.Count * (1 + GearDamage * .01f);
-		if ( GearCloseRangeDistance > 0 && hit.Distance <= GearCloseRangeDistance ) damage *= 1 + GearCloseRange * .01f;
-		if ( GearLongRangeDistance > 0 && hit.Distance >= GearLongRangeDistance ) damage *= 1 + GearLongRange * .01f;
-		if ( receiver is BaseCombatNpc or DeadlockMidbossDrop ) damage *= 1 + GearNonPlayerDamage * .01f;
-		damage *= MathX.Lerp( 1, primary.EndScale, t );
-		receiver.OnDamage( new DamageInfo
+
+		spreadPenalty += primary.SpreadPenaltyPerShot;
+		if ( primary.VerticalPunch > 0f || primary.HorizontalPunch > 0f )
 		{
-			Attacker = GameObject, Position = hit.EndPosition, Damage = damage
-		} );
-		if ( GearLifesteal > 0 ) Heal( damage * GearLifesteal * .01f );
+			// The camera kicks up (and to a random side) and Tick's recovery pays it back.
+			var side = Game.Random.Float( -1, 1 );
+			recoilPitch += primary.VerticalPunch;
+			recoilYaw += primary.HorizontalPunch * side;
+			EyeAngles = new Angles( EyeAngles.pitch + primary.VerticalPunch, EyeAngles.yaw + primary.HorizontalPunch * side, 0f );
+		}
+
+		// Pellets fan around where the reticle resolves to, not around the camera's own forward.
+		var eye = WorldPosition + Vector3.Up * MathX.Lerp( CameraHeight, CameraCrouchingHeight, crouchFraction );
+		var range = VolleyRange( primary );
+		var aim = Aim( range );
+		var direction = aim.Hit ? (aim.EndPosition - eye).Normal : EyeAngles.ToRotation().Forward;
+		var spread = primary.Spread + spreadPenalty;
+
+		Dictionary<Component.IDamageable, float> taken = null;
+		Dictionary<Component.IDamageable, Vector3> points = null;
+		for ( var i = 0; i < primary.Count; i++ )
+		{
+			var offsets = primary.ScatterOffsets;
+			var scatter = offsets.Count > 0 ? offsets[Math.Min( i, offsets.Count - 1 )] : Vector2.Zero;
+			var rotation = Rotation.From( scatter.x + Game.Random.Float( -spread, spread ), scatter.y + Game.Random.Float( -spread, spread ), 0f );
+			var trace = Scene.Trace.Ray( eye, eye + rotation * direction * range )
+				.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( PassableTag, "trigger" ).Run();
+			if ( !trace.Hit || !trace.GameObject.IsValid() ||
+				trace.GameObject.GetComponentInParent<Component.IDamageable>() is not { } receiver )
+				continue;
+
+			var t = primary.FalloffEnd > primary.FalloffStart
+				? InverseLerp( primary.FalloffStart, primary.FalloffEnd, trace.Distance ) : 0f;
+			var damage = primary.Damage * (1 + GearDamage * .01f);
+			if ( GearCloseRangeDistance > 0 && trace.Distance <= GearCloseRangeDistance ) damage *= 1 + GearCloseRange * .01f;
+			if ( GearLongRangeDistance > 0 && trace.Distance >= GearLongRangeDistance ) damage *= 1 + GearLongRange * .01f;
+			if ( receiver is BaseCombatNpc or DeadlockMidbossDrop ) damage *= 1 + GearNonPlayerDamage * .01f;
+			damage *= MathX.Lerp( primary.FalloffStartScale, primary.EndScale, Bias( t, primary.FalloffBias ) );
+
+			taken ??= [];
+			points ??= [];
+			taken[receiver] = taken.GetValueOrDefault( receiver ) + damage;
+			points[receiver] = trace.EndPosition;
+		}
+
+		if ( taken is null ) return;
+		foreach ( var (receiver, damage) in taken )
+		{
+			var hit = new DamageInfo { Attacker = GameObject, Position = points[receiver], Damage = damage };
+			DeadlockStatus.ScaleIncoming( (receiver as Component)?.GameObject, hit );
+			receiver.OnDamage( hit );
+			if ( GearLifesteal > 0 ) Heal( damage * GearLifesteal * .01f );
+		}
 	}
 
 	/// <summary>A slot is ready while its cooldown has run out, or while a charged one still holds a charge.</summary>
