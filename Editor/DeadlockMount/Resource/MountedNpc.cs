@@ -60,6 +60,7 @@ internal static class MountedNpc
 
 		var animation = root.Components.Create<AnimationLayer>();
 		BaseNpc npc;
+		BaseCombatNpc sandbox = null;
 		if ( flying )
 		{
 			var flight = root.Components.Create<FlyingLayer>();
@@ -84,6 +85,14 @@ internal static class MountedNpc
 			trooper.Faction = friendly ? Factions.Ally : Factions.Enemy;
 			trooper.IdleBehaviour = BaseCombatNpc.IdleBehaviours.Patrol;
 			trooper.Health = modelPath == Heavy ? 150 : 100;
+			// Spawned from the menu, a lane unit runs this idle brain instead of the lane controller.
+			if ( lane )
+			{
+				sandbox = root.Components.Create<BaseCombatNpc>();
+				sandbox.Enabled = false;
+				sandbox.Faction = trooper.Faction;
+				sandbox.IdleBehaviour = BaseCombatNpc.IdleBehaviours.Patrol;
+			}
 			if ( trooper is MountedLaneTrooper unit )
 			{
 				var heavy = modelPath == Heavy;
@@ -94,7 +103,9 @@ internal static class MountedNpc
 					return float.IsFinite( value ) && value >= min && value <= max ? value : fallback;
 				}
 
-				unit.Health = unit.MaxHealth = Read( "m_nMaxHealth", medic ? 350 : heavy ? 400 : 300, 1, 10000 );
+				var maxHealth = Read( "m_nMaxHealth", medic ? 350 : heavy ? 400 : 300, 1, 10000 );
+				unit.Health = unit.MaxHealth = maxHealth;
+				if ( sandbox is not null ) sandbox.Health = sandbox.MaxHealth = maxHealth;
 				unit.SpeedVariation = 0;
 				movement.WalkSpeed = Read( "m_flWalkSpeed", heavy ? 320 : 248, 1, 1000 );
 				movement.RunSpeed = Read( "m_flRunSpeed", 512, 1, 1500 );
@@ -162,7 +173,16 @@ internal static class MountedNpc
 			if ( Directory.Get( global::Deadlock.DeadlockMounts.Ident )?.GetByPath( path )?.Tags.Contains( "weapon" ) == true
 				&& GameObject.GetPrefab( path ) is { } prefab
 				&& prefab.GetComponent<BaseCombatWeapon>( true ) is { UsableByNpcs: true } )
+			{
 				trooper.WeaponChoices = [prefab];
+				if ( sandbox is not null ) sandbox.WeaponChoices = trooper.WeaponChoices;
+			}
+
+			if ( sandbox is not null )
+			{
+				var mode = root.Components.Create<MountedNpcMode>();
+				mode.SandboxBrain = sandbox;
+			}
 
 			var animator = root.Components.Create<MountedTrooperAnimator>();
 			animator.Renderer = renderer;
@@ -173,6 +193,7 @@ internal static class MountedNpc
 
 		npc.Renderer = renderer;
 		npc.DisplayName = title;
+		if ( sandbox is not null ) { sandbox.Renderer = renderer; sandbox.DisplayName = title; }
 		root.Enabled = true;
 	}
 
