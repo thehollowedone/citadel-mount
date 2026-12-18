@@ -35,6 +35,9 @@ public sealed partial class DeadlockLaneRoutes
 	[Sync( SyncFlags.FromHost )] public int RoundSeconds { get; private set; }
 	private double elapsedRound;
 	[Sync( SyncFlags.FromHost )] public string RoundStatus { get; private set; }
+	// Objective-down music stingers: the high byte is a serial (a change means a fresh kill),
+	// then the taking team and the Stage that fell, so clients resolve their own side's cue.
+	[Sync( SyncFlags.FromHost )] public int Stinger { get; private set; }
 	private float refresh;
 	private static readonly int[] MatchLanes = [1, 4, 6];
 	[Property] public int GuardianSouls { get; set; }
@@ -153,6 +156,10 @@ public sealed partial class DeadlockLaneRoutes
 		if ( !Networking.IsHost || !RoundLive || !objectives.TryGetValue( target, out var o ) || o.Alive ) return;
 		if ( o.Stage != Stage.Patron )
 		{
+			// The music file names a stinger for tier and shrine kills only; Watchers get the
+			// zipline announcement instead. The patron kill is the round end, which has its own music.
+			if ( StingerEvents[(int)o.Stage] is { Length: > 0 } )
+				Stinger = ((++stingerSerial) << 8) | ((5 - o.Team) << 3) | (int)o.Stage;
 			if ( o.Stage is Stage.Guardian or Stage.Walker or Stage.Watcher && GetComponent<DeadlockZiplines>() is { } rails )
 			{
 				static string GuardName( Objective objective )
@@ -356,6 +363,7 @@ public sealed partial class DeadlockLaneRoutes
 	{
 		if ( Scene.IsEditor || Departures.Count != 24 ) return;
 		UpdateIntroAudio();
+		UpdateRoundAudio();
 		if ( !Application.IsDedicatedServer && Scene.Camera.IsValid() && GetComponent<DeadlockStore>()?.CoversHud != true )
 		{
 			bool pressed = Networking.IsHost && Input.Down( "Use" ) && Input.Down( "Reload" );
@@ -442,5 +450,48 @@ public sealed partial class DeadlockLaneRoutes
 			return string.Join( "  ", MatchLanes.Select( Lane ) );
 		}
 		RoundStatus = $"Amber   {Status( 2 )}\nSapphire   {Status( 3 )}";
+	}
+
+	// music.vsndevts_c names a stinger per objective tier and the patron shields, but not for the Watchers.
+	private static readonly string[] StingerEvents =
+		["Stinger.Tier1.Killed.Friendly", "Stinger.Tier2.Killed.Friendly", null, "Stinger.TitanShield1.Killed.Friendly", null];
+	private int stingerSerial;
+	private int heardStinger = -1;
+	private SoundHandle resultVoice;
+	private bool resultMusicOn;
+
+	// Every client follows the replicated round state (the winner, objective-down stingers), so a
+	// hosted round sounds the same everywhere, without the host relaying sound calls.
+	private void UpdateRoundAudio()
+	{
+		if ( Application.IsDedicatedServer ) return;
+
+		if ( resultMusicOn != (Winner != 0) )
+		{
+			resultMusicOn = Winner != 0;
+			resultVoice?.Stop( MusicFade );
+			resultVoice = null;
+			if ( resultMusicOn )
+				resultVoice = DeadlockMapAudio.PlayEvent( Winner == ListenerTeam() ? "Music.Match.Win" : "Music.Match.Lose", WorldPosition );
+		}
+
+		if ( heardStinger < 0 )
+			heardStinger = Stinger >> 8;
+		else if ( (Stinger >> 8) != heardStinger )
+		{
+			heardStinger = Stinger >> 8;
+			var stage = Stinger & 7;
+			if ( stage < StingerEvents.Length && StingerEvents[stage] is { Length: > 0 } stinger && (Stinger >> 3 & 3) == ListenerTeam() )
+				DeadlockMapAudio.PlayEvent( stinger, WorldPosition );
+		}
+	}
+
+	private int ListenerTeam()
+	{
+		// The same hero scan the intro reveal uses: the reveal card and the round's music
+		// must agree on which side the listener is on.
+		foreach ( var hero in Scene.GetAllComponents<DeadlockHero>() )
+			if ( hero.Active && !hero.IsProxy ) return hero.SpawnTeam;
+		return 0;
 	}
 }

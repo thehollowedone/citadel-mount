@@ -31,6 +31,10 @@ public sealed partial class DeadlockMount
 		(file.StartsWith( "sounds/ambient/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/ambience/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/npc/neutrals/vaults/", StringComparison.OrdinalIgnoreCase ) ||
+		 // Lane troopers fight the whole round and the two heroes' casts name their events in VData.
+		 file.StartsWith( "sounds/npc/trooper/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/abilities/abrams/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/abilities/kelvin/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/world/vault/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/mods/weapon/lucky/lucky_proc_", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "sounds/mods/weapon/active_reload/item_active_reload_window_entered.vsnd_c", StringComparison.OrdinalIgnoreCase ) ||
@@ -38,7 +42,10 @@ public sealed partial class DeadlockMount
 		 file.StartsWith( "sounds/ui/ui_shop_", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/vo/newscaster/" + Headline, StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/gameplay/orbs/xp_orb_hit_", StringComparison.OrdinalIgnoreCase ) ||
-		 file.StartsWith( "sounds/hit_indicators/damage_send_lethal_", StringComparison.OrdinalIgnoreCase ) ||
+		 // Every hit-indicator send sound, lethal and not: the damage numbers play these by path.
+		 file.StartsWith( "sounds/hit_indicators/damage_send_", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/physics/bullet_impacts/hit_shield_", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "sounds/player/healing_overtime_start.vsnd_c", StringComparison.OrdinalIgnoreCase ) ||
 		 (file.StartsWith( "sounds/vo/shopkeeper/", StringComparison.OrdinalIgnoreCase ) &&
 		  IsShopVoice( file["sounds/vo/shopkeeper/".Length..] )) ||
 		 file.StartsWith( "sounds/seasonal/winter/model_train/", StringComparison.OrdinalIgnoreCase ) ||
@@ -59,6 +66,9 @@ public sealed partial class DeadlockMount
 	{
 		// Both scene entities and particle renderers read the same event definitions.
 		_mapSoundEvents = new( () => MapLoader.ReadSoundEvents( this ) );
+		// Game code asks for cues by event name. Reading Current at call time ties the answer
+		// to the live mount, so after a shutdown the hook resolves to nothing stale.
+		global::Deadlock.DeadlockMapAudio.ResolveEvent = name => Current is { } host ? MapLoader.FindParticleSound( host, name ) : null;
 		foreach ( var file in _files.Keys.Where( IsMapSound ) )
 			context.Add( ResourceType.Sound, file[..^2], new MapSoundLoader( file ) );
 	}
@@ -69,6 +79,9 @@ public sealed partial class DeadlockMount
 		 file.StartsWith( "soundevents/base/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/world_ambient_emitters.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/hero/dynamo.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/hero/abrams.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/hero/kelvin.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/npc/troopers.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/npc/neut_vaults.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/npc/neut_bugs.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/world.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||

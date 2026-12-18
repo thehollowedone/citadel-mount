@@ -405,6 +405,21 @@ public sealed partial class DeadlockMapAudio : Component
 		return handle;
 	}
 
+	// The mount fills this while it is loaded: an event name like "Abrams.Charge.Cast" to the
+	// cue its .vsndevts describe, so gameplay code can play any mounted event by name.
+	internal static Func<string, DeadlockMapAudioSource> ResolveEvent;
+
+	// One-shot event playback, positioned like the teleport cues: distance attenuation on,
+	// unlike the beds that manage their own falloff.
+	internal static SoundHandle PlayEvent( string eventName, Vector3 at )
+	{
+		if ( Application.IsDedicatedServer || ResolveEvent?.Invoke( eventName ) is not { Tracks.Length: > 0 } cue )
+			return null;
+		var handle = PlayAt( cue, at );
+		if ( handle is not null ) handle.DistanceAttenuation = true;
+		return handle;
+	}
+
 	private void Stop( DeadlockMapAudioSource source )
 	{
 		if ( _playing.Remove( source, out var handle ) )
