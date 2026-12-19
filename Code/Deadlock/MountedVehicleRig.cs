@@ -8,7 +8,7 @@ namespace Deadlock;
 public sealed class MountedVehicleRig : Component
 {
 	[Property] public ModelRenderer Body { get; set; }
-	[Property] public int CarNumber { get; set; }
+	[Property] public string ModelPath { get; set; }
 	[Property] public float HalfWheelbase { get; set; }
 	[Property] public float HalfTrack { get; set; }
 
@@ -60,10 +60,10 @@ public sealed class MountedVehicleRig : Component
 
 	protected override void OnEnabled()
 	{
-		if ( !Body.IsValid() || CarNumber is < 1 or > 5 )
+		if ( !Body.IsValid() || string.IsNullOrEmpty( ModelPath ) )
 			return;
 
-		Body.Model = Model.Load( DeadlockMounts.Path( $"models/props_vehicles/car_{CarNumber:00}.vmdl" ) );
+		Body.Model = Model.Load( DeadlockMounts.Path( ModelPath ) );
 		var renderer = Components.Get<SkinnedModelRenderer>();
 		if ( !renderer.IsValid() )
 		{
@@ -71,7 +71,7 @@ public sealed class MountedVehicleRig : Component
 			renderer.Flags |= ComponentFlags.NotSaved | ComponentFlags.NotNetworked | ComponentFlags.NotCloned;
 			renderer.UseAnimGraph = false;
 			renderer.CreateBoneObjects = true;
-			renderer.Model = BuildRig();
+			renderer.Model = BuildRig( Body.Model.Bounds );
 		}
 
 		// An editor-cached prefab may have been built before the game assembly was loaded.
@@ -79,9 +79,9 @@ public sealed class MountedVehicleRig : Component
 			AttachControls( Components.Get<BaseChair>() );
 	}
 
-	private Model BuildRig()
+	private Model BuildRig( BBox bodyBounds )
 	{
-		var builder = Model.Builder.WithName( $"deadlock_car_{CarNumber:00}_axles" );
+		var builder = Model.Builder.WithName( $"deadlock_{System.IO.Path.GetFileNameWithoutExtension( ModelPath )}_axles" );
 		builder.AddBone( "root", Vector3.Zero, Rotation.Identity, null );
 		void Wheel( string name, float x, float y, float z )
 		{
@@ -94,7 +94,9 @@ public sealed class MountedVehicleRig : Component
 		Wheel( "wheel_fr", HalfWheelbase, -HalfTrack, 20 );
 		Wheel( "wheel_rl", -HalfWheelbase, HalfTrack, 24 );
 		Wheel( "wheel_rr", -HalfWheelbase, -HalfTrack, 24 );
-		builder.WithViewBounds( new BBox( new Vector3( -100, -45, 0 ), new Vector3( 100, 45, 80 ) ) );
+		// The skeleton renderer draws nothing; its bounds exist so culling never stops the axle bones
+		// updating while the body model is on screen. The body child sits up to half a wheelbase off centre.
+		builder.WithViewBounds( new BBox( bodyBounds.Mins - new Vector3( 80, 40, 16 ), bodyBounds.Maxs + new Vector3( 80, 40, 16 ) ) );
 		return builder.Create();
 	}
 }

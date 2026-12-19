@@ -3,32 +3,34 @@ using System;
 
 namespace Sandbox.Mounting.Deadlock;
 
-/// <summary>Four-wheel chassis for the static street cars in the mounted archive.</summary>
+/// <summary>Four-wheel chassis for the street vehicles Deadlock's maps park along the midtown streets.</summary>
 internal static class MountedVehicle
 {
-	// Positions measured at the tyre contact patches, after orienting the bonnet towards +X.
-	private sealed record Fit( int Number, bool Flip, float Front, float Rear, float TrackHalf, float Tail, float Nose, float Roof )
-	{
-		public string Slug => $"car_{Number:00}";
-		public string ModelPath => $"models/props_vehicles/{Slug}.vmdl";
-	}
+	// Positions measured from each model's own geometry: the axle centres and tyre contact patches, the body
+	// extremes, and the roofed span above the chassis. Every model here already faces its bonnet towards +X.
+	// The sedan, its derelict twin and the cab share one chassis, so they share axle and track numbers.
+	private sealed record Fit(
+		string Slug, string ModelPath, string Title, float Front, float Rear, float TrackHalf,
+		float Tail, float Nose, float Roof, float SeatX, float CabinX, float CabinHalf, float ExitHalf );
 
 	private static readonly Fit[] Cars =
 	[
-		new( 1, true,  43.1f, -56.5f, 36.4f,  -81.5f, 83.3f, 72f ),
-		new( 2, true,  48.0f, -91.7f, 36.2f, -119.2f, 91.8f, 69f ),
-		new( 3, true,  47.8f, -83.4f, 34.7f, -111.7f, 81.6f, 88f ),
-		new( 4, false, 47.0f, -62.4f, 38.0f, -100.5f, 92.8f, 58f ),
-		new( 5, false, 51.4f, -82.3f, 36.1f, -111.6f, 90.7f, 86f ),
+		new( "vehicle_sedan_01a", "models/props_vehicles/vehicle_sedan_01a.vmdl", "Sedan", 104.3f, -77.3f, 51.7f, -145.7f, 159.9f, 104.8f, 25, 5, 40, 95 ),
+		new( "vehicle_sedan_derelict_01a", "models/props_vehicles/vehicle_sedan_derelict_01a.vmdl", "Wrecked Sedan", 104.3f, -77.3f, 51.7f, -146f, 165.2f, 94.4f, 25, 5, 40, 105 ),
+		new( "vehicle_cab_01a", "models/props_vehicles/vehicle_cab_01a.vmdl", "Taxi Cab", 104.3f, -77.3f, 51.7f, -145.7f, 159.9f, 104f, 25, 5, 40, 95 ),
+		new( "classic_car_02_model", "models/props_vehicles/classic_car_02_model.vmdl", "Classic Car", 91.9f, -59.8f, 48.1f, -125.9f, 153.1f, 84f, 20, -20, 55, 92 ),
+		new( "classic_truck_01", "models/props_vehicles/classic_truck_01.vmdl", "Classic Truck", 80.2f, -87.5f, 41.9f, -151.6f, 119.7f, 162.4f, 90, -55, 75, 88 ),
+		new( "vehicle_bus", "models/props_vehicles/vehicle_bus.vmdl", "City Bus", 126.5f, -151.9f, 55.5f, -263.5f, 251.7f, 183.3f, 190, 0, 250, 113 ),
+		new( "endgame_amber_newtruck02", "models/props_endgame/endgame_amber_newtruck02.vmdl", "Box Truck", 228.7f, -69.6f, 49.8f, -189.5f, 285.7f, 213f, 210, 20, 210, 110 ),
 	];
 
 	internal static IEnumerable<(string Slug, string Title, string ModelPath)> Catalog =>
-		Cars.Select( car => (car.Slug, $"Street Car {car.Number:00}", car.ModelPath) );
+		Cars.Select( car => (car.Slug, car.Title, car.ModelPath) );
 
 	internal static void Build( string title, string modelPath )
 	{
 		var fit = Cars.FirstOrDefault( car => car.ModelPath == modelPath )
-			?? throw new ArgumentException( "Unknown street car.", nameof( modelPath ) );
+			?? throw new ArgumentException( "Unknown street vehicle.", nameof( modelPath ) );
 		var root = new GameObject( false, title );
 		GameObject Child( string name, Vector3 position )
 		{
@@ -41,15 +43,14 @@ internal static class MountedVehicle
 		var offset = -(fit.Front + fit.Rear) * 0.5f;
 		var halfBase = (fit.Front - fit.Rear) * 0.5f;
 		var visual = Child( "Body", new Vector3( offset, 0, 0 ) );
-		visual.LocalRotation = Rotation.FromYaw( fit.Flip ? 180 : 0 );
 		var renderer = visual.Components.Create<ModelRenderer>();
 
 		var chassis = root.Components.Create<BoxCollider>();
 		chassis.Center = new Vector3( (fit.Nose + fit.Tail) * 0.5f + offset, 0, 26 );
 		chassis.Scale = new Vector3( fit.Nose - fit.Tail - 8, fit.TrackHalf * 2 + 6, 36 );
 		var cabin = root.Components.Create<BoxCollider>();
-		cabin.Center = new Vector3( -12, 0, (fit.Roof + 42) * 0.5f );
-		cabin.Scale = new Vector3( halfBase * 1.5f, 64, fit.Roof - 46 );
+		cabin.Center = new Vector3( fit.CabinX + offset, 0, (fit.Roof + 42) * 0.5f );
+		cabin.Scale = new Vector3( fit.CabinHalf * 2, 64, fit.Roof - 46 );
 		var body = root.Components.Create<Rigidbody>();
 		body.MassOverride = 1000;
 		body.OverrideMassCenter = true;
@@ -57,12 +58,12 @@ internal static class MountedVehicle
 		body.EnhancedCcd = true;
 
 		var seat = root.Components.Create<BaseChair>();
-		seat.SeatPosition = Child( "Driver", new Vector3( -8, 15, 12 ) );
-		seat.EyePosition = Child( "Eyes", new Vector3( -10, 15, Math.Min( 56, fit.Roof - 6 ) ) );
+		seat.SeatPosition = Child( "Driver", new Vector3( fit.SeatX + offset, 15, 12 ) );
+		seat.EyePosition = Child( "Eyes", new Vector3( fit.SeatX + offset - 2, 15, Math.Min( 56, fit.Roof - 6 ) ) );
 		seat.ExitPoints =
 		[
-			Child( "Left exit", new Vector3( 0, 78, 8 ) ),
-			Child( "Right exit", new Vector3( 0, -78, 8 ) ),
+			Child( "Left exit", new Vector3( 0, fit.ExitHalf, 8 ) ),
+			Child( "Right exit", new Vector3( 0, -fit.ExitHalf, 8 ) ),
 			Child( "Rear exit", new Vector3( fit.Tail + offset - 36, 0, 8 ) ),
 		];
 		seat.SitHeight = 0.115f;
@@ -70,7 +71,7 @@ internal static class MountedVehicle
 		seat.TooltipIcon = "directions_car";
 		var rig = root.Components.Create<MountedVehicleRig>();
 		rig.Body = renderer;
-		rig.CarNumber = fit.Number;
+		rig.ModelPath = fit.ModelPath;
 		rig.HalfWheelbase = halfBase;
 		rig.HalfTrack = fit.TrackHalf;
 		rig.AttachControls( seat );

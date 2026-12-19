@@ -7,7 +7,7 @@ var camera = Game.TypeLibrary.GetType<Component>( "VehicleCamera" );
 if ( drive is null ) return new { Ready = false, Reason = "Sandbox vehicle classes unavailable" };
 const string control = "vehicles/buggy/buggy.prefab";
 var paths = mount.GetAll( Sandbox.Mounting.ResourceType.PrefabFile )
-    .Where( l => l.Tags.Contains( "item" ) && l.Path.Contains( "/vehicles/car_" ) )
+    .Where( l => l.Tags.Contains( "item" ) && l.Path.Contains( "/vehicles/" ) )
     .Select( l => l.Path ).OrderBy( p => p ).ToArray();
 var results = new System.Collections.Generic.List<object>();
 foreach ( var path in paths.Prepend( control ) )
