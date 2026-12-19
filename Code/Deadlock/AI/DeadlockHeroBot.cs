@@ -52,8 +52,9 @@ public sealed partial class DeadlockHeroBot : Component
 		// A team 3 lane runs the track backwards, so its retreat is the forward walk. Keep the lane index
 		// across combat detours so the bot rejoins where it left off.
 		var advance = hero.SpawnTeam != 3;
+		var goal = Vector3.Zero;
 		var marching = routes.IsValid() && routes.TryGuide( hero.WorldPosition, retreating ? !advance : advance,
-			ref lane, out var goal );
+			ref lane, out goal );
 
 		var eye = hero.WorldPosition + Vector3.Up * hero.CameraHeight;
 		var foe = retreating ? null : Spot( hero, eye, hero.Data.Primary?.Range ?? 4000f );
