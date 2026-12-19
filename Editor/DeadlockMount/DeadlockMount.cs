@@ -80,7 +80,8 @@ public sealed partial class DeadlockMount : BaseGameMount
 				try
 				{
 					var archive = OpenArchive( path );
-					if ( archive.Contains( $"maps/{mapName}/world.vwrld_c" ) )
+					// The game's boot map isn't a playable scene; the official mount skips it the same way.
+					if ( mapName != "start" && archive.Contains( $"maps/{mapName}/world.vwrld_c" ) )
 						maps.Add( mapName );
 				}
 				catch ( Exception e ) when ( e is IOException or InvalidDataException or UnauthorizedAccessException )

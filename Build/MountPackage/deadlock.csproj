@@ -73,8 +73,15 @@
     <Error Condition="!Exists('%(CompiledMountShader.Identity)')" Text="Missing staged mount shader %(CompiledMountShader.Filename) in $(CompiledShaderDirectory)." />
   </Target>
 
+  <!-- The map picker's thumbnails, at the package root and under Assets, whichever the engine reads. -->
+  <ItemGroup>
+    <MapThumbnails Include="thumbs\maps\*.png" />
+  </ItemGroup>
+
   <Target Name="CopyShaders" AfterTargets="Build" DependsOnTargets="CheckMountShaders">
     <Copy SourceFiles="@(MountShaders);@(CompiledMountShader)" DestinationFolder="$([System.IO.Path]::Combine('$(OutputPath)', 'Assets', 'shaders'))" />
+    <Copy SourceFiles="@(MapThumbnails)" DestinationFolder="$([System.IO.Path]::Combine('$(OutputPath)', 'thumbs', 'maps'))" />
+    <Copy SourceFiles="@(MapThumbnails)" DestinationFolder="$([System.IO.Path]::Combine('$(OutputPath)', 'Assets', 'thumbs', 'maps'))" />
     <Copy SourceFiles="..\README.txt" DestinationFolder="$(OutputPath)" />
     <Copy SourceFiles="..\Facepunch-LICENSE.txt;..\Esoterica-LICENSE.txt;..\meshoptimizer-LICENSE.txt" DestinationFolder="$(OutputPath)" />
     <Copy SourceFiles="..\..\Code\Deadlock\Animation\ValveResourceFormat-LICENSE.txt" DestinationFiles="$([System.IO.Path]::Combine('$(OutputPath)', 'ThirdPartyNotices.txt'))" />

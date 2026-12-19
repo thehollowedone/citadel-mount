@@ -6,6 +6,10 @@
 // It builds what the game writes to its G-buffer and is lit as the game's deferred lighting pass lights it.
 //=========================================================================================================================
 
+// Implements the behavior of Deadlock's parallax layered environment, restructured for forward shading, per
+// ValveResourceFormat's MIT reimplementation of the game's citadel shaders (Renderer/Shaders/citadel);
+// its licence rides in ValveResourceFormat-LICENSE.txt, carried into the package as ThirdPartyNotices.txt.
+
 HEADER
 {
 	Description = "Deadlock environment_parallax_layered";

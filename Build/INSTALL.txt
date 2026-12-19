@@ -15,7 +15,7 @@ Upgrading from a release older than December 2026: delete the old mounts/deadloc
 folder first. It claims the ident s&box's official Deadlock mount uses, so
 leaving it in place means s&box keeps one of the two and drops the other.
 
-Run Build\build-mount.cmd from the repository root to compile the shaders and mount.
+Run Build\build-mount.cmd from the repository root to build the mount.
 s&box locates Deadlock through Steam and reads its files locally. If the mount
 is missing, verify Deadlock's installation in Steam and restart s&box.
 

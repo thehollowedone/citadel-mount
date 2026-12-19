@@ -47,6 +47,18 @@ public sealed partial class DeadlockMount
 	[ConVar( "citadel_bind_ability4", ConVarFlags.Saved, Help = "Hero ability 4 (the ultimate) while possessed. Empty reads the host game's Slot4 action." )]
 	public static string BindAbility4 { get; set; } = "";
 
+	[ConVar( "citadel_bind_item1", ConVarFlags.Saved, Help = "Item active 1 while possessed. Unbound until this names an action or keys, e.g. citadel_bind_item1 z." )]
+	public static string BindItem1 { get; set; } = "";
+
+	[ConVar( "citadel_bind_item2", ConVarFlags.Saved, Help = "Item active 2 while possessed. Unbound until this names an action or keys." )]
+	public static string BindItem2 { get; set; } = "";
+
+	[ConVar( "citadel_bind_item3", ConVarFlags.Saved, Help = "Item active 3 while possessed. Unbound until this names an action or keys." )]
+	public static string BindItem3 { get; set; } = "";
+
+	[ConVar( "citadel_bind_item4", ConVarFlags.Saved, Help = "Item active 4 while possessed. Unbound until this names an action or keys." )]
+	public static string BindItem4 { get; set; } = "";
+
 	[ConVar( "citadel_bind_eject", ConVarFlags.Saved, Help = "Press to leave a possessed hero. Empty means only the held-use eject works." )]
 	public static string BindEject { get; set; } = "";
 
@@ -71,6 +83,10 @@ public sealed partial class DeadlockMount
 			"citadel_bind_ability2" => BindAbility2,
 			"citadel_bind_ability3" => BindAbility3,
 			"citadel_bind_ability4" => BindAbility4,
+			"citadel_bind_item1" => BindItem1,
+			"citadel_bind_item2" => BindItem2,
+			"citadel_bind_item3" => BindItem3,
+			"citadel_bind_item4" => BindItem4,
 			"citadel_bind_eject" => BindEject,
 			_ => null,
 		};

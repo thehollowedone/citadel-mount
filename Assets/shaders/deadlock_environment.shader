@@ -7,6 +7,10 @@
 // (deadlock_lighting.hlsl). The material's features are uniforms rather than combos, so one compile covers them all.
 //=========================================================================================================================
 
+// Implements the behavior of Deadlock's environment layers, restructured for forward shading, per
+// ValveResourceFormat's MIT reimplementation of the game's citadel shaders (Renderer/Shaders/citadel);
+// its licence rides in ValveResourceFormat-LICENSE.txt, carried into the package as ThirdPartyNotices.txt.
+
 HEADER
 {
 	Description = "Deadlock environment_blend, environment_layer and environment_simple";

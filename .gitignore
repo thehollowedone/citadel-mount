@@ -43,6 +43,11 @@ Exports/
 !Build/MountPackage/deadlock.csproj
 Build/mount/
 
+# The nine compiled outputs of the mount's own shaders, committed so a clean checkout builds without
+# a ShaderCompiler run; the *.*_c rule above would otherwise eat them.
+!Build/ShadersCompiled/
+!Build/ShadersCompiled/*.shader_c
+
 # Local reference material, not part of the mount
 *.zip
 sbox-public-master/

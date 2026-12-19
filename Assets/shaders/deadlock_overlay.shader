@@ -7,6 +7,10 @@
 // moves them in depth only, to keep them in front.
 //=========================================================================================================================
 
+// Implements the behavior of Deadlock's overlay, restructured for forward shading, per
+// ValveResourceFormat's MIT reimplementation of the game's citadel shaders (Renderer/Shaders/citadel);
+// its licence rides in ValveResourceFormat-LICENSE.txt, carried into the package as ThirdPartyNotices.txt.
+
 HEADER
 {
 	Description = "Deadlock citadel_overlay";

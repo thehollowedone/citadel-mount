@@ -3,6 +3,10 @@
 // Takes the place of s&box's tonemapping; the output is linear, like s&box's tonemapper's.
 //=========================================================================================================================
 
+// Implements the behavior of Deadlock's post processing, restructured for forward shading, per
+// ValveResourceFormat's MIT reimplementation of the game's citadel shaders (Renderer/Shaders/citadel);
+// its licence rides in ValveResourceFormat-LICENSE.txt, carried into the package as ThirdPartyNotices.txt.
+
 HEADER
 {
 	Description = "Deadlock post processing";

@@ -7,6 +7,10 @@
 // that land off the veil out. Without it every tap counts, which is what the taps landing on the veil get anyway.
 //=========================================================================================================================
 
+// Implements the behavior of Deadlock's cosmic veil material, restructured for forward shading, per
+// ValveResourceFormat's MIT reimplementation of the game's citadel shaders (Renderer/Shaders/citadel);
+// its licence rides in ValveResourceFormat-LICENSE.txt, carried into the package as ThirdPartyNotices.txt.
+
 HEADER
 {
 	Description = "Deadlock cosmic veil";

@@ -1,5 +1,9 @@
 // The two unlit smoke cards use independent opacity maps. The first scrolls
 // through the plume, the second masks the edges and the top of the card.
+// Implements the behavior of Deadlock's smoke, restructured for forward shading, per
+// ValveResourceFormat's MIT reimplementation of the game's citadel shaders (Renderer/Shaders/citadel);
+// its licence rides in ValveResourceFormat-LICENSE.txt, carried into the package as ThirdPartyNotices.txt.
+
 HEADER
 {
 	Description = "Deadlock smoke cards";

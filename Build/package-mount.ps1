@@ -35,7 +35,7 @@ foreach ($notice in 'Facepunch-LICENSE.txt','Esoterica-LICENSE.txt','meshoptimiz
 }
 Add-MountFile 'ThirdPartyNotices.txt' (Join-Path $mount 'ThirdPartyNotices.txt') (Join-Path $PSScriptRoot '../Code/Deadlock/Animation/ValveResourceFormat-LICENSE.txt')
 
-$shaders = 'bloom','cosmic_veil','environment','glass','overlay','parallax_layered','particle','pbr','postprocess','smoke'
+$shaders = 'bloom','cosmic_veil','environment','glass','overlay','parallax_layered','particle','postprocess','smoke'
 foreach ($shader in $shaders) {
     $source = "Assets/shaders/deadlock_$shader.shader"
     Add-MountFile $source (Join-Path $mount $source) (Join-Path $PSScriptRoot "../$source")

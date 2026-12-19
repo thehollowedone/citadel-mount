@@ -29,4 +29,4 @@ loading the Deadlock Map component to use the initial delays from the installed 
 Mounted surfaces respond to nearby Sandbox point lights, spotlights and stock flash effects.
 The additional lights approximate falloff and do not cast shadows on mounted surfaces.
 
-Rebuild with Build/build-mount.cmd. It compiles the shader sources with the installed s&box shader compiler.
+Rebuild with Build/build-mount.cmd. No shader compiler runs anywhere in it: the nine compiled shaders are committed at Build/ShadersCompiled, and the general surfaces draw through the official s&box Deadlock mount's own compiled shaders.

@@ -81,9 +81,15 @@ Sandbox players keep their usual controls and can ride ropes and transit lines. 
 
 Keys **1–4** cast signature abilities where implemented: Abrams' Sinner's Sacrifice, Charge and Seismic Impact, and Kelvin's Ice Grenade and Ice Path use the game's own numbers, particles and stuns or slows. Heroes without implemented abilities do nothing on those keys yet.
 
+## Possessing a hero
+
+Walk up to a **Deadlock Hero** pawn and press **Use** to possess it; hold **Use** to eject. Possessed heroes keep the Deadlock movement and abilities above, and item actives the hero owns fire from the possession binds below — they have no key until you set one, since the host games have no item-active action.
+
+The mount reads a `citadel_bind_*` console variable per verb: `jump`, `dash`, `duck`, `attack`, `primary`, `melee`, `reload`, `use`, `zoom`, `ability1`–`ability4`, `item1`–`item4` and `eject`. A value is an input action name (whatever the game's rebind settings map it to) or keys joined by `+`, such as `mouse4`. Empty falls back to the host game's own action, so set one per verb, for example `citadel_bind_item1 z` to put the first item active on Z.
+
 ## Known issues
 
-Twenty-one ability casts exist across nine heroes; the rest of the roster needs systems the mount doesn't reach yet (tethers, summons, transformations) or hold-to-charge input. The shop applies its stat keys, runs five active items, five conditional passives and five on-hit procs; item effects that need hero cooperation (teleports, silences) are not implemented. Sounds for Seven's and Warden's newest casts are not mounted yet. Surfaces draw on s&box's stock shaders, so lighting reads flatter than the game's baked lightmaps and the toon shading on heroes is off; the specialised shaders (glass, environment layers, parallax, smoke) are ported. AI and map rules are incomplete. Animations and particles can differ from Deadlock. Large maps use a lot of memory while loading. Deadlock updates sometimes change file formats. Multiplayer is untested between separate machines.
+Twenty-one ability casts exist across nine heroes; the rest of the roster needs systems the mount doesn't reach yet (tethers, summons, transformations) or hold-to-charge input. The shop applies its stat keys, runs five active items, five conditional passives and five on-hit procs; item effects that need hero cooperation (teleports, silences) are not implemented. Sounds for Seven's and Warden's newest casts are not mounted yet. General surfaces create against the official s&box Deadlock mount's compiled shaders, falling back to s&box's stock shaders when that mount isn't installed; lighting still reads flatter than the game's baked lightmaps, the toon shading on heroes is off, and the mount's bloom layer doesn't reach the native path. The specialised shaders (glass, cosmic veil, smoke) are ported. AI and map rules are incomplete. Animations and particles can differ from Deadlock. Large maps use a lot of memory while loading. Deadlock updates sometimes change file formats. Multiplayer is untested between separate machines.
 
 ## Development
 
