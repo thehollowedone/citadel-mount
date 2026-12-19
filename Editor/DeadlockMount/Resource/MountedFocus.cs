@@ -64,7 +64,7 @@ internal sealed record MountedFocus( string Slug, string Title, string ModelPath
 		var box = root.Components.Create<BoxCollider>();
 		box.Center = Vector3.Up * (Size * 0.5f);
 		box.Scale = visual.Model.Bounds.Size * visual.GameObject.LocalScale;
-		root.Components.Create<Rigidbody>();
+		root.Components.Create<Rigidbody>().MassOverride = MountedMass.ForBounds( visual.Model.Bounds, "metal" );
 		root.Enabled = true;
 	}
 }

@@ -1,16 +1,20 @@
 namespace Deadlock;
 
 /// <summary>
-/// The mounted car has a single rigid mesh. Sandbox reads its suspension points from a separate
+/// The mounted vehicle has a single rigid mesh. Sandbox reads its suspension points from a separate
 /// skeleton, rebuilt locally on each spawn so no transient model is saved in a prefab or dupe.
 /// </summary>
 [Hide]
 public sealed class MountedVehicleRig : Component
 {
 	[Property] public ModelRenderer Body { get; set; }
-	[Property] public int CarNumber { get; set; }
+	[Property] public string BodyPath { get; set; }
 	[Property] public float HalfWheelbase { get; set; }
 	[Property] public float HalfTrack { get; set; }
+	[Property] public float FrontMountHeight { get; set; } = 20f;
+	[Property] public float RearMountHeight { get; set; } = 24f;
+	[Property] public float FrontWheelRadius { get; set; } = 18f;
+	[Property] public float RearWheelRadius { get; set; } = 22f;
 
 	// Resolve the game's components only where available. The standalone editor has BaseChair
 	// and physics, but does not load the Sandbox game's drivetrain or camera assembly.
@@ -22,6 +26,13 @@ public sealed class MountedVehicleRig : Component
 
 		var car = Components.Get( drive.TargetType ) ?? Components.Create( drive );
 		driver.SetValue( car, seat );
+		// The stock wheels are eighteen and twenty-two inches; these bodies carry their own sizes.
+		if ( drive.GetProperty( "FrontAxle" ) is { } frontAxle && frontAxle.GetValue( car ) is { } front &&
+			front.GetType().GetProperty( "WheelRadius" ) is { } frontRadius )
+			frontRadius.SetValue( front, FrontWheelRadius );
+		if ( drive.GetProperty( "RearAxle" ) is { } rearAxle && rearAxle.GetValue( car ) is { } rear &&
+			rear.GetType().GetProperty( "WheelRadius" ) is { } rearRadius )
+			rearRadius.SetValue( rear, RearWheelRadius );
 		AttachAudio( car );
 		var camera = Game.TypeLibrary.GetType<Component>( "VehicleCamera" );
 		if ( camera is null || Components.Get( camera.TargetType ).IsValid() )
@@ -60,10 +71,10 @@ public sealed class MountedVehicleRig : Component
 
 	protected override void OnEnabled()
 	{
-		if ( !Body.IsValid() || CarNumber is < 1 or > 5 )
+		if ( !Body.IsValid() || string.IsNullOrEmpty( BodyPath ) )
 			return;
 
-		Body.Model = Model.Load( DeadlockMounts.Path( $"models/props_vehicles/car_{CarNumber:00}.vmdl" ) );
+		Body.Model = Model.Load( BodyPath );
 		var renderer = Components.Get<SkinnedModelRenderer>();
 		if ( !renderer.IsValid() )
 		{
@@ -81,19 +92,20 @@ public sealed class MountedVehicleRig : Component
 
 	private Model BuildRig()
 	{
-		var builder = Model.Builder.WithName( $"deadlock_car_{CarNumber:00}_axles" );
+		var name = BodyPath[(BodyPath.LastIndexOf( '/' ) + 1)..];
+		name = name[..name.LastIndexOf( '.' )];
+		var builder = Model.Builder.WithName( $"deadlock_{name}_axles" );
 		builder.AddBone( "root", Vector3.Zero, Rotation.Identity, null );
-		void Wheel( string name, float x, float y, float z )
+		void Wheel( string corner, float x, float y, float mount )
 		{
-			builder.AddBone( name, new Vector3( x, y, z ), Rotation.Identity, "root" );
-			builder.AddBone( name + "_spin", Vector3.Zero, Rotation.Identity, name );
+			builder.AddBone( $"wheel_{corner}", new Vector3( x, y, mount ), Rotation.Identity, "root" );
+			builder.AddBone( $"wheel_{corner}_spin", Vector3.Zero, Rotation.Identity, $"wheel_{corner}" );
 		}
 
-		// The default 18/22 inch wheels settle about two inches below their mounts.
-		Wheel( "wheel_fl", HalfWheelbase, HalfTrack, 20 );
-		Wheel( "wheel_fr", HalfWheelbase, -HalfTrack, 20 );
-		Wheel( "wheel_rl", -HalfWheelbase, HalfTrack, 24 );
-		Wheel( "wheel_rr", -HalfWheelbase, -HalfTrack, 24 );
+		Wheel( "fl", HalfWheelbase, HalfTrack, FrontMountHeight );
+		Wheel( "fr", HalfWheelbase, -HalfTrack, FrontMountHeight );
+		Wheel( "rl", -HalfWheelbase, HalfTrack, RearMountHeight );
+		Wheel( "rr", -HalfWheelbase, -HalfTrack, RearMountHeight );
 		builder.WithViewBounds( new BBox( new Vector3( -100, -45, 0 ), new Vector3( 100, 45, 80 ) ) );
 		return builder.Create();
 	}

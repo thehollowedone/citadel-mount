@@ -11,7 +11,7 @@ try
     floor.Static=true;
     floor.Scale=new Vector3(5000,5000,32);
     floor.Center=Vector3.Down*16;
-    foreach(var x in new[]{"jungle_plant","barrel_mimic","mushroom","drain_creature","lantern","underhand","trooper_ally"})
+    foreach(var x in new[]{"neutral_plant_weak","neutral_barrel_01_normal","neutral_mushroom_normal","neutral_drain_creature_normal","neutral_lantern_normal","neutral_underground_normal","trooper_ally"})
     {
         var a=new GameObject(root,true,x);
         a.WorldPosition=new Vector3(160,camps.Spots.Count*120,2);
@@ -47,7 +47,7 @@ try
     Step(65);
     bool unloaded=camps.ActiveCount==0;
     bool noStreamingReward=!scene.GetAllComponents<Deadlock.DeadlockSouls>().Any();
-    var spot=camps.Spots.First(s=>s.Slug=="jungle_plant");
+    var spot=camps.Spots.First(s=>s.Slug=="neutral_plant_weak");
     spot.Profile=new Deadlock.DeadlockNeutralProfile{Key="reward_test",Reward=85};
     spot.Center=spot.Anchor;
     local.Enabled=true;

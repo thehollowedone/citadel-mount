@@ -196,6 +196,34 @@ Both projects are MIT licensed.
   right shoulder. Keys: move, Jump, Run (dash), Duck (crouch, slide), Attack1/2 (leave out of combat for a while).
   Changing the hero while playing swaps it in place. All 43 playable heroes' graphs run (Nurse Harrow ships
   without her main graph and isn't offered).
+- Spawn menu: what the mount builds for the Sandbox addon's entity pages (its props page already lists every
+  mounted model) is content of its own, listed by the pages' tags:
+  - `npc`: all 44 heroes from `heroes.vdata` the catalog filter passes, the neutral camps' creatures from
+    `npc_units.vdata` — one entry per distinct model and tier scale, the generic `neutral_trooper_*` templates
+    folded into the family's own (same model, same scale) — and the rest of the NPC line-up: lane troopers
+    (plain, ally, and amber/sapphire material-group variants), heavy troopers, the medics on the medic model
+    with its friendly and enemy material groups, the Bellkeeper and Stormweaver champions, the pigeon, and the
+    hideout cat, rabbit, gloom spiderling and rat on their own clips. Neutral titles come from the
+    localization token each VData entry points at (`m_sLocUnitName`: Barrel Mimic II, Gutter Ghoul II...),
+    and where one name covers several models the prefab title says which (Gutter Ghoul II (Park Watcher)).
+    A neutral spawn builds the game's own profile from the same VData — health, damage, tether, melee — at
+    the tier's scale, and the map loader's camps resolve to the same entries.
+  - `weapon`: the two focus weapons, Oracle Pulse and Ember Lantern, with first- and third-person models.
+  - `item`: 14 breakable props (crates, vases, gift boxes, pumpkins, the candy cauldron...) that break into
+    the model's own pieces, and 21 four-wheeled vehicles — the street cars, the vintage cars and delivery
+    truck, cabs, the hearse, the kei trucks, the flatbed, cargo, fuel and oil trucks and the bus — each with
+    axle positions measured from its model, its own wheel sizes, and the Sandbox addon's vehicle rig
+    (BodyPath, mount heights, wheel radii) applied on spawn.
+- Masses: everything the menu can drop carries a mass derived from the model's real bounds at its own scale
+  and material (`MountedMass`), because the game authors no masses on its breakable roots (the engine
+  computes them from shape volume times surface density, which turns a crate into tonnes). The estimator
+  sums the model's physics shapes where it carries them (spheres and capsules exact, hulls at 35% of their
+  bounding box, meshes through their divergence sum clamped to their bounds) and otherwise takes the bounds
+  at the surface class's fill (0.75 for solid goods, 0.03 for creatures, whose bounds are mostly empty).
+  Densities are effective for built objects (wood 90, ceramic 90, metal 160, flesh 1000, default 120 kg/m³)
+  clamped between 0.4 kg and 20 t. The probe against the real models: the item crate 142 kg, the large vase
+  297 kg (it is 2.7 m tall), the pumpkin 152, the candy cauldron 643, a trooper 93, the tier-2.7 specimen
+  154 kg, the street cars 1.3 t, the cargo truck 11 t, the bus 12 t.
 - Cosmic veils (`cosmic_veil.vfx`) are ported (`deadlock_cosmic_veil.shader`): what's behind them blurred and
   jittered through animated smoke, grey from the front, hue shifted from behind. Their collision only blocks sight
   in the game, so it's loaded as a trigger and heroes walk through.
@@ -230,8 +258,6 @@ Both projects are MIT licensed.
   (and parents) get the first 256 slots and the rest skin to their nearest kept parent: identical in bind pose, but
   those bones won't deform on their own once animated.
 - At most 4 bone weights per vertex; the strongest are kept.
-- Only meshes in the default mesh groups are imported; body groups and material groups (skins) are not.
-- Not yet imported: material groups (skins).
 - Hero values still estimated on `Deadlock Hero`: the collision hull, the camera offset and how long attacking
   keeps a hero in combat (the game counts damage instead). Movement runs once per frame rather than on the game's
   64 tick, and leaves out what modifiers from items and abilities change (slows, bonus speeds, gravity scales).

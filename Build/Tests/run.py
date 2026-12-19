@@ -18,7 +18,7 @@ cases = ("load-check", "region-check", "neutral-check", "camp-timing", "flashlig
          "ability-test", "radial-check", "bone-check", "inherit-check", "model-point", "blob-check", "train-check", "train-audio", "bloom-check",
          "fireplace-check", "candle-check", "particle-ramp", "street-glow", "opacity-mask", "lifetime-check", "sandbox-fx",
          "interaction-probe", "respawn-probe", "camp-probe", "spawn-test", "spawn-actions",
-         "spawn-encounter", "vehicle-motion", "vehicle-driver", "deadlock-christmas", "map-play", "camp-defense", "hideout-light", "midtown-view", "bot-check")
+         "spawn-encounter", "spawn-menu", "vehicle-motion", "vehicle-driver", "deadlock-christmas", "map-play", "camp-defense", "hideout-light", "midtown-view", "bot-check")
 cases += ("pcm-check",)
 if len(sys.argv) == 1:
     # Avoid retaining the previous scenes' rendering resources during Midtown capture.

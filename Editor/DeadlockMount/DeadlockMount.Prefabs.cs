@@ -24,19 +24,21 @@ public sealed partial class DeadlockMount
 		}
 
 		foreach ( var npc in MountedNpc.Catalog.Where( x => FileExists( x.ModelPath + "_c" ) ) )
-			Add( context, $"entities/npcs/{npc.Slug}", npc.Title, "npc", () => MountedNpc.Build( this, npc.Slug, npc.Title, npc.ModelPath, npc.Friendly ) );
+			Add( context, $"entities/npcs/{npc.Slug}", npc.Title, "npc", () => MountedNpc.Build( this, npc ) );
 
-		foreach ( var creature in MountedPlant.Catalog.Where( x => FileExists( x.ModelPath + "_c" ) ) )
-			Add( context, $"entities/npcs/{creature.Slug}", creature.Title, "npc", () => MountedPlant.Build( this, creature.Title, creature.ModelPath ) );
+		foreach ( var unit in Neutrals() )
+			Add( context, $"entities/npcs/{unit.Slug}", unit.Title, "npc", () => MountedPlant.Build( this, unit ),
+				global::Deadlock.DeadlockMounts.Path( unit.ModelPath ) );
 
 		foreach ( var prop in MountedBreakable.Catalog.Where( x => FileExists( x.ModelPath + "_c" ) ) )
 			Add( context, $"entities/breakables/{prop.Slug}", prop.Title, "item", () => MountedBreakable.Build( prop.Title, prop.ModelPath ) );
 
 		foreach ( var car in MountedVehicle.Catalog.Where( x => FileExists( x.ModelPath + "_c" ) ) )
-			Add( context, $"entities/vehicles/{car.Slug}", car.Title, "item", () => MountedVehicle.Build( car.Title, car.ModelPath ), global::Deadlock.DeadlockMounts.Path( car.ModelPath ) );
+			Add( context, $"entities/vehicles/{car.Slug}", car.Title, "item", () => MountedVehicle.Build( car ), global::Deadlock.DeadlockMounts.Path( car.ModelPath ) );
 
 		// Playable heroes: one entry each, tagged so the spawn menu's NPC section lists them. The catalog is the
-		// cheap part of GetHeroes (no model reads); the build validates the rest on first spawn.
+		// cheap part of GetHeroes (no model reads); the build validates the rest on first spawn. The model stands
+		// in for the thumbnail: a hero prefab fills its renderer only once played.
 		foreach ( var hero in HeroCatalog() )
 			Add( context, $"entities/heroes/{hero.Name["hero_".Length..]}", hero.Title, "npc",
 				() => BuildHero( hero.Name, hero.Title ), global::Deadlock.DeadlockMounts.Path( hero.Model ) );

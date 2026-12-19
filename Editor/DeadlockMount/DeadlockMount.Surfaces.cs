@@ -60,23 +60,30 @@ public sealed partial class DeadlockMount
 				return cached;
 		}
 
-		var surface = FindSurface( name );
+		var surface = Surface.FindByName( ResolveSurfaceClass( name ) );
 		lock ( _surfaces )
 			_surfaces[name] = surface;
 
 		return surface;
 	}
 
-	private Surface FindSurface( string name )
+	/// <summary>
+	/// The surface class a physics shape's surface property maps to — "wood", "metal", "flesh" — the same
+	/// resolution <see cref="GetSurface"/> applies, for code that reasons about the material rather than the surface.
+	/// </summary>
+	internal string SurfaceClassName( uint hash ) =>
+		ResolveSurfaceClass( SurfaceProperties.TryGetValue( hash, out var property ) ? property.Name : null );
+
+	private string ResolveSurfaceClass( string name )
 	{
 		var byName = SurfaceProperties.Values.GroupBy( x => x.Name, StringComparer.OrdinalIgnoreCase ).ToDictionary( x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase );
 
 		// Walk up the inheritance chain; the depth limit guards against loops.
-		var current = name;
+		var current = name ?? "";
 		for ( var depth = 0; depth < 8 && !string.IsNullOrEmpty( current ); depth++ )
 		{
 			if ( Surface.FindByName( current.ToLowerInvariant() ) is { } exact )
-				return exact;
+				return current.ToLowerInvariant();
 
 			if ( !byName.TryGetValue( current, out var property ) || !SurfaceProperties.TryGetValue( property.BaseHash, out var parent ) || parent == property )
 				break;
@@ -86,11 +93,11 @@ public sealed partial class DeadlockMount
 
 		foreach ( var (keyword, surface) in SurfaceKeywords )
 		{
-			if ( name.Contains( keyword, StringComparison.OrdinalIgnoreCase ) && Surface.FindByName( surface ) is { } match )
-				return match;
+			if ( name.Contains( keyword, StringComparison.OrdinalIgnoreCase ) )
+				return surface;
 		}
 
-		return Surface.FindByName( "default" );
+		return "default";
 	}
 
 	/// <summary>
