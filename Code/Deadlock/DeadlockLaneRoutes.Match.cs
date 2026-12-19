@@ -122,7 +122,9 @@ public sealed partial class DeadlockLaneRoutes
 	internal static int TeamFor( GameObject actor )
 	{
 		if ( !actor.IsValid() ) return 0;
-		if ( actor.GetComponentInParent<MountedLaneTrooper>() is { } unit )
+		// includeDisabled: the muster hold and cable ride disable every trooper component, and
+		// damage sourced while suspended still carries its map team.
+		if ( actor.GetComponentInParent<MountedLaneTrooper>( true ) is { } unit )
 			return unit.MapTeam;
 		if ( actor.GetComponentInParent<DeadlockHero>() is { } hero ) return hero.SpawnTeam;
 		return actor.GetComponentInParent<PlayerController>().IsValid() ? 2 : 0;
@@ -226,7 +228,7 @@ public sealed partial class DeadlockLaneRoutes
 	internal void DropWaveSoul( MountedLaneTrooper unit, GameObject attacker )
 	{
 		int team = 5 - unit.LaneTeam;
-		var owner = TeamFor( attacker ) == team && !attacker.GetComponentInParent<MountedLaneTrooper>().IsValid() ? attacker : null;
+		var owner = TeamFor( attacker ) == team && !attacker.GetComponentInParent<MountedLaneTrooper>( true ).IsValid() ? attacker : null;
 		DeadlockSouls.LaunchLane( station, unit.WorldPosition, unit.WorldRotation.Right, team, TrooperSouls, owner );
 	}
 
