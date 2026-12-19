@@ -92,8 +92,9 @@ public sealed partial class DeadlockSacrifice
 		if ( bulbs.Count == 0 ) return;
 		float remaining = Math.Max( 0, Deadline - Time.Now );
 		float wave = MathF.Cos( MathF.Tau * remaining * LightRate * (Fast && stage == 8 ? FastSpeed : 1) );
+		// The mounted pbr names the scale with the game's layer-1 "1" suffix.
 		foreach ( var bulb in bulbs )
-			bulb.Copy.Set( "g_flSelfIllumScale", 5f * (1f + wave) );
+			bulb.Copy.Set( "SelfIllumScale1", 5f * (1f + wave) );
 	}
 
 	private void BindBulbs( ModelRenderer body )
@@ -111,14 +112,24 @@ public sealed partial class DeadlockSacrifice
 			// there is nothing to flash), leaving the chase pattern as the whole effect.
 			var copy = Material.Create( $"Vault_{GameObject.Id}_{slot}", "shaders/deadlock/pbr.shader" );
 			if ( copy is null ) continue;
-			// The game names the tint g_vSelfIllumTint1; a created material keeps the unsuffixed name.
+			// The mounted pbr spells its self-illum controls with the game's layer-1 "1" suffix (the
+			// port's own shader dropped it) and keeps the glow behind F_SELF_ILLUM, which a created
+			// material starts without.
+			copy.SetFeature( "F_SELF_ILLUM", 1 );
 			var tint = material.GetVector4( "g_vSelfIllumTint1" );
 			if ( tint == Vector4.Zero ) tint = material.GetVector4( "g_vSelfIllumTint" );
-			copy.Set( "g_vSelfIllumTint", new Vector3( tint.x, tint.y, tint.z ) );
-			copy.Set( "g_flSelfIllumAlbedoFactor", 0f );
-			copy.Set( "g_flSelfIllum", 1f );
-			copy.Set( "g_vSelfIllumMaskChannel", Vector4.Zero );
-			copy.Set( "g_flSelfIllumMaskFallback", 1f );
+			copy.Set( "SelfIllumTint1", new Vector3( tint.x, tint.y, tint.z ) );
+			copy.Set( "SelfIllumAlbedoFactor1", 0f );
+			copy.Set( "MaskColorTint1", false );
+			copy.Set( "MaskVertexColorTint1", false );
+			// A created material binds no textures, and unbound ones read as the error checkerboard.
+			// The bulbs carry no self-illum mask, so a white one lights the whole bulb the way the
+			// game's mask-less glow does.
+			copy.Set( "Color", material.GetTexture( "g_tColor" ) );
+			copy.Set( "NormalRoughness", material.GetTexture( "g_tNormalRoughness" ) );
+			copy.Set( "Metalness", Texture.Black );
+			copy.Set( "SelfIllumMask", Texture.White );
+			copy.Set( "TintMask", Texture.White );
 			body.Materials.SetOverride( slot, copy );
 			bulbs.Add( (slot, previous, copy) );
 		}
