@@ -57,7 +57,7 @@ Items marked **Stat bonuses** apply only the listed bonuses the mount supports. 
 
 Start with 800 souls in free play or at the beginning of each practice round. The host can hold **Use + Reload** for two seconds to start or end a round.
 
-Starting a round plays a short introduction: each side's patron, then the opening troopers mustering at the bases before they split onto the lanes. Push lanes with the troopers, clear camps and fight the midboss. Reinforcements arrive every 30 seconds, and troopers get tougher as a round runs. Each spawn point supports up to three living troopers at a time.
+Starting a round plays a short introduction: each side's patron, then the opening troopers mustering at the bases before they split onto the lanes. Push lanes with the troopers, clear camps and fight the midboss. Reinforcements arrive every 30 seconds, and troopers get tougher as a round runs. Each spawn point supports up to three living troopers at a time. Midtown's HUD adds a minimap in the bottom-right corner: the game's own overview image with live dots for troopers and heroes.
 
 You can buy items with effects your character supports. Upgrades deduct a component you own from their price and reuse its slot.
 
@@ -75,11 +75,13 @@ Sell before leaving the shop to get back the souls you just spent. After you lea
 | Click a filled slot or press Enter on an equipped card | Sell an item |
 | Esc | Close the shop |
 
+Item actives fire while you possess a hero, on the `citadel_bind_item1`–`item4` binds — see Possessing a hero to set them.
+
 ## Movement and abilities
 
 Sandbox players keep their usual controls and can ride ropes and transit lines. With **Deadlock Hero** in the editor you also get Deadlock movement: **WASD** to move, **Space** to jump, **Shift** to dash, **Ctrl** to crouch, **Q** for melee, plus wall jumps, mantles and stamina.
 
-Keys **1–4** cast signature abilities where implemented: Abrams' Sinner's Sacrifice, Charge and Seismic Impact, and Kelvin's Ice Grenade and Ice Path use the game's own numbers, particles and stuns or slows. Heroes without implemented abilities do nothing on those keys yet.
+Keys **1–4** cast signature abilities where implemented: Abrams' Sinner's Sacrifice, Charge and Seismic Impact, and Kelvin's Ice Grenade and Ice Path use the game's own numbers, particles and stuns or slows. Heroes without implemented abilities do nothing on those keys yet. The ability row above the bottom edge draws the game's own art for each cast, with its cooldown and charges.
 
 ## Possessing a hero
 
@@ -89,7 +91,7 @@ The mount reads a `citadel_bind_*` console variable per verb: `jump`, `dash`, `d
 
 ## Known issues
 
-Twenty-one ability casts exist across nine heroes; the rest of the roster needs systems the mount doesn't reach yet (tethers, summons, transformations) or hold-to-charge input. The shop applies its stat keys, runs five active items, five conditional passives and five on-hit procs; item effects that need hero cooperation (teleports, silences) are not implemented. Every implemented cast's sounds are mounted; Haze's Sleep Dagger still plays none because its ability data names no cast or impact event for the mount to play. General surfaces create against the official s&box Deadlock mount's compiled shaders, falling back to s&box's stock shaders when that mount isn't installed; lighting still reads flatter than the game's baked lightmaps, the toon shading on heroes is off, and the mount's bloom layer doesn't reach the native path. The specialised shaders (glass, cosmic veil, smoke) are ported. AI and map rules are incomplete. Animations and particles can differ from Deadlock. Large maps use a lot of memory while loading. Deadlock updates sometimes change file formats. Multiplayer is untested between separate machines.
+Twenty-one ability casts exist across nine heroes; the rest of the roster needs systems the mount doesn't reach yet (tethers, summons, transformations) or hold-to-charge input. The shop applies its stat keys, runs seven active items, eight conditional passives and eight on-hit procs; item effects that need hero cooperation (teleports, silences) are not implemented. General surfaces create against the official s&box Deadlock mount's compiled shaders, falling back to s&box's stock shaders when that mount isn't installed; lighting still reads flatter than the game's baked lightmaps, the toon shading on heroes is off, and the mount's bloom layer doesn't reach the native path. The specialised shaders (glass, cosmic veil, smoke) are ported. AI and map rules are incomplete. Animations and particles can differ from Deadlock. Large maps use a lot of memory while loading. Deadlock updates sometimes change file formats. Multiplayer is untested between separate machines.
 
 ## Development
 
