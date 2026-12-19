@@ -32,15 +32,21 @@ public sealed partial class DeadlockSacrifice
 	{
 		// Use the host deadline so late observers see the same phase. Each strip
 		// completes whole turns and returns to the original UVs at the hit window.
+		float now = Time.Now;
 		float duration = Math.Clamp( Duration, 2, 10 ) / (Fast ? Math.Clamp( FastSpeed, 1, 2 ) : 1);
 		float window = Math.Clamp( Window, 0.1f, 1 );
-		float remaining = Math.Clamp( (Deadline - Time.Now - window) / Math.Max( duration - window, .001f ), 0, 1 );
+		float remaining = Math.Clamp( (Deadline - now - window) / Math.Max( duration - window, .001f ), 0, 1 );
 		foreach ( var reel in reels )
 		{
-			float turns = remaining * remaining * (3 + reel.Index);
-			var transform = new Vector4( 1, 1, 0, turns - MathF.Floor( turns ) );
-			reel.Copy.Set( "g_vAlbedoTransform", transform );
-			reel.Copy.Set( "g_vSelfIllumTransform", transform );
+			// The mounted pbr has no UV transforms, only scroll speeds over engine time
+			// (uv + frac(speed * time)). Write the phase as a speed so the sampler sweeps
+			// the same whole turns and lands back on the original UVs.
+			var speed = Vector2.Zero;
+			if ( remaining > 0 && now > 0 )
+				speed = new Vector2( 0, remaining * remaining * (3 + reel.Index) / now );
+			reel.Copy.Set( "AlbedoScrollSpeed1", speed );
+			reel.Copy.Set( "NormalAndRoughnessScrollSpeed1", speed );
+			reel.Copy.Set( "SelfIllumScrollSpeed1", speed );
 		}
 	}
 
