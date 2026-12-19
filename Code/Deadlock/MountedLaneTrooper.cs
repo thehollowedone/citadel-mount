@@ -194,7 +194,7 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 		// navmesh-only engagement schedule on a mounted lane.
 		bool opposingWave = LaneTeam != 0 && LaneInterval > 0 && selected is CombatEngageSchedule pursuit &&
 			pursuit.Target.IsValid() && Opponent( pursuit.Target.GetComponentInParent<MountedLaneTrooper>() );
-		if ( (opposingWave || selected is CombatPatrolSchedule) && LaneOpponent() is { } opponent )
+		if ( (opposingWave || IsIdle( selected )) && LaneOpponent() is { } opponent )
 		{
 			if ( Time.Now >= nextContact && ContactDamage > 0 &&
 				opponent.WorldPosition.DistanceSquared( WorldPosition ) <= CloseDistance * CloseDistance )
@@ -258,7 +258,7 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 			}
 		}
 
-		if ( !opposingWave && selected is not CombatPatrolSchedule ) return selected;
+		if ( !opposingWave && !IsIdle( selected ) ) return selected;
 		if ( Time.Now < retryPatrol ) return GetSchedule<IdleSchedule>();
 		if ( !routes.IsValid() || !routes.Active )
 		{
@@ -288,6 +288,10 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 		}
 		return selected;
 	}
+
+	// The engine owns the idle handout (IdleBehaviour, post-kill checks, relaxed searches); any
+	// idle-class schedule it offers is lane-patrol time, not just its own wander slot.
+	private static bool IsIdle( BaseSchedule schedule ) => schedule is CombatPatrolSchedule or CombatIdleSchedule;
 
 	private BaseSchedule March( Vector3 destination, float stop, float pace, bool patrol = false )
 	{
