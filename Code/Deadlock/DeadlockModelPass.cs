@@ -8,7 +8,7 @@ namespace Deadlock;
 /// </summary>
 public abstract partial class DeadlockModelPass : Component, Component.ExecuteInEditor
 {
-	protected const string ShaderPath = "shaders/deadlock_pbr.shader";
+	protected const string ShaderPath = "shaders/deadlock/pbr.shader";
 
 	private ModelRenderer _copy;
 	private Model _model;

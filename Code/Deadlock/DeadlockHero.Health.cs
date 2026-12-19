@@ -47,13 +47,31 @@ public sealed partial class DeadlockHero : Component.IDamageable
 		ClearTransientMovement();
 	}
 
+	// The one place max health is composed: the game's base, the flat bonuses, then the gear's percent
+	// (Glass Cannon's -13%) over the whole. Deltas re-compose instead of patching, so the number cannot drift.
+	private float ComposeMaxHealth()
+		=> ((Data.MaxHealth is > 0 and <= 100000 ? Data.MaxHealth : 740) + healthBonus + GearHealth) * HealthFactor;
+
 	private void LoadVitals()
 	{
 		if ( !Networking.IsHost ) return;
 		// Switching profiles preserves the fraction of health remaining, including a knockout.
 		float fraction = MaxHealth > 0 ? Health / MaxHealth : 1;
-		MaxHealth = ((Data.MaxHealth is > 0 and <= 100000 ? Data.MaxHealth : 740) + healthBonus + GearHealth) * HealthFactor;
+		MaxHealth = ComposeMaxHealth();
 		Health = Math.Clamp( fraction, 0, 1 ) * MaxHealth;
+	}
+
+	internal void SetHealthPercent( float percent )
+	{
+		if ( !Networking.IsHost || !float.IsFinite( percent ) ) return;
+		GearHealthPercent = percent;
+		if ( MaxHealth > 0 )
+		{
+			var recomposed = ComposeMaxHealth();
+			var change = recomposed - MaxHealth;
+			MaxHealth = recomposed;
+			if ( Health > 0 ) Health = Math.Clamp( Health + change, 1f, MaxHealth );
+		}
 	}
 
 	internal void SetHealthBonus( float bonus )
@@ -67,8 +85,9 @@ public sealed partial class DeadlockHero : Component.IDamageable
 
 	internal void Heal( float amount )
 	{
+		// The regen amp answers every heal the hero receives - ticks, HoTs, lifesteal - so it lives here once.
 		if ( Networking.IsHost && Active && Health > 0 && float.IsFinite( amount ) && amount > 0 )
-			Health = Math.Min( MaxHealth, Health + amount );
+			Health = Math.Min( MaxHealth, Health + amount * (1 + GearRegenAmp * .01f) );
 	}
 
 	void IDamageable.OnDamage( in DamageInfo hit )
@@ -78,8 +97,12 @@ public sealed partial class DeadlockHero : Component.IDamageable
 			(hit.Attacker.IsValid() && hit.Attacker.Scene != Scene) ) return;
 		if ( TryParry( hit ) ) return;
 		if ( hit.Attacker.IsValid() ) lastAttacker = hit.Attacker;
-		// Spirit-tagged hits answer to spirit resist; everything else the mount fires is bullets.
-		bool spirit = hit.Tags.Has( "spirit" );
+		// Heroes raise no damage events of their own, so the intake applies the statuses' damage-taken
+		// scale here; a hit the attacker already scaled carries the tag and skips it.
+		if ( !hit.Tags.Has( DeadlockStatus.AmplifiedTag ) )
+			hit.Damage *= DeadlockStatus.DamageTakenScale( GameObject );
+		// Spirit- and ability-tagged hits answer to spirit resist; everything else the mount fires is bullets.
+		bool spirit = hit.Tags.Has( "spirit" ) || hit.Tags.Has( "ability" ) || hit.Tags.Has( "status" );
 		float resist = spirit ? GearTechResist : GearBulletResist;
 		if ( !spirit && hit.Attacker.IsValid() &&
 			(hit.Attacker.GetComponentInParent<BaseCombatNpc>() is { Active: true } ||
@@ -152,8 +175,11 @@ public sealed partial class DeadlockHero : Component.IDamageable
 
 		var routes = Scene.GetAllComponents<DeadlockLaneRoutes>().FirstOrDefault( r => r.Active );
 		if ( routes.IsValid() && routes.Winner > 0 ) return;
+		// A self-kill feeds the other side, the way the game pays a suicide.
+		var creditTeam = DeadlockLaneRoutes.TeamFor( attacker );
+		if ( attacker == GameObject ) creditTeam = 5 - creditTeam;
 		if ( routes.IsValid() && routes.RoundLive )
-			DeadlockSouls.LaunchLane( station, WorldPosition, WorldRotation.Right, DeadlockLaneRoutes.TeamFor( attacker ), KillSouls, attacker, heroKill: true );
+			DeadlockSouls.LaunchLane( station, WorldPosition, WorldRotation.Right, creditTeam, KillSouls, attacker, heroKill: true );
 		else
 			DeadlockSouls.Launch( station, WorldPosition, WorldRotation.Right );
 	}

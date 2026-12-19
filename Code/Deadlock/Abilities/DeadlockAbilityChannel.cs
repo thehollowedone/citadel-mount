@@ -7,9 +7,9 @@ namespace Deadlock;
 /// while the hero keeps moving at the game's channel movement, and the game's interrupting states
 /// (<c>m_bitsInterruptingStates</c>, read as far as this package's states reach - a stun, a hold) end it early.
 /// The game's cooldown rules for a broken channel ride along as <see cref="CooldownRefundScale"/> (its
-/// REFUND_FULL and REFUND_HALF_COOLDOWN_ON_CHANNEL_INTERRUPT bits) for the hero's cooldown work to read, and
-/// HOLDS_AT_MAX_CHANNEL as <see cref="HoldsAtMax"/>; no slot cooldown exists yet to give them to, so the base
-/// still ends a held channel at its duration.
+/// REFUND_FULL and REFUND_HALF_COOLDOWN_ON_CHANNEL_INTERRUPT bits): the hero hands the interrupted slot its
+/// refund. HOLDS_AT_MAX_CHANNEL rides as <see cref="HoldsAtMax"/>; with no verb to release a held channel, the
+/// base still ends one at its duration.
 /// </summary>
 public abstract class DeadlockAbilityChannel : DeadlockAbility
 {
@@ -56,6 +56,8 @@ public abstract class DeadlockAbilityChannel : DeadlockAbility
 		if ( Hero.KnockedOut || Interrupts() )
 		{
 			Interrupted = true;
+			if ( CooldownRefundScale > 0f )
+				Hero.RefundChannelCooldown( Slot, CooldownRefundScale );
 			Finish();
 			return;
 		}

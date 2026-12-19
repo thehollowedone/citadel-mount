@@ -89,7 +89,7 @@ public sealed partial class DeadlockHero : Component
 	/// <summary>
 	/// For testing: stamina never runs out.
 	/// </summary>
-	[Property, Group( "Testing" )] public bool InfiniteStamina { get; set; } = true;
+	[Property, Group( "Testing" )] public bool InfiniteStamina { get; set; } = false;
 
 	/// <summary>
 	/// Draws a crosshair and the stamina pips under it.
@@ -296,6 +296,9 @@ public sealed partial class DeadlockHero : Component
 		public bool PrimaryHeld;
 		public bool Reload;
 		public int Signature;
+
+		/// <summary>The item-active keys pressed this update: bit 0 is the first registered active.</summary>
+		public int ActiveItems;
 		public bool MeleePressed;
 		public bool MeleeHeld;
 		public bool Use;
@@ -616,7 +619,9 @@ public sealed partial class DeadlockHero : Component
 		var regen = Data.StaminaRegenPerSecond * (staminaPenaltyTime > 0f ? 1f - Data.WallJumpStaminaRegenReduction : 1f);
 		regen *= 1 + BridgeStat( "MODIFIER_VALUE_STAMINA_REGEN_PER_SECOND_PERCENTAGE" ) * .01f;
 		regen *= DeadlockVents.Movement( GameObject ).Recovery;
-		regen /= MathF.Max( .1f, 1 - GearRecovery * .01f );
+		// Improved Stamina's gear value is the game's regen-per-second percentage (its own display type),
+		// the same shape as the bridge stat above it.
+		regen *= 1 + GearRecovery * .01f;
 		Stamina = MathF.Min( Data.Stamina + GearStamina + BridgeStat( "MODIFIER_VALUE_STAMINA" ), Stamina + regen * dt );
 		staminaPenaltyTime -= dt;
 		timeSinceWallJump += recovery;
@@ -848,7 +853,7 @@ public sealed partial class DeadlockHero : Component
 	private bool TryWallJump( Vector3 wishDirection )
 	{
 		// The first wall jumps in a jump are free, the next ones cost stamina; either way the hero needs some left.
-		var cost = wallJumps < FreeWallJumps ? 0f : wallJumps >= 1 ? WallJumpStaminaCost : InitialWallJumpStaminaCost;
+		var cost = wallJumps < FreeWallJumps ? 0f : WallJumpStaminaCost;
 		if ( Stamina - cost <= 0f || !FindWall( out var normal, out var point ) )
 			return false;
 

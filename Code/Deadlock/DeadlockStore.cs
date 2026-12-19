@@ -498,6 +498,8 @@ public sealed partial class DeadlockStore : Component
 				cooldown += sums.Cooldown;
 				techPower += sums.Spirit;
 
+				// The percent lands first: SetGearHealth scales its delta by the current factor.
+				hero.SetHealthPercent( Math.Clamp( healthPercent, -90, 100 ) );
 				hero.SetGearHealth( hp, purchased );
 				hero.GearSprint = sprint;
 				hero.GearStamina = stamina;
@@ -544,7 +546,7 @@ public sealed partial class DeadlockStore : Component
 			// Chonky's no-damage regen ticks with the rest of it.
 			if ( actives.IsValid() )
 				rate += actives.NoDamageRegen( hero.MaxHealth );
-			if ( rate > 0 ) hero.Heal( rate * (1 + hero.GearRegenAmp * .01f) * Time.Delta );
+			if ( rate > 0 ) hero.Heal( rate * Time.Delta );
 		}
 
 		private void TickStock()
@@ -605,6 +607,8 @@ public sealed partial class DeadlockStore : Component
 				hero.GearFireRate = hero.GearReloadSpeed = hero.GearCooldownReduction = hero.GearLifesteal = hero.GearAttackRangePercent = 0;
 				hero.GearCloseRange = hero.GearCloseRangeDistance = hero.GearLongRange = hero.GearLongRangeDistance = 0;
 				hero.GearNonPlayerDamage = hero.GearNonPlayerResist = 0;
+				hero.GearMeleeDamage = 0;
+				hero.SetHealthPercent( 0 );
 				actives?.Sync( [], owner );
 			}
 			else Shift( -health, -appliedSpeed );

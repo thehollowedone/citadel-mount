@@ -33,7 +33,7 @@ public sealed class DeadlockBloomLayer : DeadlockModelPass
 	public static bool HasBloom( Model model ) => model.Materials.Any( Blooms );
 
 	private static bool Blooms( Material material ) => material is not null
-		&& material.Shader?.ResourcePath is ShaderPath or "shaders/deadlock_parallax_layered.shader"
+		&& material.Shader?.ResourcePath is ShaderPath or "shaders/deadlock/environment_parallax_layered.shader"
 		&& material.GetVector4( "g_flBloomAmount" ).x > 0;
 
 	/// <summary>

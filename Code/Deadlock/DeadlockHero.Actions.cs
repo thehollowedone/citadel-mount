@@ -127,6 +127,11 @@ public sealed partial class DeadlockHero
 			}
 		}
 		if ( MoveState == HeroMoveState.Mantle || meleePhase != MeleePhase.None || actionDelay > 0 || DeadlockStatus.IsStunned( GameObject ) ) return;
+		// Item actives are the game's instant casts: their bind presses fire whatever they can.
+		if ( input.ActiveItems is not 0 && GetComponent<DeadlockItemActives>() is { } items )
+			for ( var i = 0; i < 4; i++ )
+				if ( (input.ActiveItems & (1 << i)) != 0 )
+					items.Use( i );
 		if ( input.Signature is >= 1 and <= 4 )
 		{
 			var index = input.Signature - 1;
@@ -255,5 +260,20 @@ public sealed partial class DeadlockHero
 		}
 		signatureTimers[index] = MathF.Max( 0, skill.Cooldown *
 			(1 - (GearCooldownReduction + BridgeStat( "MODIFIER_VALUE_COOLDOWN_REDUCTION_PERCENTAGE" )) * .01f) );
+	}
+
+	/// <summary>
+	/// A broken channel hands part of its slot's cooldown back, the game's REFUND_FULL / REFUND_HALF bits: the
+	/// remaining timer shrinks by the channel's refund scale.
+	/// </summary>
+	internal void RefundChannelCooldown( DeadlockHeroData.Slot slot, float scale )
+	{
+		if ( !Networking.IsHost || Data?.Signatures is not { } signatures || scale <= 0f ) return;
+		for ( var i = 0; i < signatures.Count && i < signatureTimers.Length; i++ )
+			if ( ReferenceEquals( signatures[i], slot ) )
+			{
+				signatureTimers[i] *= 1 - Math.Clamp( scale, 0f, 1f );
+				return;
+			}
 	}
 }

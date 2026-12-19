@@ -52,6 +52,7 @@ public sealed class DeadlockAbilitySacrifice : DeadlockAbility
 		foreach ( var ally in Hero.Scene.GetAllComponents<DeadlockHero>() )
 		{
 			if ( !ally.IsValid() || ally == Hero || ally.KnockedOut ) continue;
+			if ( !IsEnemy( ally.GameObject ) ) continue;
 			if ( ally.WorldPosition.Distance( Hero.WorldPosition ) > reach ) continue;
 			ally.Heal( share );
 		}

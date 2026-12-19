@@ -21,6 +21,15 @@ public abstract class DeadlockAbility
 	protected DeadlockHero Hero { get; }
 	protected DeadlockHeroData.Slot Slot { get; }
 
+	private DeadlockStore store;
+
+	/// <summary>The pawn's store, for the team checks the game's area effects and heals obey.</summary>
+	protected DeadlockStore Store => store ??= Hero.Scene.GetAllComponents<DeadlockStore>().FirstOrDefault( s => s.Active );
+
+	/// <summary>Whether a target is on another team (the game's abilities never damage or slow their own side).</summary>
+	protected bool IsEnemy( GameObject target )
+		=> Store is not { } team || team.Team( target ) != team.Team( Hero.GameObject );
+
 	/// <summary>
 	/// The hero's spirit from its mounted gear, read once at the cast. Scales the casts' damage and healing the
 	/// game's way, per the scale function on each property.
@@ -92,6 +101,7 @@ public abstract class DeadlockAbility
 			if ( !target.IsValid() || target == Hero.GameObject || target.IsDescendant( Hero.GameObject ) ) continue;
 			if ( target.GetComponentInParent<Component.IDamageable>() is not { } receiver ) continue;
 			if ( height > 0f && target.WorldPosition.z - center.z > height ) continue;
+			if ( !IsEnemy( target ) ) continue;
 
 			var hit = new DamageInfo { Attacker = Hero.GameObject, Position = target.WorldPosition, Damage = damage };
 			hit.Tags.Add( "ability" );
@@ -115,6 +125,7 @@ public abstract class DeadlockAbility
 			if ( !target.IsValid() || target == Hero.GameObject || target.IsDescendant( Hero.GameObject ) ) continue;
 			if ( target.GetComponentInParent<Component.IDamageable>() is null ) continue;
 			if ( height > 0f && target.WorldPosition.z - center.z > height ) continue;
+			if ( !IsEnemy( target ) ) continue;
 
 			DeadlockStatus.Apply( target, status );
 		}

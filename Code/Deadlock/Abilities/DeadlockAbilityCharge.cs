@@ -101,7 +101,7 @@ public sealed class DeadlockAbilityCharge : DeadlockAbility
 
 	private BBox ChargeHull()
 	{
-		var radius = MathF.Max( Property( "ChargeRadius", 2.2f ), 4f );
+		var radius = MathF.Max( Property( "ChargeRadius", 2.2f * DeadlockHeroData.UnitsPerMeter ), 4f );
 		return new BBox( new Vector3( -radius, -radius, 0f ), new Vector3( radius, radius, Hero.StandingHeight * 0.8f ) );
 	}
 

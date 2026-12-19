@@ -21,7 +21,7 @@ internal sealed class RenderBlobs : ParticleFunctionRenderer
 		if ( !string.Equals( parse.Data.GetStringProperty( "m_hMaterial" )?.Replace( '\\', '/' ), Wax, StringComparison.OrdinalIgnoreCase ) )
 			return null;
 		var material = Sandbox.Material.Load( DeadlockMounts.Path( Wax ) );
-		return material.IsValid() && material.Shader?.ResourcePath == "shaders/deadlock_pbr.shader"
+		return material.IsValid() && material.Shader?.ResourcePath is "shaders/deadlock/pbr.shader" or "shaders/deadlock_pbr.shader"
 			? new RenderBlobs( parse, material ) : null;
 	}
 

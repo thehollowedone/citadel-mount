@@ -33,6 +33,7 @@ public sealed class DeadlockAbilityFlog : DeadlockAbility
 			if ( hits >= TargetLimit ) break;
 			if ( !target.IsValid() || target == Hero.GameObject || target.IsDescendant( Hero.GameObject ) ) continue;
 			if ( target.GetComponentInParent<Component.IDamageable>() is not { } victim ) continue;
+			if ( !IsEnemy( target ) ) continue;
 
 			var toVictim = (target.WorldPosition + Vector3.Up * 32f) - (Hero.WorldPosition + Vector3.Up * (Hero.StandingHeight * 0.6f));
 			if ( toVictim.Length > Slot.Range + 64f ) continue;

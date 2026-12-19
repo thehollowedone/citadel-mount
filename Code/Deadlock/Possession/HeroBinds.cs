@@ -41,10 +41,15 @@ public static class HeroBinds
 	internal static readonly Verb Ability2 = new( "ability2", ["Slot2"] );
 	internal static readonly Verb Ability3 = new( "ability3", ["Slot3"] );
 	internal static readonly Verb Ability4 = new( "ability4", ["Slot4"] );
+	// The item actives have no host actions; they stay unbound until citadel_bind_item1..4 name a key.
+	internal static readonly Verb Item1 = new( "item1", [] );
+	internal static readonly Verb Item2 = new( "item2", [] );
+	internal static readonly Verb Item3 = new( "item3", [] );
+	internal static readonly Verb Item4 = new( "item4", [] );
 	// Empty defaults: eject answers to holding use instead, unless bound.
 	internal static readonly Verb Eject = new( "eject", [] );
 
-	internal static readonly Verb[] All = [Jump, Dash, Duck, Attack, Primary, Melee, Reload, Use, Zoom, Ability1, Ability2, Ability3, Ability4, Eject];
+	internal static readonly Verb[] All = [Jump, Dash, Duck, Attack, Primary, Melee, Reload, Use, Zoom, Ability1, Ability2, Ability3, Ability4, Item1, Item2, Item3, Item4, Eject];
 
 	/// <summary>Set by the mount on mount; reads one of the convars above. Null leaves every verb at its default.</summary>
 	public static Func<string, string> Read;

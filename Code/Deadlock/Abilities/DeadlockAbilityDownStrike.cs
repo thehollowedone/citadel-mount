@@ -64,11 +64,14 @@ public sealed class DeadlockAbilityDownStrike : DeadlockAbility
 		Play( ImpactParticle, at, Rotation.Identity, false );
 		PlaySound( ExplosionSound, at );
 
-		// The game pays by the meter of fall, up to its own primary range of it.
+		// The game pays by the meter of fall, up to its own primary range of it (the VData keeps that range
+		// in meters, "25m", which the property reader hands back in game units).
 		var fall = MathF.Max( peak - at.z, 0f ) / DeadlockHeroData.UnitsPerMeter;
+		var cap = Property( "StompDamagePrimaryRange" ) / DeadlockHeroData.UnitsPerMeter;
+		if ( cap <= 0f ) cap = 25f;
 		var damage = Scaled( "StompDamage", Property( "StompDamage" ) )
 			+ Scaled( "StompDamagePerMeterPrimary", Property( "StompDamagePerMeterPrimary" ) )
-				* MathF.Min( fall, Property( "StompDamagePrimaryRange", 25f ) );
+				* MathF.Min( fall, cap );
 		DamageArea( at, Property( "Radius", 10f * DeadlockHeroData.UnitsPerMeter ), damage );
 		Finish();
 	}

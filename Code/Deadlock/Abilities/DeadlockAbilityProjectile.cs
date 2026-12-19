@@ -257,6 +257,7 @@ public abstract class DeadlockAbilityProjectile : DeadlockAbility
 		{
 			if ( !target.IsValid() || target == Hero.GameObject || target.IsDescendant( Hero.GameObject ) ) continue;
 			if ( target.GetComponentInParent<Component.IDamageable>() is null ) continue;
+			if ( !IsEnemy( target ) ) continue;
 			stuck = true;
 			velocity = Vector3.Zero;
 			projectile.SetParent( target, true );

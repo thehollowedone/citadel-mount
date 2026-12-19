@@ -191,6 +191,10 @@ public sealed partial class HeroPossession : Component, Component.IPressable, IC
 				: binds.Pressed( connection, HeroBinds.Ability2 ) ? 2
 				: binds.Pressed( connection, HeroBinds.Ability3 ) ? 3
 				: binds.Pressed( connection, HeroBinds.Ability4 ) ? 4 : 0,
+			ActiveItems = (binds.Pressed( connection, HeroBinds.Item1 ) ? 1 : 0)
+				| (binds.Pressed( connection, HeroBinds.Item2 ) ? 2 : 0)
+				| (binds.Pressed( connection, HeroBinds.Item3 ) ? 4 : 0)
+				| (binds.Pressed( connection, HeroBinds.Item4 ) ? 8 : 0),
 		};
 	}
 

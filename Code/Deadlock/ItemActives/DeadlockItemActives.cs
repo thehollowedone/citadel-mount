@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Sandbox.Npcs;
 
 namespace Deadlock;
 
@@ -51,6 +52,8 @@ public sealed class DeadlockItemActives : Component
 		public KVObject Data;
 		public float Cooldown;
 		public float ReadyAt;
+		// The order the item was first registered in, what the actives' indices mean across sells.
+		public int Sequence;
 	}
 
 	private sealed class Conditional
@@ -110,6 +113,7 @@ public sealed class DeadlockItemActives : Component
 
 	// Timers survive a resync: buying a fifth item must not reset the fourth's cooldown.
 	private readonly Dictionary<string, ActiveEntry> activeEntries = new( StringComparer.OrdinalIgnoreCase );
+	private int nextSequence;
 	private readonly Dictionary<string, Conditional> conditionals = new( StringComparer.OrdinalIgnoreCase );
 	private readonly Dictionary<string, KillStacks> killStacks = new( StringComparer.OrdinalIgnoreCase );
 	private readonly List<ActiveEntry> activeOrder = [];
@@ -173,12 +177,15 @@ public sealed class DeadlockItemActives : Component
 
 	/// <summary>
 	/// A weapon hit by the pawn's own hand: the bullet volley and the melee strike report here, and the items'
-	/// on-hit procs answer. Ability and area damage stay out of it - the game's proc items are weapon mods.
+	/// on-hit procs answer. Only living enemy units proc - props, balls, allies and corpses don't, and ability
+	/// or area damage stays out of it (the game's proc items are weapon mods).
 	/// </summary>
 	public static void NotifyHit( GameObject attacker, GameObject victim, float damage, bool melee )
 	{
 		if ( !Networking.IsHost || !attacker.IsValid() || !victim.IsValid() || damage <= 0f ) return;
 		if ( attacker.GetComponentInParent<DeadlockItemActives>() is not { } actives || !actives.IsValid() ) return;
+		if ( victim.GetComponentInParent<DeadlockHero>() is not { Active: true } &&
+			victim.GetComponentInParent<BaseCombatNpc>() is not { Active: true } ) return;
 		actives.ApplyProcs( victim, damage, melee );
 	}
 
@@ -199,14 +206,15 @@ public sealed class DeadlockItemActives : Component
 	/// <summary>
 	/// A hero died: whatever the victim stacked is gone, a hero killer banks a stack of their own, and the
 	/// kill feed and scoreboard hear about it. Called from the hero's death path before the orb routing, so
-	/// free play and postgame kills count alike.
+	/// free play and postgame kills count alike. A self-kill banks nothing.
 	/// </summary>
 	public static void OnHeroKilled( GameObject victim, GameObject killer )
 	{
 		if ( !Networking.IsHost || !victim.IsValid() ) return;
 		if ( victim.GetComponentInParent<DeadlockItemActives>() is { } fallen && fallen.IsValid() )
 			fallen.LoseKillStacks();
-		if ( killer.IsValid() && killer.GetComponentInParent<DeadlockItemActives>() is { } killer_actives && killer_actives.IsValid() )
+		if ( killer.IsValid() && killer != victim &&
+			killer.GetComponentInParent<DeadlockItemActives>() is { } killer_actives && killer_actives.IsValid() )
 			killer_actives.GainKillStack();
 		DeadlockHudFeed.HeroDeath( victim, killer, Time.Now );
 	}
@@ -216,6 +224,7 @@ public sealed class DeadlockItemActives : Component
 		foreach ( var proc in procs )
 		{
 			if ( proc.Melee != melee ) continue;
+			if ( store is { } team && team.Team( victim ) == team.Team( GameObject ) ) continue;
 			if ( proc.SlowPercent > 0f && proc.SlowDuration > 0f )
 				DeadlockStatus.Apply( victim, new DeadlockStatusSpec
 				{
@@ -374,6 +383,8 @@ public sealed class DeadlockItemActives : Component
 			if ( !blast.Hit.Add( target ) ) continue;
 			if ( target.GetComponentInParent<Component.IDamageable>() is not { } receiver ) continue;
 			if ( blast.Height > 0f && target.WorldPosition.z - blast.Origin.z > blast.Height ) continue;
+			// The game's actives never touch their own side.
+			if ( store is { } team && team.Team( target ) == team.Team( GameObject ) ) continue;
 
 			if ( blast.Damage > 0f )
 			{
@@ -511,7 +522,7 @@ public sealed class DeadlockItemActives : Component
 				{
 					if ( !activeEntries.TryGetValue( key, out var entry ) )
 					{
-						entry = new ActiveEntry { Key = key, Cooldown = DeadlockHeroData.AbilityProperty( data, "AbilityCooldown", 0f ) };
+						entry = new ActiveEntry { Key = key, Cooldown = DeadlockHeroData.AbilityProperty( data, "AbilityCooldown", 0f ), Sequence = nextSequence++ };
 						activeEntries[key] = entry;
 					}
 					entry.Data = data;
@@ -540,6 +551,10 @@ public sealed class DeadlockItemActives : Component
 				}
 			}
 		}
+
+		// The actives' indices are the bindings the player learns: order them by when each was first registered,
+		// so selling one never reshuffles the rest onto other keys.
+		activeOrder.Sort( ( a, b ) => a.Sequence.CompareTo( b.Sequence ) );
 
 		// Sold items leave the registry; a pawn with none left has no use for the component.
 		foreach ( var key in activeEntries.Keys )
