@@ -6,32 +6,50 @@ namespace Sandbox.Mounting.Deadlock;
 
 internal static class MountedPlant
 {
-	// Explicit models for Midtown's ordinary camp slots. No discovery by filename or NPC class.
-	internal static IEnumerable<(string Slug, string Title, string ModelPath)> Catalog { get; } =
-	[
-		("jungle_plant", "Jungle Plant", "models/npc_units/neutral_plant_small_01/neutral_plant_small_01.vmdl"),
-		("jungle_plant_large", "Large Jungle Plant", "models/npc_units/neutral_plant_large_01/neutral_plant_large_01.vmdl"),
-		("barrel_mimic", "Barrel Mimic", "models/npc_units/neutral_barrel_mimic_01/neutral_barrel_mimic_01.vmdl"),
-		("barrel_mimic_02", "Barrel Mimic 2", "models/npc_units/neutral_barrel_mimic_02/neutral_barrel_mimic_02.vmdl"),
-		("drain_creature", "Drain Creature", "models/npc/neutral_drain_creature/neutral_drain_creature.vmdl"),
-		("drain_creature_large", "Large Drain Creature", "models/npc/neutral_drain_creature/neutral_drain_creature_large.vmdl"),
-		("lantern", "Lantern", "models/npc_units/neutral_ct_lanterns/neutral_ct_lantern.vmdl"),
-		("lantern_elite", "Elite Lantern", "models/npc_units/neutral_ct_lanterns/neutral_ct_lantern_elite.vmdl"),
-		("bookmoth", "Book Moth", "models/npc_units/neutral_library_bookmoth/neutral_library_bookmoth.vmdl"),
-		("library_watcher", "Library Watcher", "models/npc_units/neutral_library_watcher_01/neutral_library_watcher_01.vmdl"),
-		("mushroom", "Mushroom", "models/npc_units/neutral_mushroom_small_01/neutral_mushroom_small_01.vmdl"),
-		("mushroom_large", "Large Mushroom", "models/npc_units/neutral_mushroom_large_01/neutral_mushroom_large_01.vmdl"),
-		("specimen", "Specimen", "models/npc_units/neutral_specimens/neutral_specimen_01.vmdl"),
-		("puppeteer", "Theatre Puppeteer", "models/npc_units/neutral_theatre_puppeteer_01/neutral_theatre_puppeteer_01.vmdl"),
-		("puppeteer_02", "Theatre Puppeteer 2", "models/npc_units/neutral_theatre_puppeteer_02/neutral_theatre_puppeteer_02.vmdl"),
-		("puppeteer_03", "Theatre Puppeteer 3", "models/npc_units/neutral_theatre_puppeteer_03/neutral_theatre_puppeteer_03.vmdl"),
-		("underhand", "Underhand", "models/npc_units/neutral_underhand_01/neutral_underhand_01.vmdl"),
-	];
+	/// <summary>
+	/// Builds a neutral camp unit as the spawn menu prefab: the game's model at the tier's scale, with the
+	/// camp profile (health, bounty, melee, ability) the game's VData gives that tier.
+	/// </summary>
+	internal static void Build( DeadlockMount host, MountedNeutral unit )
+	{
+		if ( Model.Load( global::Deadlock.DeadlockMounts.Path( unit.ModelPath ) ) is not { IsValid: true, IsError: false } model )
+			throw new InvalidOperationException( $"Cannot create {unit.Title} from {unit.ModelPath}." );
 
-	private static readonly Dictionary<string, string> Slugs = Catalog.ToDictionary( x => x.ModelPath, x => x.Slug, StringComparer.OrdinalIgnoreCase );
+		var root = new GameObject( false, unit.Title );
+		root.Tags.Add( "npc" );
+		root.LocalScale = Vector3.One * unit.Scale;
+		var body = new GameObject( true, "Body" );
+		body.SetParent( root, false );
+		var renderer = body.Components.Create<SkinnedModelRenderer>();
+		renderer.Model = model;
+		renderer.UseAnimGraph = false;
+		var animator = body.Components.Create<DeadlockAnimator>();
+		animator.Renderer = renderer;
+		animator.PlayInEditor = false;
 
-	internal static string FindSlug( string modelPath ) =>
-		string.IsNullOrEmpty( modelPath ) ? null : Slugs.GetValueOrDefault( CompiledWorld.NormalizePath( modelPath ) );
+		var height = Math.Clamp( model.Bounds.Size.z, 24f, 220f );
+		var radius = Math.Clamp( height * 0.24f, 6f, 48f );
+		var hull = root.Components.Create<CapsuleCollider>();
+		hull.Radius = radius;
+		hull.Start = Vector3.Up * radius;
+		hull.End = Vector3.Up * (height - radius);
+		var rigidbody = root.Components.Create<Rigidbody>();
+		rigidbody.MotionEnabled = false;
+		rigidbody.Gravity = false;
+		// The tier's scale multiplies the drawn volume, and the body only knows the mass it's given.
+		rigidbody.MassOverride = MountedMass.ForBounds( model.Bounds * unit.Scale, "flesh" );
+		root.Components.Create<AnimationLayer>().EnableFootstepSounds = false;
+		var senses = root.Components.Create<SensesLayer>();
+		senses.HearingRange = 0;
+		senses.FieldOfView = 360;
+		var npc = root.Components.Create<MountedPlantNpc>();
+		npc.DisplayName = unit.Title;
+		npc.Renderer = renderer;
+		npc.Animator = animator;
+		npc.EyeHeight = height * 0.75f;
+		npc.Configure( ReadProfile( host, unit.Key ), null, null );
+		root.Enabled = true;
+	}
 
 	internal static DeadlockNeutralProfile ReadProfile( DeadlockMount host, string key, float tether = -1 )
 	{
@@ -86,43 +104,5 @@ internal static class MountedPlant
 		p.Radius = ability.GetFloat( "m_flExplodeRadius", ability.GetFloat( "m_flImpactEffectRadius",
 			self?.GetFloat( "m_flRadius", p.Reach ) ?? 0 ) );
 		return p;
-	}
-
-	internal static void Build( DeadlockMount host, string title, string modelPath )
-	{
-		if ( FindSlug( modelPath ) is not { } slug || Model.Load( global::Deadlock.DeadlockMounts.Path( modelPath ) ) is not { IsValid: true, IsError: false } model )
-			throw new InvalidOperationException( $"Cannot create {title} from {modelPath}." );
-
-		var root = new GameObject( false, title );
-		root.Tags.Add( "npc" );
-		var body = new GameObject( true, "Body" );
-		body.SetParent( root, false );
-		var renderer = body.Components.Create<SkinnedModelRenderer>();
-		renderer.Model = model;
-		renderer.UseAnimGraph = false;
-		var animator = body.Components.Create<DeadlockAnimator>();
-		animator.Renderer = renderer;
-		animator.PlayInEditor = false;
-
-		var height = Math.Clamp( model.Bounds.Size.z, 24f, 220f );
-		var radius = Math.Clamp( height * 0.24f, 6f, 48f );
-		var hull = root.Components.Create<CapsuleCollider>();
-		hull.Radius = radius;
-		hull.Start = Vector3.Up * radius;
-		hull.End = Vector3.Up * (height - radius);
-		var rigidbody = root.Components.Create<Rigidbody>();
-		rigidbody.MotionEnabled = false;
-		rigidbody.Gravity = false;
-		root.Components.Create<AnimationLayer>().EnableFootstepSounds = false;
-		var senses = root.Components.Create<SensesLayer>();
-		senses.HearingRange = 0;
-		senses.FieldOfView = 360;
-		var npc = root.Components.Create<MountedPlantNpc>();
-		npc.DisplayName = title;
-		npc.Renderer = renderer;
-		npc.Animator = animator;
-		npc.EyeHeight = height * 0.75f;
-		npc.Configure( ReadProfile( host, host.FindNeutral( modelPath ) ), null, null );
-		root.Enabled = true;
 	}
 }

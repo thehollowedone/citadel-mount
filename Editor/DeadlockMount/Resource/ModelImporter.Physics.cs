@@ -37,7 +37,16 @@ internal sealed partial class ModelImporter
 				continue;
 
 			var boneName = ResolveBone( part.BoneName, boneNames );
-			var mass = BreakablePieces.BodyMass( model.Name, part.Mass, MountedBreakable.Supports );
+			var mass = BreakablePieces.BodyMass( model.Name, part.Mass, MountedBreakable.IsPiece );
+			// Unauthored masses become the shape's own volume at its material's density, rather than
+			// whatever the engine assumes for a prop of unknown make.
+			if ( mass <= 0 )
+			{
+				var info = GetShapeInfos( part ).FirstOrDefault();
+				var hashes = physics.SurfacePropertyHashes;
+				mass = MountedMass.ForShapes( part,
+					mount.SurfaceClassName( info.SurfaceIndex >= 0 && info.SurfaceIndex < hashes.Length ? hashes[info.SurfaceIndex] : 0 ) );
+			}
 			var body = builder.AddBody( mass, GetPartSurface( physics, part ), boneName )
 				.SetDamping( part.LinearDamping, part.AngularDamping )
 				.SetInertiaScale( part.InertiaScale > 0 && float.IsFinite( part.InertiaScale ) ? part.InertiaScale : 1 );

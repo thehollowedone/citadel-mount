@@ -111,7 +111,7 @@ try
     var healed=Health();
     bool single=healed>53 && healed<54;
     bool hidden=v.Concealed(player,outside) && v.Status(player)=="Concealed in steam";
-    var prefab=PrefabFile.Load("mount://citadel/entities/npcs/jungle_plant.prefab");
+    var prefab=PrefabFile.Load("mount://citadel/entities/npcs/neutral_plant_weak.prefab");
     var unit=GameObject.Clone(prefab,new CloneConfig{Transform=new Transform(outside.WorldPosition+Vector3.Up),StartEnabled=false});
     unit.NetworkSpawn(true,null);
     Tick(2);

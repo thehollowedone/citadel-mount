@@ -6,38 +6,86 @@ using System.Globalization;
 
 namespace Sandbox.Mounting.Deadlock;
 
+internal enum MountedNpcRole
+{
+	/// <summary>A lane trooper: the lane controller's body, with a sandbox brain for menu spawns.</summary>
+	Lane,
+	/// <summary>A fighting NPC the menu spawns directly.</summary>
+	Plain,
+	/// <summary>A practice champion that supports or strikes other NPCs.</summary>
+	Champion,
+	/// <summary>An ambient creature that wanders and can be fought but starts none.</summary>
+	Critter,
+	/// <summary>A flying creature.</summary>
+	Bird,
+}
+
+/// <summary>One NPC the spawn menu lists, from a model the mount has verified.</summary>
+internal sealed record MountedNpcEntry(
+	string Slug, string Title, string ModelPath, bool Friendly, MountedNpcRole Role,
+	string Group = null, string IdleClip = null, string RunClip = null, bool Healing = false );
+
 /// <summary>Builds NPCs in the temporary scene owned by the mount's prefab builder.</summary>
 internal static class MountedNpc
 {
 	private const string Trooper = "models/npc/trooper/trooper_humanoid.vmdl";
 	private const string Heavy = "models/npc/trooper/trooper_melee.vmdl";
+	private const string Medic = "models/npc/medic/medic_model.vmdl";
 	private const string Pigeon = "models/npc_units/neutral_pigeon/neutral_pigeon.vmdl";
 
-	internal static IEnumerable<(string Slug, string Title, string ModelPath, bool Friendly)> Catalog { get; } =
+	internal static IEnumerable<MountedNpcEntry> Catalog { get; } =
 	[
-		("trooper", "Trooper", Trooper, false),
-		("trooper_ally", "Trooper (Ally)", Trooper, true),
-		("heavy_trooper", "Heavy Trooper", Heavy, false),
-		("heavy_trooper_ally", "Heavy Trooper (Ally)", Heavy, true),
-		("medic_trooper", "Medic Trooper", Trooper, false),
-		("medic_trooper_ally", "Medic Trooper (Ally)", Trooper, true),
-		("bellkeeper", "Bellkeeper (Ally)", Heavy, true),
-		("bellkeeper_rival", "Bellkeeper (Rival)", Heavy, false),
-		("stormweaver", "Stormweaver (Ally)", Trooper, true),
-		("stormweaver_rival", "Stormweaver (Rival)", Trooper, false),
-		("neutral_pigeon", "Neutral Pigeon", Pigeon, false),
+		new( "trooper", "Trooper", Trooper, false, MountedNpcRole.Lane ),
+		new( "trooper_ally", "Trooper (Ally)", Trooper, true, MountedNpcRole.Lane ),
+		new( "trooper_amber", "Trooper (Amber)", Trooper, false, MountedNpcRole.Lane, Group: "Amber" ),
+		new( "trooper_sapphire", "Trooper (Sapphire)", Trooper, false, MountedNpcRole.Lane, Group: "Sapphire" ),
+		new( "heavy_trooper", "Heavy Trooper", Heavy, false, MountedNpcRole.Lane ),
+		new( "heavy_trooper_ally", "Heavy Trooper (Ally)", Heavy, true, MountedNpcRole.Lane ),
+		new( "heavy_trooper_amber", "Heavy Trooper (Amber)", Heavy, false, MountedNpcRole.Lane, Group: "Amber" ),
+		new( "heavy_trooper_sapphire", "Heavy Trooper (Sapphire)", Heavy, false, MountedNpcRole.Lane, Group: "Sapphire" ),
+		new( "medic_trooper", "Medic Trooper", Medic, false, MountedNpcRole.Lane, Group: "EnemyMedic" ),
+		new( "medic_trooper_ally", "Medic Trooper (Ally)", Medic, true, MountedNpcRole.Lane, Group: "FriendlyMedic" ),
+		new( "bellkeeper", "Bellkeeper (Ally)", Heavy, true, MountedNpcRole.Champion, Healing: true ),
+		new( "bellkeeper_rival", "Bellkeeper (Rival)", Heavy, false, MountedNpcRole.Champion, Healing: true ),
+		new( "stormweaver", "Stormweaver (Ally)", Trooper, true, MountedNpcRole.Champion ),
+		new( "stormweaver_rival", "Stormweaver (Rival)", Trooper, false, MountedNpcRole.Champion ),
+		new( "neutral_pigeon", "Neutral Pigeon", Pigeon, false, MountedNpcRole.Bird ),
+		new( "hideout_cat", "Hideout Cat", "models/abilities/nano_catform_model.vmdl", true, MountedNpcRole.Critter,
+			IdleClip: "cat_groom_01", RunClip: "nano_cat_run_n" ),
+		new( "hideout_rabbit", "Hideout Rabbit", "models/abilities/rabbit/rabbit.vmdl", true, MountedNpcRole.Critter,
+			IdleClip: "rabbit_idle", RunClip: "rabbit_run" ),
+		new( "gloom_spiderling", "Gloom Spiderling", "models/abilities/strangling_gloom_spiderling/strangling_gloom_spiderling_fixed.vmdl",
+			true, MountedNpcRole.Critter, IdleClip: "strangling_gloom_spiderling_anim_idle", RunClip: "strangling_gloom_spiderling_run" ),
+		new( "sewer_rat", "Rat", "models/heroes_wip/ratking/ratking_minion.vmdl", true, MountedNpcRole.Critter,
+			IdleClip: "rat_pack_run_01", RunClip: "rat_pack_run_02" ),
+		new( "grey_talon_owl", "Grey Talon's Owl", "models/heroes_staging/grey_talon/grey_talon_owl.vmdl", true, MountedNpcRole.Bird,
+			IdleClip: "ability_ult_level_flight" ),
+		new( "familiar", "Familiar", "models/abilities/familiar/familiar_helper_npc.vmdl", true, MountedNpcRole.Bird,
+			IdleClip: "hideout_helper_idle" ),
 	];
 
-	internal static bool HasAnimation( string compiledPath ) =>
-		compiledPath is Trooper + "_c" or Heavy + "_c" or Pigeon + "_c";
-
-	internal static void Build( DeadlockMount host, string slug, string title, string modelPath, bool friendly )
+	internal static bool HasAnimation( string compiledPath )
 	{
+		if ( compiledPath is not { Length: > 5 } path || !path.EndsWith( "_c", StringComparison.Ordinal ) )
+			return false;
+
+		// Every catalog NPC plays the model's embedded clips; everything else (heroes, props) animates by graph.
+		var path_ = path[..^2];
+		foreach ( var entry in Catalog )
+			if ( entry.ModelPath == path_ )
+				return true;
+
+		return false;
+	}
+
+	internal static void Build( DeadlockMount host, MountedNpcEntry entry )
+	{
+		var (slug, title, modelPath, friendly) = (entry.Slug, entry.Title, entry.ModelPath, entry.Friendly);
 		var model = Model.Load( global::Deadlock.DeadlockMounts.Path( modelPath ) );
 		if ( model is not { IsValid: true, IsError: false } )
 			throw new InvalidOperationException( $"Cannot create {title} from {modelPath}." );
 
-		var flying = modelPath == Pigeon;
+		var flying = entry.Role == MountedNpcRole.Bird;
 		var root = new GameObject( false, title );
 		root.Tags.Add( "npc" );
 
@@ -46,7 +94,8 @@ internal static class MountedNpc
 		var renderer = body.Components.Create<SkinnedModelRenderer>();
 		renderer.Model = model;
 		renderer.UseAnimGraph = false;
-		renderer.Sequence.Name = flying ? "primary_flight" : "primary_idle_no_target";
+		if ( !string.IsNullOrEmpty( entry.Group ) )
+			renderer.MaterialGroup = entry.Group;
 
 		var height = Math.Clamp( model.Bounds.Size.z, 12f, 110f );
 		var radius = Math.Clamp( height * 0.22f, 5f, 20f );
@@ -57,6 +106,7 @@ internal static class MountedNpc
 		var rigidbody = root.Components.Create<Rigidbody>();
 		rigidbody.MotionEnabled = false;
 		rigidbody.Gravity = !flying;
+		rigidbody.MassOverride = MountedMass.ForBounds( model.Bounds, "flesh" );
 
 		var animation = root.Components.Create<AnimationLayer>();
 		BaseNpc npc;
@@ -79,8 +129,8 @@ internal static class MountedNpc
 			movement.MovementMode = NavigationLayer.MovementModes.Kinematic;
 			var senses = root.Components.Create<SensesLayer>();
 
-			var medic = slug is "medic_trooper" or "medic_trooper_ally";
-			var lane = medic || slug is "trooper" or "trooper_ally" or "heavy_trooper" or "heavy_trooper_ally";
+			var lane = entry.Role == MountedNpcRole.Lane;
+			var medic = slug.StartsWith( "medic", StringComparison.Ordinal );
 			BaseCombatNpc trooper = lane ? root.Components.Create<MountedLaneTrooper>() : root.Components.Create<BaseCombatNpc>();
 			trooper.Faction = friendly ? Factions.Ally : Factions.Enemy;
 			trooper.IdleBehaviour = BaseCombatNpc.IdleBehaviours.Patrol;
@@ -151,26 +201,27 @@ internal static class MountedNpc
 				unit.ReactionTimeAlert = new Vector2( reaction, reaction );
 				unit.ReactionTimeRelaxed = new Vector2( reaction, reaction + .2f );
 				if ( medic )
-				{
-					// The current medic meshes have only preview/rest and idle sequences.
-					// Keep the locomotion-capable rig and distinguish support roles by tint.
-					renderer.Tint = friendly ? new Color( .45f, 1, .65f ) : new Color( 1, .55f, .65f );
 					ConfigureMedic( host, unit );
-				}
 			}
-			if ( slug is "bellkeeper" or "bellkeeper_rival" or "stormweaver" or "stormweaver_rival" )
+			if ( entry.Role == MountedNpcRole.Champion )
 			{
 				var ability = root.Components.Create<PracticeChampion>();
 				ability.Caster = trooper;
-				ability.Healing = modelPath == Heavy;
-				renderer.Tint = ability.Healing
+				ability.Healing = entry.Healing;
+				renderer.Tint = entry.Healing
 					? (friendly ? new Color( 1, 0.84f, 0.44f ) : new Color( 1, 0.48f, 0.23f ))
 					: (friendly ? new Color( 0.45f, 0.93f, 1 ) : new Color( 0.9f, 0.55f, 1 ));
+			}
+			if ( entry.Role == MountedNpcRole.Critter )
+			{
+				// Ambient creatures keep to themselves until struck.
+				trooper.Faction = "wildlife";
+				trooper.Health = trooper.MaxHealth = 40;
 			}
 			// A nonempty list also allows Sandbox to substitute the player's NPC picker choice at spawn.
 			var equipment = modelPath == Heavy ? "ember_lantern" : "oracle_pulse";
 			var path = global::Deadlock.DeadlockMounts.Path( $"entities/weapons/{equipment}.prefab" );
-			if ( Directory.Get( global::Deadlock.DeadlockMounts.Ident )?.GetByPath( path )?.Tags.Contains( "weapon" ) == true
+			if ( lane && Directory.Get( global::Deadlock.DeadlockMounts.Ident )?.GetByPath( path )?.Tags.Contains( "weapon" ) == true
 				&& GameObject.GetPrefab( path ) is { } prefab
 				&& prefab.GetComponent<BaseCombatWeapon>( true ) is { UsableByNpcs: true } )
 			{
@@ -187,14 +238,35 @@ internal static class MountedNpc
 			var animator = root.Components.Create<MountedTrooperAnimator>();
 			animator.Renderer = renderer;
 			animator.Animation = animation;
+			animator.IdleClip = PickClip( model, entry.IdleClip, "idle" );
+			animator.RunClip = PickClip( model, entry.RunClip, "run" );
 			if ( lane ) animator.MarchSpeed = movement.WalkSpeed;
 			npc = trooper;
 		}
 
 		npc.Renderer = renderer;
 		npc.DisplayName = title;
+		renderer.Sequence.Name = flying
+			? PickClip( model, entry.IdleClip, "flight" ) ?? "primary_flight"
+			: PickClip( model, entry.IdleClip, "idle" ) ?? "primary_idle_no_target";
+		renderer.Sequence.Looping = true;
 		if ( sandbox is not null ) { sandbox.Renderer = renderer; sandbox.DisplayName = title; }
 		root.Enabled = true;
+	}
+
+	/// <summary>
+	/// The clip an entry names, verified against the model; else one whose name carries the hint; else the
+	/// model's first. A patched model that loses a clip plays something rather than nothing.
+	/// </summary>
+	private static string PickClip( Model model, string name, string hint )
+	{
+		if ( !model.TryGetData<DeadlockLegacySequences>( out var sequences ) || sequences?.Clips is not { Count: > 0 } clips )
+			return null;
+
+		if ( !string.IsNullOrEmpty( name ) && clips.Any( x => string.Equals( x.Name, name, StringComparison.OrdinalIgnoreCase ) ) )
+			return name;
+
+		return clips.FirstOrDefault( x => x.Name.Contains( hint, StringComparison.OrdinalIgnoreCase ) )?.Name ?? clips[0].Name;
 	}
 
 	private static void ConfigureMedic( DeadlockMount host, MountedLaneTrooper unit )

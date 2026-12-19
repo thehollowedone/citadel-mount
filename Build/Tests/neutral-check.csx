@@ -13,7 +13,7 @@ foreach(var component in typeof(Deadlock.DeadlockMap).Assembly.GetTypes().Where(
             failures.Add(component.Name+" missing "+marker.Name);
 }
 var results=new List<object>();
-foreach(var slug in new[]{"jungle_plant","library_watcher","underhand","jungle_plant_large","drain_creature","specimen","barrel_mimic","lantern"})
+foreach(var slug in new[]{"neutral_plant_weak","neutral_library_normal","neutral_underground_normal","neutral_plant_normal","neutral_drain_creature_normal","neutral_specimen_normal","neutral_barrel_01_normal","neutral_lantern_normal"})
 {
     var scene=new Scene();
     try
@@ -39,7 +39,7 @@ foreach(var slug in new[]{"jungle_plant","library_watcher","underhand","jungle_p
         void Tick(int n){for(int i=0;i<n;i++) scene.GameTick(1f/60);}
         var unit=Spawn(slug,0).GetComponent<Deadlock.MountedPlantNpc>();
         var p=unit.Profile;
-        bool moving=slug is "jungle_plant" or "library_watcher";
+        bool moving=slug is "neutral_plant_weak" or "neutral_library_normal";
         p.Chance=moving?0:1;
         var other=Spawn("trooper",moving?700:95).GetComponent<Sandbox.Npcs.BaseCombatNpc>();
         Tick(2);
@@ -55,17 +55,17 @@ foreach(var slug in new[]{"jungle_plant","library_watcher","underhand","jungle_p
         blocker.Enabled=false;
         Tick(330);
         var dist=unit.IsValid()?start.Distance(unit.WorldPosition):0;
-        if(slug=="specimen")
+        if(slug=="neutral_specimen_normal")
         {
             var before=other.Health;
             ((Component.IDamageable)unit).OnDamage(new DamageInfo{Attacker=other.GameObject,Damage=5000,Position=unit.WorldPosition});
             Tick(6);
             if(Math.Abs(before-other.Health-p.Power)>1) failures.Add(slug+" death effect");
         }
-        if(slug=="barrel_mimic" && unit.IsValid()) failures.Add("fuse");
+        if(slug=="neutral_barrel_01_normal" && unit.IsValid()) failures.Add("fuse");
         if(moving && (dist<40 || dist>p.Tether+2)) failures.Add(slug+" tether");
         var loss=hp-other.Health;
-        if(slug=="lantern" && (p.VolleySize!=3 || loss>p.VolleySize*p.Power+12*p.Damage)) failures.Add("volley limit");
+        if(slug=="neutral_lantern_normal" && (p.VolleySize!=3 || loss>p.VolleySize*p.Power+12*p.Damage)) failures.Add("volley limit");
         if(moving && p.OnlyMelee ? loss>0 : loss<=0) failures.Add(slug+" range");
         if(!moving && (string.IsNullOrEmpty(p.Ability) || (p.Dps<=0 && p.Power<=0) || loss<Math.Max(p.Dps,p.Power)*.8f)) failures.Add(slug+" special");
         other.WorldPosition=new Vector3(2500,0,1);

@@ -10,10 +10,17 @@ public sealed partial class MountedTrooperAnimator : Component
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
 	[Property] public AnimationLayer Animation { get; set; }
 	[Property] public float MarchSpeed { get; set; }
+	[Property] public string IdleClip { get; set; }
+	[Property] public string RunClip { get; set; }
 	private Vector3? previous;
 	private float groundSpeed;
 	private LineRenderer pulse;
 	private float hidePulse;
+
+	// The trooper models embed these clip names; critters carry their own through the prefab.
+	private string IdleClipTarget => string.IsNullOrEmpty( IdleClip ) ? "primary_idle_has_target" : IdleClip;
+	private string IdleClipNoTarget => string.IsNullOrEmpty( IdleClip ) ? "primary_idle_no_target" : IdleClip;
+	private string RunClipName => string.IsNullOrEmpty( RunClip ) ? "primary_run_n" : RunClip;
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	internal void ShowContact( Vector3 from, Vector3 to, int team )
@@ -62,9 +69,9 @@ public sealed partial class MountedTrooperAnimator : Component
 			previous = WorldPosition;
 		}
 		var name = Animation.IsLooking || Animation.WeaponStance == AnimationLayer.WeaponStances.Ready
-			? "primary_idle_has_target" : "primary_idle_no_target";
+			? IdleClipTarget : IdleClipNoTarget;
 		if ( speed > 5f )
-			name = "primary_run_n";
+			name = RunClipName;
 
 		var sequence = Renderer.Sequence;
 		if ( sequence.Name != name )

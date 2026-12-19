@@ -139,14 +139,17 @@ internal sealed partial class MapLoader
 					if ( key is "neutral_sinners_sacrifice" or "npc_super_neutral" ) break;
 					var unit = Host.GetVData( key );
 					var campData = Host.GetVData( group.Entity.GetString( "subclass_name" ) );
-					if ( unit?.GetString( "m_sModelName" ) is { Length: > 0 } modelPath && MountedPlant.FindSlug( modelPath ) is { } slug )
+					// The prefab carries its tier's model and scale; a key without its own prefab falls
+					// back to the entry listing the same model at the same scale.
+					if ( unit?.GetString( "m_sModelName" ) is { Length: > 0 } modelPath &&
+						Host.FindNeutralSlug( key, modelPath, unit.GetFloat( "m_flModelScale", 1 ) ) is { } slug )
 						encounters.Spots.Add( new DeadlockEncounters.Spot
 						{
 							Center = group.GameObject,
 							Profile = MountedPlant.ReadProfile( Host, key, group.Entity.GetFloat( "TetherRadiusOverride", -1 ) ),
 							InitialDelay = group.Entity.GetFloat( "InitialSpawnDelayInSeconds", campData?.GetFloat( "m_iInitialSpawnDelayInSeconds" ) ?? 0 ),
 							Respawn = group.Entity.GetFloat( "SpawnIntervalInSeconds", campData?.GetFloat( "m_iSpawnIntervalInSeconds", 45 ) ?? 45 ),
-							Anchor = go, Camp = camp, Slug = slug, Scale = unit.GetFloat( "m_flModelScale", 1 ),
+							Anchor = go, Camp = camp, Slug = slug,
 						} );
 					continue;
 				case "info_super_trooper_spawn" when !entity.GetBool( "ReinforcementsOnly" ) && entity.GetString( "BossName" ) is { Length: > 0 }:

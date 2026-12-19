@@ -26,7 +26,7 @@ foreach ( var fps in new[] { 8, 30, 120 } )
             obj.NetworkSpawn( true, null );
             return obj;
         }
-        var caster = Place( "underhand", 0 ).GetComponent<Deadlock.MountedPlantNpc>();
+        var caster = Place( "neutral_underground_normal", 0 ).GetComponent<Deadlock.MountedPlantNpc>();
         var dummy = Place( "trooper", 180 ).GetComponent<Sandbox.Npcs.BaseCombatNpc>();
         // One isolated cast. A 0.55-second channel includes a fractional final tick.
         var p = caster.Profile;

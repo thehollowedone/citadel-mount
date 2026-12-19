@@ -6,10 +6,10 @@ var graphField = typeof(Deadlock.DeadlockAnimator).GetField("graph",
     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 foreach (var (slug, action, idle, attack) in new[]
 {
-    ("bookmoth", "action_shoot", "fly_idle", "shoot_idle"),
-    ("underhand", "action_shoot", "underhand_hover_idle", "underhand_hover_attack_01_fire"),
-    ("lantern", "action_melee", "idle", "quick_melee_01"),
-    ("jungle_plant", "action_melee", "idle_01", "melee_01")
+    ("neutral_library_weak", "action_shoot", "fly_idle", "shoot_idle"),
+    ("neutral_underground_normal", "action_shoot", "underhand_hover_idle", "underhand_hover_attack_01_fire"),
+    ("neutral_lantern_normal", "action_melee", "idle", "quick_melee_01"),
+    ("neutral_plant_weak", "action_melee", "idle_01", "melee_01")
 })
 {
     var scene = new Scene();

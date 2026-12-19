@@ -18,11 +18,34 @@ internal static class MountedBreakable
 		("giftbox", "Gift Box", ContainerFolder + "xmas_giftbox.vmdl"),
 		("giftbox_02", "Gift Box 2", ContainerFolder + "xmas_giftbox02.vmdl"),
 		("giftbox_03", "Gift Box 3", ContainerFolder + "xmas_giftbox03.vmdl"),
+		("crystal_crate", "Crystal Crate", "models/items/crystal_crate.vmdl"),
+		("pumpkin", "Pumpkin", "models/props/pumpkin_a.vmdl"),
+		("pumpkin_02", "Pumpkin 2", "models/props/pumpkin_b.vmdl"),
+		("pumpkin_03", "Pumpkin 3", "models/props/pumpkin_c.vmdl"),
+		("pumpkin_04", "Pumpkin 4", "models/props/pumpkin_d.vmdl"),
+		("candy_cauldron", "Candy Cauldron", "models/props_gameplay/halloween/halloween_cauldron/halloween_cauldron.vmdl"),
 	];
 
 	private static readonly HashSet<string> Supported = new( Catalog.Select( x => x.ModelPath ), StringComparer.OrdinalIgnoreCase );
 
+	// Pieces a supported breakable lists, remembered as the parent models import. Their bodies fly
+	// apart at break speed, so they stay light enough not to shake the camera.
+	private static readonly HashSet<string> Pieces = new( StringComparer.OrdinalIgnoreCase );
+
 	internal static bool Supports( string path ) => Supported.Contains( path );
+
+	internal static void RememberPieces( IEnumerable<string> pieces )
+	{
+		lock ( Pieces )
+			foreach ( var piece in pieces )
+				Pieces.Add( piece );
+	}
+
+	internal static bool IsPiece( string path )
+	{
+		lock ( Pieces )
+			return Pieces.Contains( path );
+	}
 
 	internal static bool HasHolidayCrates( string map, List<MapEntity> entities ) => map switch
 	{
@@ -63,18 +86,17 @@ internal static class MountedBreakable
 		// All eight gameplay subclasses use one health point, including the vase.
 		builder.WithData( new ModelPropData { Health = 1 } );
 		var text = model.Data.GetObject( "m_modelInfo" )?.GetString( "m_keyValueText" );
-		var pieces = BreakablePieces.Read( model.Name, text, mount.FileExists )
-			.Select( path => new ModelBreakPiece
-			{
-				PieceName = System.IO.Path.GetFileNameWithoutExtension( path ),
-				Model = $"mount://{mount.Ident}/{path}",
-				CollisionTags = "debris",
-				IsClientOnly = true,
-				RandomSpawnChance = 1,
-				FadeTime = model.Name == Container ? 1 : 2,
-			} ).ToArray();
-		if ( pieces.Length > 0 )
-			builder.WithData( pieces );
+		var pieces = BreakablePieces.Read( model.Name, text, mount.FileExists );
+		RememberPieces( pieces );
+		builder.WithData( pieces.Select( path => new ModelBreakPiece
+		{
+			PieceName = System.IO.Path.GetFileNameWithoutExtension( path ),
+			Model = $"mount://{mount.Ident}/{path}",
+			CollisionTags = "debris",
+			IsClientOnly = true,
+			RandomSpawnChance = 1,
+			FadeTime = model.Name == Container ? 1 : 2,
+		} ).ToArray() );
 	}
 
 	internal static void Build( string title, string modelPath )
