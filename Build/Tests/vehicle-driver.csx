@@ -3,7 +3,7 @@ var mount = await Sandbox.Mounting.Directory.Mount( "deadlock" );
 if ( mount?.IsMounted != true ) return new { Ready = false, Reason = "Mount unavailable" };
 const string baseline = "vehicles/buggy/buggy.prefab";
 var paths = mount.GetAll( Sandbox.Mounting.ResourceType.PrefabFile )
-    .Where( l => l.Tags.Contains( "item" ) && l.Path.Contains( "/vehicles/car_" ) )
+    .Where( l => l.Tags.Contains( "item" ) && l.Path.Contains( "/vehicles/" ) )
     .Select( l => l.Path ).OrderBy( p => p ).Prepend( baseline ).ToArray();
 var results = new System.Collections.Generic.List<object>();
 foreach ( var path in paths )
