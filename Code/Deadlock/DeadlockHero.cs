@@ -341,6 +341,7 @@ public sealed partial class DeadlockHero : Component
 
 	private string meleeAction;
 	private HeroPossession possession;
+	private DeadlockHeroBot bot;
 
 	protected override void OnStart()
 	{
@@ -431,10 +432,14 @@ public sealed partial class DeadlockHero : Component
 		if ( Hero != loadedHero )
 			LoadHero();
 
-		// A possessing player's connection drives the hero instead of this machine's own keys.
+		// A possessing player's connection drives the hero instead of this machine's own keys; a bot drives it
+		// when nobody does, and like a possessor it looks through no camera and draws no HUD.
 		possession ??= Components.Get<HeroPossession>();
+		bot ??= Components.Get<DeadlockHeroBot>();
 		var possessed = possession?.IsPossessed == true;
-		var controls = possessed ? possession.BuildHostInput( this ) : HeroInput.FromActions( meleeAction );
+		var botDriven = !possessed && bot is { Active: true, BotEnabled: true };
+		var controls = possessed ? possession.BuildHostInput( this )
+			: botDriven ? bot.BuildInput( this ) : HeroInput.FromActions( meleeAction );
 		if ( shopping )
 		{
 			controls.Look = default;
@@ -445,11 +450,11 @@ public sealed partial class DeadlockHero : Component
 		Simulate( controls, Time.Delta );
 
 		// While possessed the possessor's machine owns the camera and the HUD; drawing here would put them
-		// on the host's screen.
-		if ( !possessed )
+		// on the host's screen. A bot-driven hero is the same: the host watches it, nobody looks through it.
+		if ( !possessed && !botDriven )
 			UpdateCamera();
 
-		if ( !shopping && !possessed )
+		if ( !shopping && !possessed && !botDriven )
 		{
 			DrawHud();
 			DrawPracticeHint();
