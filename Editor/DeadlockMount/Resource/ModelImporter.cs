@@ -604,11 +604,17 @@ internal sealed partial class ModelImporter( DeadlockMount mount, CompiledModel 
 #pragma warning restore CS0618
 
 	/// <summary>
-	/// Whether a material reads the mount's compact vertices: the mount's own shaders do; anything else (the default
-	/// material standing in for a missing one, the sky) gets the full float layout s&amp;box's shaders read.
+	/// Whether a material reads the mount's compact vertices: the mount's own shaders do, and the official port's
+	/// compiled ones read the game's vertex layout (its RenderBlobs pair the same struct with the same shaders);
+	/// anything else (the default material standing in for a missing one, the sky, the cs2 unlit) gets the full
+	/// float layout s&amp;box's shaders read.
 	/// </summary>
 	internal static bool UsesPackedVertices( Material material )
-		=> material?.Shader?.ResourcePath is { } shader && shader.Replace( '\\', '/' ).StartsWith( "shaders/deadlock_", StringComparison.OrdinalIgnoreCase );
+	{
+		var shader = material?.Shader?.ResourcePath?.Replace( '\\', '/' );
+		return shader is not null && ( shader.StartsWith( "shaders/deadlock_", StringComparison.OrdinalIgnoreCase ) ||
+			shader.StartsWith( "shaders/deadlock/", StringComparison.OrdinalIgnoreCase ) );
+	}
 
 	internal static DeadlockPackedVertex[] Pack( DeadlockStaticVertex[] vertices )
 	{

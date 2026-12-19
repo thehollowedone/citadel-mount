@@ -105,12 +105,20 @@ public sealed partial class DeadlockSacrifice
 			var previous = body.Materials.GetOverride( slot );
 			var material = previous ?? body.Materials.GetOriginal( slot );
 			if ( material?.Name?.Contains( "/sinners_sacrifice_bulbs", StringComparison.OrdinalIgnoreCase ) != true ) continue;
-			// The bulbs light together for the full-row flash on the stock shader's self illumination, using
-			// the mounted lamp tint; the custom pbr shader isn't in the package, so there is nothing to copy.
-			var copy = Material.Create( $"Vault_{GameObject.Id}_{slot}", "shaders/standard.shader" );
-			var tint = material.GetVector4( "g_vSelfIllumTint" );
-			copy.Set( "SelfIllumTint", new Color( tint.x, tint.y, tint.z ) );
-			copy.Set( "SelfIllumScale", 1f );
+			// The glass shader retains the chase pattern. During the full-row flash
+			// light the same bulb meshes together using the mounted lamp tint. The native
+			// create fails closed (null while the port's shaders aren't staged, where
+			// there is nothing to flash), leaving the chase pattern as the whole effect.
+			var copy = Material.Create( $"Vault_{GameObject.Id}_{slot}", "shaders/deadlock/pbr.shader" );
+			if ( copy is null ) continue;
+			// The game names the tint g_vSelfIllumTint1; a created material keeps the unsuffixed name.
+			var tint = material.GetVector4( "g_vSelfIllumTint1" );
+			if ( tint == Vector4.Zero ) tint = material.GetVector4( "g_vSelfIllumTint" );
+			copy.Set( "g_vSelfIllumTint", new Vector3( tint.x, tint.y, tint.z ) );
+			copy.Set( "g_flSelfIllumAlbedoFactor", 0f );
+			copy.Set( "g_flSelfIllum", 1f );
+			copy.Set( "g_vSelfIllumMaskChannel", Vector4.Zero );
+			copy.Set( "g_flSelfIllumMaskFallback", 1f );
 			body.Materials.SetOverride( slot, copy );
 			bulbs.Add( (slot, previous, copy) );
 		}

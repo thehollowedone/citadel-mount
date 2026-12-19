@@ -75,7 +75,11 @@ public sealed partial class DeadlockMount
 
 		try
 		{
-			material = new MaterialImporter( this, new CompiledMaterial( ReadFile( path + "_c" ) ), $"{Ident}/{key}", level ).Import();
+			var bytes = ReadFile( path + "_c" );
+			// The native path keeps the reduced copies the same shader family as their full-detail
+			// selves; what it doesn't cover falls back to the stock-standard importer.
+			material = MaterialLoader.CreateNative( this, bytes, $"{Ident}/{key}", level )
+				?? new MaterialImporter( this, new CompiledMaterial( bytes ), $"{Ident}/{key}", level ).Import();
 		}
 		catch ( Exception e )
 		{

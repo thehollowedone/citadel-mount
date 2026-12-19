@@ -11,10 +11,62 @@ internal sealed class MaterialLoader( string filePath ) : ResourceLoader<Deadloc
 {
 	protected override object Load()
 	{
-		var source = new CompiledMaterial( Host.ReadFile( filePath ) );
+		var bytes = Host.ReadFile( filePath );
+		var source = new CompiledMaterial( bytes );
+
+		// The official mount's compiled shaders read the game's own parameters, so the engine builds
+		// these materials straight from the game's data - the way Facepunch's loaders do it, with the
+		// resource's own mount path. Null (an unknown shader, or a build without the staged shaders)
+		// falls back to the mount's own importer.
+		if ( CreateNative( Host, bytes, Path ) is { } material )
+			return material;
 
 		// Created materials get a plain name like the Source 1 mount's, not the mount:// path the loader serves them from.
 		return new MaterialImporter( Host, source, $"{Host.Ident}/{RelativePath}" ).Import();
+	}
+
+	/// <summary>
+	/// Creates the material through the engine against the official port's compiled shaders, the mount's texture
+	/// level applied. Null when the shader isn't one they cover, the shaders aren't staged, or a texture is
+	/// missing - the fallback importer then builds the stock-standard look. Lit draws use the map's probes unless
+	/// the game's material says anything at all, the same touch-up Facepunch's loaders apply.
+	/// </summary>
+	internal static Material CreateNative( DeadlockMount mount, byte[] bytes, string name, int textureLevel = 0 )
+	{
+		if ( NativeShader( new CompiledMaterial( bytes ).ShaderName ) is not { } shader ||
+			Sandbox.Mounting.CompiledMaterial.Read( bytes ).Create( name, shader, new MountTextures( mount, textureLevel ) ) is not { } material )
+			return null;
+
+		if ( material.GetFeature( "F_UNLIT" ) == 0 && material.Attributes.GetInt( "NeedsLightProbe", int.MinValue ) == int.MinValue )
+			material.Attributes.Set( "NeedsLightProbe", 1 );
+		return material;
+	}
+
+	/// <summary>The shader families the official mount's compiled ports cover, by the game's own name.</summary>
+	static string NativeShader( string shaderName ) => shaderName switch
+	{
+		"pbr.vfx" => "shaders/deadlock/pbr.shader",
+		"environment_layer.vfx" or "environment_blend.vfx" => "shaders/deadlock/environment_layer.shader",
+		"environment_simple.vfx" => "shaders/deadlock/environment_simple.shader",
+		"environment_parallax_layered.vfx" => "shaders/deadlock/environment_parallax_layered.shader",
+		"citadel_overlay.vfx" => "shaders/deadlock/overlay.shader",
+		"black_unlit.vfx" => "shaders/cs2/black_unlit.shader",
+		_ => null,
+	};
+}
+
+/// <summary>
+/// Resolves the game's texture dependencies through the mount's own texture loader, with the same guards and the
+/// same mip reduction the hand importer applies. A missing or broken texture resolves null, which fails the
+/// native create into the fallback importer rather than binding a checkerboard.
+/// </summary>
+file sealed class MountTextures( DeadlockMount mount, int textureLevel = 0 ) : Sandbox.Mounting.ITextureSource
+{
+	public Texture ResolveTexture( string path )
+	{
+		if ( string.IsNullOrWhiteSpace( path ) ) return null;
+		var texture = mount.LoadTexture( path.Replace( '\\', '/' ).TrimStart( '/' ), textureLevel );
+		return texture is { IsValid: true, IsError: false } ? texture : null;
 	}
 }
 
