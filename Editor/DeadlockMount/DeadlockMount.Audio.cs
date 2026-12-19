@@ -33,10 +33,17 @@ public sealed partial class DeadlockMount
 		 file.StartsWith( "sounds/npc/neutrals/vaults/", StringComparison.OrdinalIgnoreCase ) ||
 		 // Lane troopers fight the whole round and the two heroes' casts name their events in VData.
 		 file.StartsWith( "sounds/npc/trooper/", StringComparison.OrdinalIgnoreCase ) ||
+		 // The midboss is the Tier1 guardian: its beam, deaths and melee all live here.
+		 file.StartsWith( "sounds/npc/tier1boss/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/abilities/abrams/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/abilities/kelvin/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/abilities/gigawatt/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/abilities/warden/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/abilities/bebop/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/abilities/forge/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/abilities/haze/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/abilities/inferno/", StringComparison.OrdinalIgnoreCase ) ||
+		 file.StartsWith( "sounds/abilities/lash/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/world/vault/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/mods/weapon/lucky/lucky_proc_", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "sounds/mods/weapon/active_reload/item_active_reload_window_entered.vsnd_c", StringComparison.OrdinalIgnoreCase ) ||
@@ -59,6 +66,8 @@ public sealed partial class DeadlockMount
 		 file.StartsWith( "sounds/world/basketball/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/world/teleport/", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "sounds/gameplay/chinatown_bell_ring_01.vsnd_c", StringComparison.OrdinalIgnoreCase ) ||
+		 // The midboss reward's pickup shatter; the event itself is in the mounted gameplay file.
+		 file.Equals( "sounds/gameplay/rejuv_shatter.vsnd_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "sounds/abilities/dynamo/dynamo_a3_heal_loop.vsnd_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/abilities/ratking/ratking_nibble_", StringComparison.OrdinalIgnoreCase ) ||
 		 file.StartsWith( "sounds/abilities/drifter/a4/drifter_darkness_aura_enter_", StringComparison.OrdinalIgnoreCase ) ||
@@ -85,7 +94,14 @@ public sealed partial class DeadlockMount
 		 file.Equals( "soundevents/hero/kelvin.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/hero/gigawatt.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/hero/warden.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/hero/bebop.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/hero/forge.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/hero/haze.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/hero/inferno.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 file.Equals( "soundevents/hero/lash.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/npc/troopers.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
+		 // The midboss (npc_super_neutral) beams with the Tier1 guardian's sound.
+		 file.Equals( "soundevents/npc/guardians.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/npc/neut_vaults.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/npc/neut_bugs.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
 		 file.Equals( "soundevents/world.vsndevts_c", StringComparison.OrdinalIgnoreCase ) ||
