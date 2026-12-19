@@ -252,7 +252,8 @@ public sealed partial class DeadlockEncounters
 			obj.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.Hidden;
 			obj.SetParent( parent, false );
 			var sprite = obj.Components.Create<SpriteRenderer>();
-			sprite.Texture = texture;
+			// The obsolete Texture setter is a stub that binds nothing; only the sprite resource draws.
+			sprite.Sprite = Sprite.FromTexture( texture );
 			sprite.Billboard = SpriteRenderer.BillboardMode.YOnly;
 			sprite.IsSorted = true;
 			sprite.Shadows = false;
