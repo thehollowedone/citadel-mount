@@ -50,7 +50,8 @@ foreach (var reverse in new[] {false,true})
         if (offset < 33 || end.Distance(endpoint) > 25) errors.Add("Patrol failed to rejoin after obstruction");
         for (int f=0;f<120;f++) scratch.GameTick(1f/60);
         if (unit.WorldPosition.Distance(endpoint) > 25) errors.Add("Endpoint patrol wandered off");
-        detours.Add(new {reverse,offset,finish=end.ToString(),held=unit.WorldPosition.ToString()});
+        detours.Add(new {reverse,offset,finish=end.ToString(),held=unit.WorldPosition.ToString(),
+            schedule=unit.GetComponent<Deadlock.MountedLaneTrooper>()?.ActiveSchedule?.GetType().Name??"none"});
     }
     finally {scratch.Destroy();}
 }
@@ -273,10 +274,12 @@ try
         deployments.Add(new {d.Team,d.TrackIndex,position=actor?.WorldPosition.ToString(),active=actor?.Active,index=actor?.LaneIndex});
     }
     Tick(60);
+    var schedules=new List<string>();
     foreach(var d in routes.Departures)
     {
         var actor=routes.UnitAt(d);
         if(actor.IsValid() && positions.TryGetValue(d.Team*100+d.TrackIndex,out var landedAt) && actor.WorldPosition.Distance(landedAt)>10) marching++;
+        if(actor.IsValid())schedules.Add(actor.ActiveSchedule?.GetType().Name??"none");
     }
     var units=routes.Departures.Select(d=>routes.UnitAt(d)).ToArray();
     routes.Enabled=false;
@@ -293,6 +296,6 @@ try
     cancelled &= !riding.IsValid();
     if(launched!=24 || landed!=24 || marching!=24 || !released || !cancelled)errors.Add("Deployment lifecycle");
     return new { Ready = true, Passed = errors.Count == 0, groups, Tracks = tracks.Count, nodes, samples, errors, hp, times, noMelee, onlyMelee, abilities, walks, detours,
-        launched,landed,marching,released,cancelled,deployments,blocked,interrupted,pack=pack.Length,cues,attached,lost,afterDash,overrides=overrides.Length, bugs=bugs.Length, balance, down, respawned, altClips, run, travel, cue=data.Sound?.Tracks?.Length, data.Effect };
+        launched,landed,marching,released,cancelled,deployments,schedules,blocked,interrupted,pack=pack.Length,cues,attached,lost,afterDash,overrides=overrides.Length, bugs=bugs.Length, balance, down, respawned, altClips, run, travel, cue=data.Sound?.Tracks?.Length, data.Effect };
 }
 finally { scene.Destroy(); }

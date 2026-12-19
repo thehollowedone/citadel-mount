@@ -128,8 +128,11 @@ public sealed partial class MountedLaneTrooper : BaseCombatNpc, DeadlockDamageNu
 
 	private int lastBark;
 
+	// base.OnUpdate is the engine brain itself: schedules, grounding and sensing only
+	// tick from there, so the death bark rides behind it instead of replacing it.
 	protected override void OnUpdate()
 	{
+		base.OnUpdate();
 		if ( DeathBarkSeq == lastBark || Application.IsDedicatedServer ) return;
 		lastBark = DeathBarkSeq;
 		if ( !LocalKiller( DeathBarkKiller ) ) return;
