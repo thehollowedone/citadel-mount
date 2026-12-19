@@ -19,6 +19,7 @@ cases = ("load-check", "region-check", "neutral-check", "camp-timing", "flashlig
          "fireplace-check", "candle-check", "particle-ramp", "street-glow", "opacity-mask", "lifetime-check", "sandbox-fx",
          "interaction-probe", "respawn-probe", "camp-probe", "spawn-test", "spawn-actions",
          "spawn-encounter", "vehicle-motion", "vehicle-driver", "deadlock-christmas", "map-play", "camp-defense", "hideout-light", "midtown-view")
+cases += ("pcm-check",)
 if len(sys.argv) == 1:
     # Avoid retaining the previous scenes' rendering resources during Midtown capture.
     main = subprocess.run([sys.executable, __file__, *(case for case in cases if case != "midtown-view")])
@@ -39,7 +40,6 @@ integration_groups = (
     ["wave-check", "postgame-check"],
     smoke,
 )
-cases += ("pcm-check",)
 integration = {case for group in integration_groups for case in group}
 requires_verdict = integration | {"neutral-check", "traversal-check", "empty-session"}
 selected = sys.argv[1:]

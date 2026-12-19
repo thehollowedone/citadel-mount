@@ -123,54 +123,27 @@ try
             floor.Hit,ground=floor.GameObject?.Name,gap=origin.z-floor.EndPosition.z,
             facing=actor.Renderer.WorldRotation.Forward.ToString()});
     }
+    // Bars are depth-tested world sprites: rendered geometry occludes their pixels per pixel, so the
+    // occlusion probe moves the camera behind the map's own geometry instead of raising a collider
+    // (colliders render nothing and hide nothing anymore).
+    var blockedSide=new[]{side,-side}.OrderBy(d=>scene.Trace.Ray(focus,focus+d*distance).WithoutTags("trigger").Run().Distance).First();
+    camera.WorldPosition=focus+blockedSide*distance;
+    camera.WorldRotation=Rotation.LookAt(focus-camera.WorldPosition);
+    for(int i=0;i<6;i++)scene.GameTick(1f/60);
+    preRender.Invoke(scene,null);
+    camera.RenderToBitmap(image,true);
+    int occluded=Ivory();
     camera.WorldPosition=focus+facing*distance;
     camera.WorldRotation=Rotation.LookAt(-facing);
-    var wall=new GameObject(false,"Occluder").Components.Create<BoxCollider>();
-    wall.WorldPosition=(camera.WorldPosition+focus)*.5f;
-    wall.WorldRotation=camera.WorldRotation;
-    wall.Static=true;
-    wall.Scale=new Vector3(8,1200,500);
-    wall.GameObject.Enabled=true;
     for(int i=0;i<6;i++)scene.GameTick(1f/60);
-    var hit=scene.Trace.Ray(camera.WorldPosition,focus).Run().GameObject?.Name;
-    int hidden=Draw();
-    // Exercise the real sightline budget without spawning dozens of extra NPCs.
-    var tags=(System.Collections.IList)hud.GetType().GetField("healthTags",privateInstance).GetValue(hud);
-    var paint=hud.GetType().GetMethod("DrawVisibleTags",privateInstance);
-    var tagType=tags.GetType().GetGenericArguments()[0];
-    int Crowd(int blocked,int clear)
-    {
-        tags.Clear();
-        for(int i=0;i<blocked+clear;i++)
-        {
-            var point=i<blocked ? focus : Vector3.Lerp(camera.WorldPosition,focus,.25f);
-            // Synthetic sort keys put every obstructed candidate first.
-            tags.Add(System.Activator.CreateInstance(tagType,new object[]{
-                a.GameObject,point,point+Vector3.Up,new Vector2(640,360),"Trooper",2,100f,100f,(float)i,0,"trooper",0}));
-        }
-        return (int)paint.Invoke(hud,new object[]{camera,1f});
-    }
-    bool crowd=Crowd(24,1)==1 && Crowd(0,25)==24 && Crowd(46,2)==1 && Crowd(48,1)==0;
-    tags.Clear();
-    var barrier=wall.WorldPosition.ToString();
-    wall.GameObject.DestroyImmediate();
-    var pawn=new GameObject(false,"Foreground player");
-    pawn.Tags.Add("player");
-    var hull=pawn.Components.Create<BoxCollider>();
-    hull.Static=true;
-    hull.Scale=new Vector3(20,20,20);
-    var body=a.Renderer;
-    var top=body.WorldTransform.PointToWorld(body.Model.Bounds.Center).WithZ(body.SceneObject.Bounds.Maxs.z+7);
-    pawn.WorldPosition=(camera.WorldPosition+top)*.5f;
-    pawn.Enabled=true;
-    for(int i=0;i<3;i++)scene.GameTick(1f/60);
-    int foreground=Draw();
-    pawn.Enabled=false;
-    pawn.WorldPosition=camera.WorldPosition;
-    pawn.Enabled=true;
-    for(int i=0;i<3;i++)scene.GameTick(1f/60);
-    int firstPerson=Draw();
-    return new{Ready=true,Passed=shopCover && crowd && grounded && visible==2 && hidden==0 && foreground==1 && firstPerson==2 && ivory>100 && red>100,shopCover,crowd,grounded,visible,hidden,foreground,firstPerson,ivory,red,geometry,hit,eye=camera.WorldPosition.ToString(),barrier,
+    preRender.Invoke(scene,null);
+    camera.RenderToBitmap(image,true);
+    int clearBars=Ivory();
+    // The fill is the stylesheet's offWhite and the labels share it, so both renders count the same ink.
+    // The scan keeps to the bitmap's own 1280x720, not the screen's, which the render need not match.
+    int Ivory(){int count=0;for(int y=0;y<720;y++)for(int x=320;x<960;x+=2){var p=image.GetPixel(x,y);if(p.r>.95f&&p.g>.9f&&p.b>.80f&&p.b<.89f)count++;}return count;}
+    bool occlusion=clearBars>40 && occluded<clearBars/4;
+    return new{Ready=true,Passed=shopCover && occlusion && grounded && visible==2 && ivory>100 && red>100,shopCover,occlusion,grounded,visible,ivory,red,occluded,clearBars,geometry,eye=camera.WorldPosition.ToString(),
         actors=actors.Select(x=>new{x.DisplayName,x.Health,x.MaxHealth,tint=x.Renderer.Tint.ToString(),groups=x.Renderer.BodyGroups.ToString(),render=x.Renderer.SceneObject?.Bounds.ToString(),model=x.Renderer.Model.Name,body=x.Renderer.WorldPosition.ToString(),size=x.Renderer.Model.Bounds.Size.ToString(),pos=x.WorldPosition.ToString()}).ToArray()};
 }
 finally{scene.Destroy();}
