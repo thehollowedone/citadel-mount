@@ -206,30 +206,24 @@ public sealed class DeadlockHudLayer : GameObjectSystem<DeadlockHudLayer>
 		return AbilityIcons[path] is { IsValid: true, IsError: false } ? AbilityIcons[path] : null;
 	}
 
-	// The minimap: the game's own overview image with live dots over it. The world→image mapping comes
-	// from the lanes' own extents, which is why only the lanes map draws one.
+	// The minimap: the game's own overview image with live dots over it. The world→image mapping is
+	// the game's: a map that draws one ships citadel_minimap_boundary entities whose origins are the
+	// image rect's world corners, and hud_minimap maps +y to image up. dl_midtown's pair sits at
+	// (-10752,-10752) and (10752,10752); dl_hideout ships none and draws none.
+	static readonly Dictionary<string, (float Min, float Span)> MinimapWorlds = new()
+	{
+		["dl_midtown"] = (-10752f, 21504f),
+	};
+
 	Texture minimapOverview;
-	Vector3 minimapMins, minimapMaxs;
 
 	void DrawMinimap( HudPainter hud, DeadlockHero hero, Vector2 viewport, float scale )
 	{
-		var routes = Scene.GetAllComponents<DeadlockLaneRoutes>().FirstOrDefault( r => r.Active );
-		if ( !routes.IsValid() || routes.Tracks.Count == 0 ) return;
+		var map = Scene.GetAllComponents<DeadlockMap>().FirstOrDefault( m => m.Active );
+		if ( map is null || !MinimapWorlds.TryGetValue( map.MapName, out var bounds ) ) return;
 
-		if ( minimapMins == Vector3.Zero )
-		{
-			var mins = new Vector3( float.MaxValue );
-			var maxs = new Vector3( float.MinValue );
-			foreach ( var track in routes.Tracks )
-				foreach ( var point in track.Points )
-				{
-					mins = Vector3.Min( mins, point );
-					maxs = Vector3.Max( maxs, point );
-				}
-			minimapMins = mins - new Vector3( 240, 0, 240 );
-			minimapMaxs = maxs + new Vector3( 240, 0, 240 );
+		if ( minimapOverview is null )
 			minimapOverview = Texture.Load( DeadlockMounts.Path( "panorama/images/overviews/2bases_2lanes_tga.vtex" ), false );
-		}
 		if ( minimapOverview is not { IsValid: true, IsError: false } ) return;
 
 		var size = 210 * scale;
@@ -239,8 +233,8 @@ public sealed class DeadlockHudLayer : GameObjectSystem<DeadlockHudLayer>
 
 		Vector2 At( Vector3 world )
 		{
-			var u = (world.x - minimapMins.x) / (minimapMaxs.x - minimapMins.x);
-			var v = (world.z - minimapMins.z) / (minimapMaxs.z - minimapMins.z);
+			var u = (world.x - bounds.Min) / bounds.Span;
+			var v = (bounds.Min + bounds.Span - world.y) / bounds.Span;
 			return new Vector2( panel.Left + u * panel.Width, panel.Top + v * panel.Height );
 		}
 
