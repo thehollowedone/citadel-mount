@@ -12,6 +12,14 @@ public sealed class DeadlockAbilitySleepDagger : DeadlockAbilityProjectile
 
 	protected override string ProjectileName => "Sleep Dagger";
 
+	public override bool Cast( SceneTraceResult aim )
+	{
+		// The throw is a wind-up in the game: its cue is the cast-delay sound the projectile's base cast
+		// doesn't play.
+		PlaySound( Slot.Data?.GetStringProperty( "m_strCastDelaySound" ), Hero.WorldPosition );
+		return base.Cast( aim );
+	}
+
 	protected override void Detonate( SceneTraceResult trace, Vector3 at )
 	{
 		Play( Slot.ImpactParticle, at, Rotation.Identity, false );
