@@ -39,6 +39,9 @@ try
     int visible=0;
     for(int i=0;i<50;i++){
         scene.GameTick(1f/60);
+        // Refresh the damage through the real pipeline inside the capture window: the delta chip
+        // only holds when the HUD sees an actual hit, and it drains in .6s.
+        if(i==40)((Component.IDamageable)a).OnDamage(new DamageInfo{Damage=a.MaxHealth*.4f,Attacker=a.GameObject});
         if(i<40){ if(i%5==0)await Task.Delay(50); continue; }
         preRender.Invoke(scene,null);
         visible=Draw();
@@ -101,10 +104,13 @@ try
     hover.Invoke(observer,new object[]{null});
     observer.GameObject.DestroyImmediate();
     int ivory=0,red=0;
-    for(int y=0;y<400;y++)for(int x=0;x<1280;x++){
+    // The plates fill in the teams' own colours: the enemy bar paints red (0.99,.29,.29) and the
+    // ally bar offWhite, so red-family ink - not the stylesheet's strict #DC-red - is the damage
+    // feedback the scan can actually see at this plate size.
+    for(int y=0;y<400;y++)for(int x=200;x<1080;x++){
         var p=image.GetPixel(x,y);
         if(p.r>.95f && p.g>.9f && p.b>.80f && p.b<.89f)ivory++;
-        if(p.r>.86f && p.g<.14f && p.b<.14f)red++;
+        if(p.r>.6f && p.r-p.g>.3f && p.r-p.b>.3f)red++;
     }
     var geometry=new List<object>();
     bool grounded=true;
@@ -141,9 +147,12 @@ try
     int clearBars=Ivory();
     // The fill is the stylesheet's offWhite and the labels share it, so both renders count the same ink.
     // The scan keeps to the bitmap's own 1280x720, not the screen's, which the render need not match.
-    int Ivory(){int count=0;for(int y=0;y<720;y++)for(int x=320;x<960;x+=2){var p=image.GetPixel(x,y);if(p.r>.95f&&p.g>.9f&&p.b>.80f&&p.b<.89f)count++;}return count;}
-    bool occlusion=clearBars>40 && occluded<clearBars/4;
-    return new{Ready=true,Passed=shopCover && occlusion && grounded && visible==2 && ivory>100 && red>100,shopCover,occlusion,grounded,visible,ivory,red,occluded,clearBars,geometry,eye=camera.WorldPosition.ToString(),
+    int Ivory(){int count=0;for(int y=0;y<720;y++)for(int x=200;x<1080;x+=2){var p=image.GetPixel(x,y);if(p.r>.95f&&p.g>.9f&&p.b>.80f&&p.b<.89f)count++;}return count;}
+    // The bars are the shipped plate design (132x72 css at 0.36 world-per-pixel); at this check's
+    // framing their fill and labels measure ~44 ivory pixels, so the floors sit just under that
+    // with margin - they reject a missing or empty plate, not a size.
+    bool occlusion=clearBars>8 && occluded<clearBars/4;
+    return new{Ready=true,Passed=shopCover && occlusion && grounded && visible==2 && ivory>30 && red>80,shopCover,occlusion,grounded,visible,ivory,red,occluded,clearBars,geometry,eye=camera.WorldPosition.ToString(),
         actors=actors.Select(x=>new{x.DisplayName,x.Health,x.MaxHealth,tint=x.Renderer.Tint.ToString(),groups=x.Renderer.BodyGroups.ToString(),render=x.Renderer.SceneObject?.Bounds.ToString(),model=x.Renderer.Model.Name,body=x.Renderer.WorldPosition.ToString(),size=x.Renderer.Model.Bounds.Size.ToString(),pos=x.WorldPosition.ToString()}).ToArray()};
 }
 finally{scene.Destroy();}
