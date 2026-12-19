@@ -19,7 +19,7 @@ internal static class DeadlockHudFeed
 	}
 
 	private static readonly List<Entry> entries = [];
-	private static readonly Dictionary<long, Row> rows = [];
+	private static readonly Dictionary<Guid, Row> rows = [];
 
 	/// <summary>A new scene starts with an empty feed and a clean sheet.</summary>
 	public static void Reset()
@@ -33,6 +33,7 @@ internal static class DeadlockHudFeed
 	/// <summary>A hero's kill and death counts, by the pawn the scene still knows.</summary>
 	public static (int Kills, int Deaths) Score( GameObject hero )
 		=> hero.IsValid() && rows.TryGetValue( hero.Id, out var row ) ? (row.Kills, row.Deaths) : (0, 0);
+
 
 	/// <summary>A hero died: always fed, and scored for both sides when a hero pawn was involved.</summary>
 	public static void HeroDeath( GameObject victim, GameObject killer, float at )

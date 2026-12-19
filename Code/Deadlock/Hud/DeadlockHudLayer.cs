@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Sandbox.Rendering;
@@ -65,8 +66,12 @@ public sealed class DeadlockHudLayer : GameObjectSystem<DeadlockHudLayer>
 		vitals.Draw( hud, hero, viewport, scale, Time.Now );
 		DrawSouls( hud, hero, viewport, scale );
 		DrawStatusPills( hud, hero, viewport, scale );
+		// The kill feed and scoreboard read the host's static rows: on a client they would show
+		// nothing but misleading zeros, so the two wait for the replication this mount doesn't do yet.
+		if ( !Networking.IsHost ) return;
 		DrawKillFeed( hud, viewport, scale );
 		DrawScoreboard( hud, viewport, scale );
+		DrawMinimap( hud, hero, viewport, scale );
 	}
 
 	// The game's buff bar rides above the ability row: one pill per live status on the local hero,
@@ -172,9 +177,9 @@ public sealed class DeadlockHudLayer : GameObjectSystem<DeadlockHudLayer>
 		{
 			int team = DeadlockLaneRoutes.TeamFor( group.GameObject );
 			var tint = TeamTint( team, 1f );
-			var (kills, deaths) = DeadlockHudFeed.Score( group );
+			var (kills, deaths) = DeadlockHudFeed.Score( group.GameObject );
 			string name = group.Data.Name.StartsWith( "hero_", StringComparison.OrdinalIgnoreCase ) ? group.Data.Name[5..] : group.Data.Name;
-			int souls = ledger.IsValid() ? ledger.Balance( group.GameObject ) : 0;
+			int souls = ledger is not null ? ledger.Balance( group.GameObject ) : 0;
 
 			var nameScope = new TextRendering.Scope( name, tint, 15 * scale, "Inter", 600 );
 			var scoreScope = new TextRendering.Scope( $"{kills} / {deaths}", DeadlockHudStyle.OffWhite, 15 * scale, "Inter", 500 );
@@ -185,6 +190,85 @@ public sealed class DeadlockHudLayer : GameObjectSystem<DeadlockHudLayer>
 			hud.DrawText( soulScope, new Rect( panel.Left + width - 130 * scale, y, 100 * scale, rowHeight ), TextFlag.RightCenter );
 			y += rowHeight + 4 * scale;
 		}
+	}
+
+	// The slot's m_strAbilityImage names a file://{images} hud ability; the mount serves the same art
+	// as a panorama vtex. Cached per path; a missing one stays null.
+	static readonly Dictionary<string, Texture> AbilityIcons = [];
+
+	static Texture AbilityIcon( string source )
+	{
+		const string prefix = "file://{images}/hud/abilities/";
+		if ( !source.StartsWith( prefix, StringComparison.Ordinal ) ) return null;
+		var path = DeadlockMounts.Path( $"panorama/images/hud/abilities/{source[prefix.Length..][..^4]}_psd.vtex" );
+		if ( AbilityIcons.TryGetValue( path, out var cached ) ) return cached;
+		AbilityIcons[path] = Texture.Load( path, false );
+		return AbilityIcons[path] is { IsValid: true, IsError: false } ? AbilityIcons[path] : null;
+	}
+
+	// The minimap: the game's own overview image with live dots over it. The world→image mapping comes
+	// from the lanes' own extents, which is why only the lanes map draws one.
+	Texture minimapOverview;
+	Vector3 minimapMins, minimapMaxs;
+
+	void DrawMinimap( HudPainter hud, DeadlockHero hero, Vector2 viewport, float scale )
+	{
+		var routes = Scene.GetAllComponents<DeadlockLaneRoutes>().FirstOrDefault( r => r.Active );
+		if ( !routes.IsValid() || routes.Tracks.Count == 0 ) return;
+
+		if ( minimapMins == Vector3.Zero )
+		{
+			var mins = new Vector3( float.MaxValue );
+			var maxs = new Vector3( float.MinValue );
+			foreach ( var track in routes.Tracks )
+				foreach ( var point in track.Points )
+				{
+					mins = Vector3.Min( mins, point );
+					maxs = Vector3.Max( maxs, point );
+				}
+			minimapMins = mins - new Vector3( 240, 0, 240 );
+			minimapMaxs = maxs + new Vector3( 240, 0, 240 );
+			minimapOverview = Texture.Load( DeadlockMounts.Path( "panorama/images/overviews/2bases_2lanes_tga.vtex" ), false );
+		}
+		if ( minimapOverview is not { IsValid: true, IsError: false } ) return;
+
+		var size = 210 * scale;
+		var panel = new Rect( viewport.x - size - 24 * scale, viewport.y - size - 140 * scale, size, size );
+		hud.DrawRect( panel, DeadlockHudStyle.ClockBackground.WithAlpha( .8f ), new Vector4( 6 * scale ) );
+		hud.DrawTexture( minimapOverview, panel );
+
+		Vector2 At( Vector3 world )
+		{
+			var u = (world.x - minimapMins.x) / (minimapMaxs.x - minimapMins.x);
+			var v = (world.z - minimapMins.z) / (minimapMaxs.z - minimapMins.z);
+			return new Vector2( panel.Left + u * panel.Width, panel.Top + v * panel.Height );
+		}
+
+		foreach ( var trooper in Scene.GetAllComponents<MountedLaneTrooper>() )
+		{
+			if ( !trooper.IsValid() || !trooper.Active ) continue;
+			var dot = At( trooper.WorldPosition );
+			if ( dot.x < panel.Left || dot.x > panel.Right || dot.y < panel.Top || dot.y > panel.Bottom ) continue;
+			var team = DeadlockLaneRoutes.TeamFor( trooper.GameObject );
+			hud.DrawCircle( dot, new Vector2( 2 * scale ), team == ListenerTeam() ? DeadlockHudStyle.OffWhite : DeadlockHudStyle.OffBlack );
+		}
+		foreach ( var other in Scene.GetAllComponents<DeadlockHero>() )
+		{
+			if ( !other.IsValid() || !other.Active || other.KnockedOut ) continue;
+			var dot = At( other.WorldPosition );
+			if ( dot.x < panel.Left || dot.x > panel.Right || dot.y < panel.Top || dot.y > panel.Bottom ) continue;
+			var team = DeadlockLaneRoutes.TeamFor( other.GameObject );
+			var radius = (other == hero ? 4.5f : 3.5f) * scale;
+			hud.DrawCircle( dot, new Vector2( radius ), DeadlockHudStyle.OffBlack );
+			hud.DrawCircle( dot, new Vector2( radius * (other == hero ? .8f : .65f) ),
+				team == ListenerTeam() ? DeadlockHudStyle.OffWhite : new Color( .85f, .3f, .3f ) );
+		}
+	}
+
+	int ListenerTeam()
+	{
+		var local = Scene.GetAllComponents<DeadlockHero>().FirstOrDefault( h => h.Active && !h.IsProxy );
+		return local is null ? 0 : DeadlockLaneRoutes.TeamFor( local.GameObject );
 	}
 
 	void DrawAbilityRow( HudPainter hud, DeadlockHero hero, Vector2 viewport, float scale )
@@ -205,6 +289,9 @@ public sealed class DeadlockHudLayer : GameObjectSystem<DeadlockHudLayer>
 			hud.DrawRect( plateRect, new Color( 2f / 15f, 2f / 15f, 2f / 15f ), new Vector4( PlateRadius * scale ) );
 			hud.DrawRect( iconRect, skill is null ? DeadlockHudStyle.OffWhite.WithAlpha( InertOpacity * .25f )
 				: DeadlockHudStyle.OffWhite.WithAlpha( .22f ), new Vector4( 5 * scale ) );
+			// #AbilityImage: the game's own art over the plate, when the mount serves it.
+			if ( skill?.Data?.GetStringProperty( "m_strAbilityImage" ) is { } image && AbilityIcon( image ) is { } icon )
+				hud.DrawTexture( icon, iconRect );
 
 			float remaining = hero.SignatureCooldownRemaining( i );
 			int chargeCount = hero.SignatureChargesLeft( i );
