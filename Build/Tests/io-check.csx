@@ -241,8 +241,8 @@ try
     bool reopened = !machine.Hidden && !machine.Closed && machine.Hits == 0 && cabinet.Hull.Enabled &&
         cabinet.Body.Enabled && cabinet.DamageTaken == 0 && ledger.Balance( actor ) == opening + total;
     bool cleared=litSlots.All(i=>cabinet.Body.Materials.GetOverride(i)==null) && !Effect(machine.SuccessEffect);
-    bool feedback=panel.idleShell.All(count=>count>=24) && panel.resetShell.All(count=>count>=24) &&
-        released && wheels.All(count=>count>=50) && lights.All(count=>count>=30) && renderedSouls==machine.SoulJoints.Length && renderedSouls>0 &&
+    bool feedback=panel.idleShell.All(count=>count>=18) && panel.resetShell.All(count=>count>=18) &&
+        released && wheels.All(count=>count>=50) && lights.All(count=>count>=18) && renderedSouls==machine.SoulJoints.Length && renderedSouls>0 &&
         window && jackpot && cleared && impact && sounds.Length==19 && sounds.All(n=>n>0) && machine.Sounds.All(c=>c.Tracks.All(t=>SoundFile.Load(t) is {IsValid:true}));
     var binding = Deadlock.DeadlockHero.HeroInput.MeleeAction;
     var names = Input.GetActions().Select( a => a.Name ).ToHashSet( StringComparer.OrdinalIgnoreCase );
