@@ -40,10 +40,11 @@ public sealed partial class DeadlockSacrifice
 		{
 			// The mounted pbr has no UV transforms, only scroll speeds over engine time
 			// (uv + frac(speed * time)). Write the phase as a speed so the sampler sweeps
-			// the same whole turns and lands back on the original UVs.
+			// (3 + index) whole turns evenly across the spin and lands back on the
+			// original UVs; dividing by now makes the rendered phase track remaining.
 			var speed = Vector2.Zero;
 			if ( remaining > 0 && now > 0 )
-				speed = new Vector2( 0, remaining * remaining * (3 + reel.Index) / now );
+				speed = new Vector2( 0, (1 - remaining) * (3 + reel.Index) / now );
 			reel.Copy.Set( "AlbedoScrollSpeed1", speed );
 			reel.Copy.Set( "NormalAndRoughnessScrollSpeed1", speed );
 			reel.Copy.Set( "SelfIllumScrollSpeed1", speed );

@@ -136,9 +136,12 @@ try
     float phase=.01f;
     using(var setup=scene.AddHook(GameObjectSystem.Stage.StartUpdate,-100,()=>SetWindow(7,Time.Now+phase),"Cabinet test","Capture window"))
     {
+        // Each strip sweeps (3+index) whole turns across the spin, so compare remainings
+        // 0.12 apart: that shifts every strip 0.36-0.60 cycles through the band. Spacing
+        // 0.30 apart lands near whole turns on strips a and b and reads as a frozen reel.
         phase=machine.Window+(machine.Duration-machine.Window)*.67f;
         await Panel("spin");
-        phase=machine.Window+(machine.Duration-machine.Window)*.37f;
+        phase=machine.Window+(machine.Duration-machine.Window)*.55f;
         await Panel("slow");
         phase=.01f;
         bright=await Panel("lit");
