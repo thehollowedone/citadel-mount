@@ -153,8 +153,12 @@ try
     int brighter=Enumerable.Range(0,home.Length).Count(i=>bright[i]-Math.Max(home[i],reset[i])>.1f);
     var lights=new[]{156,181,205,230,256,281,306,331,355}.Select(x=>Enumerable.Range(0,home.Length)
         .Count(i=>Math.Abs(i%208+152-x)<8 && bright[i]-dim[i]>.25f)).ToArray();
-    var wheels=Enumerable.Range(0,3).Select(w=>Enumerable.Range(0,strips[1].Length)
-        .Count(i=>i%54/18==w && Math.Abs(strips[1][i]-strips[2][i])>.08f)).ToArray();
+    // The capture bitmap clamps at 1.0: the glass glow pins most of the reel band there, so the
+    // scroll shows only in the band's dim rows. The rest capture (phase .01, reels parked on their
+    // original UVs) against the mid-spin capture separates motion from frozen cleanly - rest-vs-rest
+    // noise measures zero above .02, a spinning reel 36-40 pixels at .04.
+    var wheels=Enumerable.Range(0,3).Select(w=>Enumerable.Range(0,strips[0].Length)
+        .Count(i=>i%54/18==w && Math.Abs(strips[0][i]-strips[1][i])>.04f)).ToArray();
     bool released=Enumerable.Range(0,materials.Length).Where(i=>materials[i].name?.Contains("sinners_sacrifice_wheel_")==true)
         .All(i=>cabinet.Body.Materials.GetOverride(i)?.Name==materials[i].current);
     // Use the lit silhouettes to locate each lamp, then sample the same pixels
@@ -245,7 +249,7 @@ try
         cabinet.Body.Enabled && cabinet.DamageTaken == 0 && ledger.Balance( actor ) == opening + total;
     bool cleared=litSlots.All(i=>cabinet.Body.Materials.GetOverride(i)==null) && !Effect(machine.SuccessEffect);
     bool feedback=panel.idleShell.All(count=>count>=18) && panel.resetShell.All(count=>count>=18) &&
-        released && wheels.All(count=>count>=50) && lights.All(count=>count>=18) && renderedSouls==machine.SoulJoints.Length && renderedSouls>0 &&
+        released && wheels.All(count=>count>=30) && lights.All(count=>count>=18) && renderedSouls==machine.SoulJoints.Length && renderedSouls>0 &&
         window && jackpot && cleared && impact && sounds.Length==19 && sounds.All(n=>n>0) && machine.Sounds.All(c=>c.Tracks.All(t=>SoundFile.Load(t) is {IsValid:true}));
     var binding = Deadlock.DeadlockHero.HeroInput.MeleeAction;
     var names = Input.GetActions().Select( a => a.Name ).ToHashSet( StringComparer.OrdinalIgnoreCase );
