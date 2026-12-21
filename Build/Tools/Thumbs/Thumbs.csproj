@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compiles the map picker's thumbnails: a scene PNG becomes the compiled texture (PNG_RGBA8888) the engine's thumb
+    loader reads out of a mount's Mounts/<ident>/thumbs folder. Build\build-mount.cmd runs it; the package build copies
+    what it writes. It reads its output back with the mount's own CompiledTexture parser so the format can't drift
+    unnoticed.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>thumbs</AssemblyName>
+    <RootNamespace>Sandbox</RootNamespace>
+    <LangVersion>14</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="..\..\..\Editor\DeadlockMount\Formats\KeyValues\KV3Reader.cs" />
+    <Compile Include="..\..\..\Editor\DeadlockMount\Formats\KeyValues\KVObject.cs" />
+    <Compile Include="..\..\..\Editor\DeadlockMount\Formats\Resource\ResourceFile.cs" />
+    <Compile Include="..\..\..\Editor\DeadlockMount\Formats\Texture\CompiledTexture.cs" />
+    <Compile Include="..\..\..\Editor\DeadlockMount\Formats\Texture\TextureSheet.cs" />
+    <Compile Include="..\..\..\Editor\DeadlockMount\Formats\Compression\Lz4.cs" />
+    <Compile Include="..\..\..\Editor\DeadlockMount\Formats\Compression\Zstd.cs" />
+    <Compile Include="..\..\..\Editor\DeadlockMount\Formats\Compression\Zstd.Tables.cs" />
+  </ItemGroup>
+</Project>

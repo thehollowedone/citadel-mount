@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Checks the invariants in docs/regression-guards.md against the tree: a parked component must be handed back on
+    a restore path, no physics body is disabled, no engine math member is used that the installed engine does not
+    expose, no file is dropped without a log line, every component that overrides a frame hook carries the
+    subscriber marker the standalone package has no compiler to insert, no game-object system is queried through
+    a component query, and every Build\Tests case parses. Run with the bind flag, it also compiles each case against
+    the built mount, which is where an internal member or a wrong argument count is caught. Build\gate.cmd runs both;
+    exit code 1 means a named violation.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>contracts</AssemblyName>
+    <RootNamespace>Sandbox</RootNamespace>
+    <LangVersion>14</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- The engine's own Roslyn parses the harness cases, so the check reads them with the compiler that runs them. -->
+  <PropertyGroup>
+    <SboxPath Condition="'$(SboxPath)' == ''">$(FACEPUNCH_ENGINE)</SboxPath>
+    <SboxPath Condition="'$(SboxPath)' == ''">C:/Program Files (x86)/Steam/steamapps/common/sbox</SboxPath>
+    <SboxManaged>$(SboxPath)/bin/managed</SboxManaged>
+  </PropertyGroup>
+
+  <Target Name="CheckSbox" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(SboxManaged)/Microsoft.CodeAnalysis.CSharp.dll')" Text="Couldn't find s&amp;box in '$(SboxPath)'. Set FACEPUNCH_ENGINE to its folder, or build with -p:SboxPath=&lt;folder&gt;." />
+  </Target>
+
+  <ItemGroup>
+    <Reference Include="$(SboxManaged)/Microsoft.CodeAnalysis.dll" />
+    <Reference Include="$(SboxManaged)/Microsoft.CodeAnalysis.CSharp.dll" />
+  </ItemGroup>
+</Project>

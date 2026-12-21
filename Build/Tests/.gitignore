@@ -1,0 +1,4 @@
+*-data.json
+*-cli.log
+__pycache__/
+*.png

@@ -1,0 +1,15 @@
+# Citadel Mount — notices
+
+This package contains no Valve or Facepunch assets. Deadlock and Source are Valve's;
+s&box is Facepunch's. Nothing in this repository or its builds grants any right to
+game content.
+
+- The nine hand-ported shaders and their compiled outputs are this project's own work;
+  some follow ValveResourceFormat's MIT reimplementation of the game's shaders (see
+  LICENSES and the headers in Assets/shaders/).
+- No shaders from Facepunch's official s&box Deadlock mount are distributed here. When
+  that mount is installed, s&box's engine may create general surfaces against its
+  compiled shaders directly; otherwise the stock shaders carry those surfaces.
+- ValveResourceFormat and meshoptimizer are MIT; their licences ride with the package.
+- Deadlock is an unreleased Valve product. If Valve publishes a mod policy or a
+  game-specific EULA for it, that policy or EULA would control.
